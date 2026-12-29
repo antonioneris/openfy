@@ -18,16 +18,13 @@ test.describe('Accessibility and resilience', () => {
 
   test('offers an actionable recovery when a saved folder loses permission', async ({ page }) => {
     await page.evaluate(async () => {
-      await new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('keyval-store');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const transaction = request.result.transaction('keyval', 'readwrite');
-          transaction.objectStore('keyval').put(['/restricted/music'], 'spotify_local_folders');
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-        };
-      });
+      // Seed the real SQLite cache through the same application persistence API.
+      const modulePath = '/src/utils/libraryEngine.ts';
+      const { saveLibraryToCache } = await import(modulePath);
+      await saveLibraryToCache([], ['/restricted/music']);
+      if (!sessionStorage.getItem('mock-sqlite-database')) {
+        throw new Error('SQLite cache was not persisted by the Electron mock');
+      }
       sessionStorage.setItem('mock-folder-permission-denied', 'true');
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
