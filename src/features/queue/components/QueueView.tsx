@@ -81,13 +81,13 @@ export const QueueView: React.FC = () => {
                     </div>
                   </div>
                 </td>
-                <td>
+                <td className={styles.trackColumnAlbum}>
                   <span className={styles.trackRowAlbum}>{currentTrack.album}</span>
                 </td>
-                <td className={styles.trackRowDuration} style={{ width: '80px' }}>
+                <td className={styles.trackRowDuration}>
                   {formatDuration(currentTrack.duration)}
                 </td>
-                <td style={{ width: '120px' }}></td>
+                <td className={styles.trackRowActions}></td>
               </tr>
             </tbody>
           </table>
@@ -111,9 +111,9 @@ export const QueueView: React.FC = () => {
               <tr>
                 <th className={styles.trackRowNum}>#</th>
                 <th>Título</th>
-                <th>Álbum</th>
+                <th className={styles.trackColumnAlbum}>Álbum</th>
                 <th className={styles.trackRowDuration}><Clock size={16} /></th>
-                <th style={{ width: '120px', textAlign: 'center' }}>Ações</th>
+                <th className={styles.trackRowActions}>Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -147,13 +147,13 @@ export const QueueView: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td className={styles.trackColumnAlbum}>
                       <span className={styles.trackRowAlbum}>{track.album}</span>
                     </td>
                     <td className={styles.trackRowDuration}>
                       {formatDuration(track.duration)}
                     </td>
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td className={styles.trackRowActions} onClick={(e) => e.stopPropagation()}>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', alignItems: 'center' }}>
                         {/* Move Up */}
                         <button 

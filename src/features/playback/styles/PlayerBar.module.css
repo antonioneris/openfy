@@ -197,3 +197,131 @@
   gap: 8px;
   width: 120px;
 }
+
+/* Narrow desktop/landscape bar: the side sections are too small for the
+   default volume slider and gaps, which pushed icons over the timeline. */
+@media (min-width: 768.02px) and (max-width: 1023px) {
+  .trackInfo,
+  .playerRight {
+    min-width: 0;
+  }
+
+  .playerRight {
+    gap: 8px;
+  }
+
+  .volumeContainer {
+    width: 64px;
+  }
+}
+
+/* Mobile: floating mini player above the bottom nav.
+   Taking the bar out of the grid flow is required: the mobile grid has no
+   "player" area, so an in-flow bar creates implicit columns that squeeze
+   .main-view to zero width. */
+@media (max-width: 768px) {
+  .playerBar {
+    position: fixed;
+    bottom: 72px;
+    left: 8px;
+    right: 8px;
+    height: 56px;
+    background: rgba(30, 30, 30, 0.95) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+    padding: 0 12px;
+    gap: 8px;
+    z-index: 997;
+  }
+
+  .trackInfo {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .trackInfo :global(.add-to-playlist-btn) {
+    display: none;
+  }
+
+  .trackArt {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+  }
+
+  .trackMeta {
+    flex-direction: row;
+    align-items: center;
+    overflow: hidden;
+  }
+
+  .trackTitle {
+    font-size: 13px;
+    font-weight: 700;
+    margin-right: 4px;
+  }
+
+  .trackTitle::after {
+    content: " •";
+    color: rgba(255, 255, 255, 0.5);
+    margin-left: 2px;
+  }
+
+  .trackArtist {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .controls {
+    width: auto;
+  }
+
+  .controlButtons {
+    gap: 0;
+  }
+
+  .controlBtn {
+    display: none;
+  }
+
+  .controlBtn.playPause {
+    display: flex;
+    background: none;
+    color: #fff;
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Progress shown as a thin line at the bottom of the mini player */
+  .progressContainer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    gap: 0;
+  }
+
+  .progressContainer > span,
+  .sliderInput,
+  .sliderThumb,
+  .sliderWrapper:hover .sliderThumb {
+    display: none;
+  }
+
+  .sliderWrapper {
+    height: 100%;
+  }
+
+  .sliderTrack {
+    height: 100%;
+    border-radius: 0;
+    background-color: rgba(255, 255, 255, 0.15);
+  }
+
+  .playerRight {
+    display: none;
+  }
+}

@@ -180,10 +180,34 @@
   display: table-cell;
 }
 
+.trackRowActions {
+  width: 120px;
+}
+
+.tracksTable th.trackRowActions {
+  text-align: center;
+}
+
 /* Mobile adjustments */
 @media (max-width: 768px) {
+  .queueViewContainer {
+    padding: 0;
+  }
+
   .trackColumnAlbum {
     display: none !important;
+  }
+
+  .tracksTable .trackRowDuration {
+    width: 52px;
+  }
+
+  .trackRowActions {
+    width: 104px;
+  }
+
+  .trackRowActions > div {
+    gap: 2px !important;
   }
   
   .tracksTable th, 
