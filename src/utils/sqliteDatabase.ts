@@ -90,6 +90,10 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
         ytPlaylistId TEXT,
         coverUrl TEXT
       );
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
     `);
 
     // Schema Migrations - add columns if they do not exist
@@ -388,6 +392,50 @@ export async function loadPlaylistsFromSQLite(): Promise<Playlist[]> {
   } catch (err) {
     console.error('Failed to load playlists from SQLite database:', err);
     return [];
+  }
+}
+
+/**
+ * Persists an application preference in the same database as the library.
+ * Values are JSON encoded so numbers, arrays and objects retain their type.
+ */
+export async function setSQLiteSetting(key: string, value: unknown): Promise<boolean> {
+  const db = await getDatabase();
+  if (!db) return false;
+
+  try {
+    db.run(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;',
+      [key, JSON.stringify(value)]
+    );
+    return true;
+  } catch (err) {
+    console.error('Failed to save SQLite setting:', err);
+    return false;
+  }
+}
+
+/**
+ * Reads an application preference from SQLite without exposing database details
+ * to UI components.
+ */
+export async function getSQLiteSetting<T>(key: string, fallback: T): Promise<T> {
+  const db = await getDatabase();
+  if (!db) return fallback;
+
+  let stmt: ReturnType<Database['prepare']> | null = null;
+  try {
+    stmt = db.prepare('SELECT value FROM settings WHERE key = ?;');
+    stmt.bind([key]);
+    if (!stmt.step()) return fallback;
+
+    const row = stmt.getAsObject();
+    return JSON.parse(row.value as string) as T;
+  } catch (err) {
+    console.error('Failed to load SQLite setting:', err);
+    return fallback;
+  } finally {
+    stmt?.free();
   }
 }
 

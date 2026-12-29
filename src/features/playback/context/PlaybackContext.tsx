@@ -29,10 +29,7 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(() => {
-    const saved = localStorage.getItem('spotify_local_volume');
-    return saved ? parseFloat(saved) : 0.5;
-  });
+  const [volume, setVolume] = useState(0.5);
 
   return (
     <PlaybackContext.Provider

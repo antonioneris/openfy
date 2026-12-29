@@ -7,6 +7,8 @@ import {
   loadPlaylistsFromSQLite, 
   savePlaylistsToSQLite, 
   exportSQLiteDatabase,
+  getSQLiteSetting,
+  setSQLiteSetting,
   incrementPlayCountInSQLite,
   toggleFavoriteInSQLite,
   isTrackInFolder,
@@ -71,6 +73,7 @@ export function getYouTubeIdFromTrack(track: Track): string | null {
 
 const DIRECTORY_HANDLE_KEY = 'spotify_local_dir_handles';
 const OFFLINE_BLOBS_PREFIX = 'spotify_local_blob_';
+let sqliteLibraryInitialization: Promise<boolean> | null = null;
 
 /**
  * Converts a Blob to a Data URL (Base64) using FileReader.
@@ -389,25 +392,30 @@ async function persistSQLiteDB() {
  * Loads the SQLite database from disk (Electron) or IndexedDB (Browser/Capacitor)
  */
 export async function initSQLiteLibrary(): Promise<boolean> {
-  try {
-    let binary: Uint8Array | undefined;
-    if (window.electronAPI?.isElectron) {
-      const buffer = await window.electronAPI.loadDatabase();
-      if (buffer) {
-        binary = new Uint8Array(buffer as any);
+  if (!sqliteLibraryInitialization) {
+    sqliteLibraryInitialization = (async () => {
+      try {
+        let binary: Uint8Array | undefined;
+        if (window.electronAPI?.isElectron) {
+          const buffer = await window.electronAPI.loadDatabase();
+          if (buffer) {
+            binary = new Uint8Array(buffer as any);
+          }
+        } else {
+          const cached = await get<Uint8Array | ArrayBuffer>('spotify_local_sqlite_db');
+          if (cached) {
+            binary = new Uint8Array(cached as any);
+          }
+        }
+        const db = await getDatabase(binary);
+        return !!db;
+      } catch (err) {
+        console.error('Failed to initialize SQLite database cache:', err);
+        return false;
       }
-    } else {
-      const cached = await get<Uint8Array | ArrayBuffer>('spotify_local_sqlite_db');
-      if (cached) {
-        binary = new Uint8Array(cached as any);
-      }
-    }
-    const db = await getDatabase(binary);
-    return !!db;
-  } catch (err) {
-    console.error('Failed to initialize SQLite database cache:', err);
-    return false;
+    })();
   }
+  return sqliteLibraryInitialization;
 }
 
 /**
@@ -452,12 +460,16 @@ export async function loadCachedLibrary(): Promise<Track[]> {
 export async function saveLibraryToCache(tracks: Track[], folders: string[]) {
   // Save metadata to SQLite database
   await saveTracksToSQLite(tracks, folders);
-  
-  // Also save folders list separately to cache (compatibility check)
-  await set('spotify_local_folders', folders);
 
   // Persist the binary DB file
   await persistSQLiteDB();
+}
+
+export async function loadCachedFolders(): Promise<string[]> {
+  const dbOk = await initSQLiteLibrary();
+  if (!dbOk) return [];
+  const { folders } = await loadTracksFromSQLite();
+  return folders;
 }
 
 /**
@@ -508,7 +520,7 @@ export async function removeDirectoryHandle(folderName: string, tracks: Track[])
     }
   }
 
-  const folders = (await get<string[]>('spotify_local_folders')) || [];
+  const folders = await loadCachedFolders();
   const updatedFolders = folders.filter(f => f !== folderName);
 
   await saveLibraryToCache(remainingTracks, updatedFolders);
@@ -526,6 +538,20 @@ export async function savePlaylistsToCache(playlists: Playlist[]) {
   if (!dbOk) return;
   await savePlaylistsToSQLite(playlists);
   await persistSQLiteDB();
+}
+
+export async function getAppSetting<T>(key: string, fallback: T): Promise<T> {
+  const dbOk = await initSQLiteLibrary();
+  if (!dbOk) return fallback;
+  return getSQLiteSetting(key, fallback);
+}
+
+export async function saveAppSetting(key: string, value: unknown): Promise<boolean> {
+  const dbOk = await initSQLiteLibrary();
+  if (!dbOk) return false;
+  const saved = await setSQLiteSetting(key, value);
+  if (saved) await persistSQLiteDB();
+  return saved;
 }
 
 export async function incrementPlayCount(trackId: string): Promise<{ playCount: number; lastPlayed: number } | null> {

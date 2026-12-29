@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, MoreHorizontal, Play, User, Heart, MonitorSmartphone } from 'lucide-react';
 import type { Track } from '../../../shared/types';
-import { getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
+import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
 import { isOnlineCapable } from '../../../services/platformService';
 import styles from '../styles/SearchView.module.css';
@@ -38,6 +38,38 @@ const getPlaylistIdFromUrl = (url: string): string | null => {
   }
   return null;
 };
+
+async function getSpotifyCredentials() {
+  const [clientId, clientSecret] = await Promise.all([
+    getAppSetting('spotify.clientId', ''),
+    getAppSetting('spotify.clientSecret', ''),
+  ]);
+  return { clientId, clientSecret };
+}
+
+function toAutocompleteLabel(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const label = value.replace(/\s+/g, ' ').trim();
+  return label.length >= 2 && /[\p{L}]/u.test(label) ? label : null;
+}
+
+export function normalizeAutocompleteData(data: unknown): { suggestions: string[]; artists: any[] } {
+  const source = data && typeof data === 'object' ? data as { suggestions?: unknown; artists?: unknown } : {};
+  const suggestions = Array.isArray(source.suggestions)
+    ? Array.from(new Set(source.suggestions.map(toAutocompleteLabel).filter((label): label is string => !!label))).slice(0, 5)
+    : [];
+  const artists = Array.isArray(source.artists)
+    ? source.artists.flatMap((artist: any) => {
+      const name = toAutocompleteLabel(artist?.name);
+      return name ? [{
+        name,
+        artistId: typeof artist.artistId === 'string' ? artist.artistId : null,
+        thumbnails: Array.isArray(artist.thumbnails) ? artist.thumbnails : [],
+      }] : [];
+    }).slice(0, 5)
+    : [];
+  return { suggestions, artists };
+}
 
 export const SearchView: React.FC = () => {
   const { 
@@ -79,21 +111,25 @@ export const SearchView: React.FC = () => {
     playlist?: { id: string; name: string; artist: string; coverUrl: string } | null;
   } | null>(null);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
+  const autocompleteRequestIdRef = useRef(0);
 
   // Debounced autocomplete search suggestion fetching
   useEffect(() => {
-    if (searchMode !== 'youtube' || !query.trim()) {
+    const requestId = ++autocompleteRequestIdRef.current;
+    const searchTerm = query.trim();
+
+    if (searchMode !== 'youtube' || searchTerm.length < 2) {
       setAutocompleteData(null);
       return;
     }
 
-    const playlistId = getPlaylistIdFromUrl(query);
+    const playlistId = getPlaylistIdFromUrl(searchTerm);
     if (playlistId) {
       const delayDebounceFn = setTimeout(async () => {
         if (window.electronAPI?.getPlaylistDetails) {
           try {
             const details = await window.electronAPI.getPlaylistDetails(playlistId);
-            if (details) {
+            if (details && requestId === autocompleteRequestIdRef.current) {
               setAutocompleteData({
                 suggestions: [],
                 artists: [],
@@ -109,7 +145,9 @@ export const SearchView: React.FC = () => {
             }
           } catch (err) {
             console.error('Error fetching playlist details for autocomplete:', err);
-            setAutocompleteData({ suggestions: [], artists: [], playlist: null });
+            if (requestId === autocompleteRequestIdRef.current) {
+              setAutocompleteData({ suggestions: [], artists: [], playlist: null });
+            }
           }
         }
       }, 300);
@@ -117,14 +155,13 @@ export const SearchView: React.FC = () => {
     }
 
     // Spotify playlist URL check
-    if (query.includes('spotify.com/playlist/')) {
+    if (searchTerm.includes('spotify.com/playlist/')) {
       const delayDebounceFn = setTimeout(async () => {
         if (window.electronAPI?.resolveSpotifyUrl) {
           try {
-            const clientId = localStorage.getItem('spotify_client_id') || '';
-            const clientSecret = localStorage.getItem('spotify_client_secret') || '';
-            const spotifyData = await window.electronAPI.resolveSpotifyUrl(query.trim(), { clientId, clientSecret });
-            if (spotifyData) {
+            const credentials = await getSpotifyCredentials();
+            const spotifyData = await window.electronAPI.resolveSpotifyUrl(searchTerm, credentials);
+            if (spotifyData && requestId === autocompleteRequestIdRef.current) {
               setAutocompleteData({
                 suggestions: [],
                 artists: [],
@@ -140,7 +177,9 @@ export const SearchView: React.FC = () => {
             }
           } catch (err) {
             console.error('Error resolving Spotify playlist for autocomplete:', err);
-            setAutocompleteData({ suggestions: [], artists: [], playlist: null });
+            if (requestId === autocompleteRequestIdRef.current) {
+              setAutocompleteData({ suggestions: [], artists: [], playlist: null });
+            }
           }
         }
       }, 300);
@@ -150,13 +189,16 @@ export const SearchView: React.FC = () => {
     const delayDebounceFn = setTimeout(async () => {
       if (window.electronAPI?.getSearchAutocomplete) {
         try {
-          const data = await window.electronAPI.getSearchAutocomplete(query.trim());
-          setAutocompleteData(data);
+          const data = await window.electronAPI.getSearchAutocomplete(searchTerm);
+          if (requestId === autocompleteRequestIdRef.current) {
+            setAutocompleteData(normalizeAutocompleteData(data));
+          }
         } catch (err) {
           console.error('Error fetching autocomplete:', err);
+          if (requestId === autocompleteRequestIdRef.current) setAutocompleteData(null);
         }
       }
-    }, 300);
+    }, 400);
 
     return () => clearTimeout(delayDebounceFn);
   }, [query, searchMode]);
@@ -202,9 +244,8 @@ export const SearchView: React.FC = () => {
       
       setIsSearchingYt(true);
       try {
-        const clientId = localStorage.getItem('spotify_client_id') || '';
-        const clientSecret = localStorage.getItem('spotify_client_secret') || '';
-        const spotifyData = await window.electronAPI.resolveSpotifyUrl(searchQuery, { clientId, clientSecret });
+        const credentials = await getSpotifyCredentials();
+        const spotifyData = await window.electronAPI.resolveSpotifyUrl(searchQuery, credentials);
         if (spotifyData) {
           // Send it directly to the playlist view since it has the tracks
           // For single tracks, we could send it to a different view, but playlist view handles 'SONG' arrays fine
@@ -221,7 +262,8 @@ export const SearchView: React.FC = () => {
           });
 
           if (spotifyData.limitExceeded) {
-            const hasCredentials = !!(localStorage.getItem('spotify_client_id') && localStorage.getItem('spotify_client_secret'));
+            const credentials = await getSpotifyCredentials();
+            const hasCredentials = !!(credentials.clientId && credentials.clientSecret);
             if (hasCredentials) {
               showAlert(
                 'Importação Parcial (Restrição Spotify API)',

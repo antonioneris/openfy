@@ -186,6 +186,12 @@ const {
 const ytmusic = new YTMusic();
 let ytInitialized = false;
 
+function toAutocompleteLabel(value) {
+  if (typeof value !== 'string') return null;
+  const label = value.replace(/\s+/g, ' ').trim();
+  return label.length >= 2 && /[\p{L}]/u.test(label) ? label : null;
+}
+
 async function ensureYTMusicInit() {
   if (!ytInitialized) {
     await ytmusic.initialize();
@@ -758,28 +764,31 @@ function registerYoutubeHandlers() {
   // IPC handler for autocomplete suggestions and artist extraction
   secureHandle('yt-search-autocomplete', async (event, query) => {
     try {
+      const normalizedQuery = typeof query === 'string' ? query.trim() : '';
+      if (normalizedQuery.length < 2) return { suggestions: [], artists: [] };
+
       await ensureYTMusicInit();
       const [suggestions, searchResults] = await Promise.all([
-        ytmusic.getSearchSuggestions(query).catch(() => []),
-        ytmusic.search(query).catch(() => [])
+        ytmusic.getSearchSuggestions(normalizedQuery).catch(() => []),
+        ytmusic.search(normalizedQuery).catch(() => [])
       ]);
 
       const artistMap = new Map();
 
-      for (const item of searchResults) {
-        if (item.type === 'ARTIST' && item.name) {
-          artistMap.set(item.name.toLowerCase(), {
-            name: item.name,
+      for (const item of Array.isArray(searchResults) ? searchResults : []) {
+        const artistName = toAutocompleteLabel(item?.type === 'ARTIST' ? item.name : item?.artist?.name);
+        if (item?.type === 'ARTIST' && artistName) {
+          artistMap.set(artistName.toLocaleLowerCase(), {
+            name: artistName,
             artistId: item.artistId || null,
-            thumbnails: item.thumbnails || []
+            thumbnails: Array.isArray(item.thumbnails) ? item.thumbnails : []
           });
-        } else if (item.type === 'SONG' && item.artist && item.artist.name) {
-          const artistName = item.artist.name;
-          if (!artistMap.has(artistName.toLowerCase())) {
-            artistMap.set(artistName.toLowerCase(), {
+        } else if (item?.type === 'SONG' && artistName) {
+          if (!artistMap.has(artistName.toLocaleLowerCase())) {
+            artistMap.set(artistName.toLocaleLowerCase(), {
               name: artistName,
               artistId: item.artist.artistId || null,
-              thumbnails: item.thumbnails || []
+              thumbnails: Array.isArray(item.thumbnails) ? item.thumbnails : []
             });
           }
         }
@@ -788,7 +797,9 @@ function registerYoutubeHandlers() {
       const artists = Array.from(artistMap.values()).slice(0, 5);
 
       return {
-        suggestions: suggestions.slice(0, 5),
+        suggestions: Array.isArray(suggestions)
+          ? Array.from(new Set(suggestions.map(toAutocompleteLabel).filter(Boolean))).slice(0, 5)
+          : [],
         artists
       };
     } catch (err) {
