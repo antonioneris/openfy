@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.2.1] - 2026-12-29
+
+- Corrigida a tela preta no celular em pé: o player ocupava a grade e reduzia o conteúdo a 2px de largura.
+- Corrigido o celular deitado, em que só uma faixa estreita do layout aparecia.
+- Configurações e fila de reprodução não ficam mais cortadas em telas pequenas.
+- Os botões do player não ficam mais sobre a barra de progresso em telas de até 1023px.
+- Testes de regressão para celular em pé e deitado.
+- O APK continua com assinatura de depuração; pode ser necessário desinstalar a versão anterior, o que apaga os dados do aplicativo.
+
 ## [1.2.0] - 2026-12-29
 
 - Equalizador com presets e ajustes por faixa de frequência.

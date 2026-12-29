@@ -978,165 +978,15 @@ button, a, input, [role="button"], .no-drag {
     overflow-y: auto;
     padding-bottom: 140px; /* space for mini-player and bottom nav */
     box-sizing: border-box;
-  }
-
-  /* Floating Mini Player (mobile override for .player-bar) */
-  .player-bar {
-    position: fixed;
-    bottom: 72px; /* floating just above the bottom nav */
-    left: 8px;
-    right: 8px;
-    height: 56px;
-    width: auto;
-    background: rgba(30, 30, 30, 0.95);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-    padding: 0 12px;
-    display: flex;
-    flex-direction: row !important;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    z-index: 997;
-    margin: 0;
-    box-sizing: border-box;
-    transition: background-color 0.3s;
-  }
-  
-  .player-track-info {
-    width: auto;
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-  }
-
-  .player-track-art {
-    width: 38px;
-    height: 38px;
-    border-radius: 4px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-  }
-  
-  /* Make metadata layout side-by-side with dot divider */
-  .player-track-meta {
-    display: flex;
-    flex-direction: row !important;
-    align-items: center;
-    gap: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 55vw;
-  }
-  
-  .player-track-title {
-    font-size: 13px !important;
-    font-weight: 700;
-    color: #fff;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-right: 4px;
-  }
-
-  .player-track-title::after {
-    content: " •";
-    color: rgba(255, 255, 255, 0.5);
-    margin-left: 2px;
-  }
-  
-  .player-track-artist {
-    font-size: 13px !important;
-    color: rgba(255, 255, 255, 0.6) !important;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* Hide ellipsis/more button on mobile player bar to save space */
-  .player-track-info .add-to-playlist-btn {
-    display: none !important;
-  }
-
-  /* Clean up player controls on mobile mini-player */
-  .player-controls {
-    width: auto !important;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    padding: 0;
     margin: 0;
   }
 
-  /* Hide all controls except play-pause */
-  .player-controls .control-buttons {
-    display: flex;
-    gap: 0;
+  /* Album/artist/playlist headers bleed with margin: 0 -16px on mobile */
+  .main-content-inner {
+    padding: 24px 16px;
   }
 
-  .player-controls .control-btn {
-    display: none !important;
-  }
-
-  .player-controls .control-btn.play-pause {
-    display: flex !important;
-    background: none !important;
-    color: #fff !important;
-    width: 38px;
-    height: 38px;
-    padding: 0;
-    align-items: center;
-    justify-content: center;
-  }
-
-  /* Format progress container as a thin line at the bottom of the floating mini player */
-  .player-controls .progress-container {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    width: 100%;
-    height: 2px;
-    padding: 0;
-    margin: 0;
-    gap: 0;
-  }
-
-  .player-controls .progress-container span {
-    display: none !important; /* hide timeline time texts */
-  }
-
-  .player-controls .progress-container .slider-wrapper {
-    width: 100%;
-    height: 100%;
-    margin: 0;
-  }
-
-  .player-controls .progress-container .slider-input {
-    display: none !important; /* hide input slider handler */
-  }
-
-  .player-controls .progress-container .slider-track {
-    height: 100%;
-    border-radius: 0;
-    background-color: rgba(255, 255, 255, 0.15);
-  }
-
-  .player-controls .progress-container .slider-fill {
-    background-color: #ffffff; /* white color as standard Spotify mobile mini player progress */
-  }
-
-  .player-controls .progress-container .slider-thumb {
-    display: none !important; /* hide drag handler thumb */
-  }
-
-  /* Hide volume, lyrics, casting buttons on player bar in mobile view */
-  .player-right {
-    display: none !important;
-  }
+  /* Mobile mini player rules live in PlayerBar.module.css */
 
   /* Bottom sheet Options Menu / Dropdown */
   .track-menu-backdrop {
@@ -1291,7 +1141,8 @@ button, a, input, [role="button"], .no-drag {
    Landscape Tablet / Car Infotainment Mode
    (Android Auto, CarPlay, multimedia tablets)
    ========================================== */
-@media (max-width: 960px) and (orientation: landscape) and (max-height: 800px) {
+/* Starts above the 768px mobile breakpoint so the two layouts never overlap */
+@media (min-width: 768.02px) and (max-width: 960px) and (orientation: landscape) and (max-height: 800px) {
 
   /* Collapse sidebar to icon-only strip */
   .app-container {
@@ -1299,51 +1150,6 @@ button, a, input, [role="button"], .no-drag {
   }
 
 
-
-  /* Larger player bar for touch */
-  .player-bar {
-    height: 100px;
-    padding: 0 20px;
-  }
-
-  .player-track-art {
-    width: 64px;
-    height: 64px;
-  }
-
-  .control-btn {
-    padding: 8px;
-  }
-
-  .control-btn svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .control-btn.play-pause {
-    width: 44px;
-    height: 44px;
-  }
-
-  .control-btn.play-pause svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  /* Larger slider targets */
-  .slider-track {
-    height: 6px;
-  }
-
-  .slider-thumb {
-    width: 16px;
-    height: 16px;
-    display: block;
-  }
-
-  .slider-wrapper {
-    height: 20px;
-  }
 
   /* Larger track rows */
   .track-row td {
