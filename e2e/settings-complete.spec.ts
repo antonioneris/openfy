@@ -48,6 +48,7 @@ test.describe('Settings View Complete', () => {
   test('settings shows OpenFy developer information', async ({ page }) => {
     await page.getByRole('button', { name: 'Configurações', exact: true }).first().click();
 
+    await page.getByRole('tab', { name: 'Aplicativo' }).click();
     await expect(page.getByRole('heading', { name: 'Sobre' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'OpenFy' })).toBeVisible();
     await expect(page.getByText('Antonio Neris', { exact: true })).toBeVisible();

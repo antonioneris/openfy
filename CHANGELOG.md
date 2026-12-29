@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.2.0] - 2026-12-29
+
+- Equalizador com presets e ajustes por faixa de frequência.
+- Configurações organizadas em abas.
+- Persistência e melhorias na sincronização da biblioteca SQLite.
+- Busca mais responsiva, com debounce e proteção contra respostas antigas.
+- Correções na reprodução e testes de regressão.
+- CI com Ubuntu 24.04 e APK Android para testes (Capacitor 8, Android 7.0+).
+- O APK de teste usa assinatura de depuração; não é uma publicação da Play Store e não garante atualização sobre instalações assinadas com outra chave.
+
 ## [1.1.0] - 2026-07-18
 
 ### Adicionado

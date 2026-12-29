@@ -16,7 +16,7 @@ jest.mock('../sqliteDatabase', () => ({
     folders: ['/music'],
   }),
   saveTracksToSQLite: jest.fn(),
-  loadPlaylistsFromSQLite: jest.fn(),
+  loadPlaylistsFromSQLite: jest.fn().mockResolvedValue([]),
   savePlaylistsToSQLite: jest.fn(),
   exportSQLiteDatabase: jest.fn(),
   incrementPlayCountInSQLite: jest.fn(),
@@ -25,20 +25,23 @@ jest.mock('../sqliteDatabase', () => ({
   deduplicateTracks: (tracks: unknown[]) => tracks,
 }));
 
-import { loadCachedLibrary } from '../libraryEngine';
+import { loadCachedLibrary, loadCachedPlaylists } from '../libraryEngine';
 
 describe('Electron library cache', () => {
   it('returns SQLite tracks without one IndexedDB lookup per song', async () => {
+    const loadDatabase = jest.fn().mockResolvedValue(new ArrayBuffer(8));
     Object.defineProperty(window, 'electronAPI', {
       configurable: true,
       value: {
         isElectron: true,
-        loadDatabase: jest.fn().mockResolvedValue(new ArrayBuffer(8)),
+        loadDatabase,
         getWasmBinary: jest.fn(),
       },
     });
 
     await expect(loadCachedLibrary()).resolves.toHaveLength(1);
+    await expect(loadCachedPlaylists()).resolves.toEqual([]);
+    expect(loadDatabase).toHaveBeenCalledTimes(1);
     expect(mockIdbGet).not.toHaveBeenCalled();
   });
 });

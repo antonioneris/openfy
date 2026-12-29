@@ -3,10 +3,21 @@ import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   ArrowLeft, Folder, Trash2, FolderPlus, FolderUp, 
   Music, Disc, User, HardDrive, Download, Tv, Wifi,
-  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity
+  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal
 } from 'lucide-react';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
+import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
+import { EQUALIZER_BANDS, EQUALIZER_PRESETS } from '../../../context/MediaLibraryContext';
+
+type SettingsTab = 'library' | 'playback' | 'integrations' | 'app';
+
+const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType }> = [
+  { id: 'library', label: 'Biblioteca', icon: HardDrive },
+  { id: 'playback', label: 'Reprodução', icon: SlidersHorizontal },
+  { id: 'integrations', label: 'Integrações', icon: Download },
+  { id: 'app', label: 'Aplicativo', icon: Info },
+];
 
 export const SettingsView: React.FC = () => {
   const { 
@@ -20,7 +31,11 @@ export const SettingsView: React.FC = () => {
     showConfirm,
     libraryStatus,
     reauthorizeLibraryFolder,
-    cancelLibraryScan
+    cancelLibraryScan,
+    equalizerPreset,
+    equalizerGains,
+    setEqualizerPreset,
+    setEqualizerGain
   } = useMediaLibrary();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -28,13 +43,25 @@ export const SettingsView: React.FC = () => {
   const [spotifyClientId, setSpotifyClientId] = useState('');
   const [spotifyClientSecret, setSpotifyClientSecret] = useState('');
   const [performanceMetrics, setPerformanceMetrics] = useState(getPerformanceMetrics);
+  const [activeTab, setActiveTab] = useState<SettingsTab>('library');
 
   useEffect(() => {
+    let active = true;
+    const loadSettings = async () => {
+      const [clientId, clientSecret] = await Promise.all([
+        getAppSetting('spotify.clientId', ''),
+        getAppSetting('spotify.clientSecret', ''),
+      ]);
+      if (!active) return;
+      setSpotifyClientId(clientId);
+      setSpotifyClientSecret(clientSecret);
+    };
+
     if (window.electronAPI?.getLocalIp) {
       window.electronAPI.getLocalIp().then(setLocalIp);
     }
-    setSpotifyClientId(localStorage.getItem('spotify_client_id') || '');
-    setSpotifyClientSecret(localStorage.getItem('spotify_client_secret') || '');
+    void loadSettings();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -46,13 +73,13 @@ export const SettingsView: React.FC = () => {
   const handleSpotifyClientIdChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.trim();
     setSpotifyClientId(val);
-    localStorage.setItem('spotify_client_id', val);
+    void saveAppSetting('spotify.clientId', val);
   };
 
   const handleSpotifyClientSecretChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.trim();
     setSpotifyClientSecret(val);
-    localStorage.setItem('spotify_client_secret', val);
+    void saveAppSetting('spotify.clientSecret', val);
   };
 
   // Compute stats
@@ -103,8 +130,33 @@ export const SettingsView: React.FC = () => {
         <h1 className={styles.settingsTitle}>Configurações</h1>
       </div>
 
+      <div className={styles.settingsTabs} role="tablist" aria-label="Categorias de configurações">
+        {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            id={`settings-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            aria-controls={`settings-panel-${id}`}
+            className={`${styles.settingsTab} ${activeTab === id ? styles.active : ''}`}
+            onClick={() => setActiveTab(id)}
+          >
+            <Icon size={17} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div
+        id={`settings-panel-${activeTab}`}
+        role="tabpanel"
+        aria-labelledby={`settings-tab-${activeTab}`}
+        className={styles.settingsTabPanel}
+      >
+
       {/* Folders Section */}
-      <div className={styles.settingsSection}>
+      {activeTab === 'library' && <div className={styles.settingsSection}>
         <h2 className={styles.settingsSectionTitle}>
           <HardDrive size={20} />
           <span>Pastas da Biblioteca</span>
@@ -193,10 +245,52 @@ export const SettingsView: React.FC = () => {
           webkitdirectory="true"
           directory="true"
         />
-      </div>
+      </div>}
+
+      {activeTab === 'playback' && <section className={styles.settingsSection} aria-labelledby="equalizer-title">
+        <h2 id="equalizer-title" className={styles.settingsSectionTitle}>
+          <SlidersHorizontal size={20} />
+          <span>Equalizador</span>
+        </h2>
+        <p className={styles.settingsSectionDesc}>
+          Ajuste o som do player. As alterações são aplicadas imediatamente e ficam salvas neste dispositivo.
+        </p>
+        <div className={styles.equalizerPresets} role="group" aria-label="Presets do equalizador">
+          {Object.entries(EQUALIZER_PRESETS).map(([id, preset]) => (
+            <button
+              key={id}
+              type="button"
+              className={`${styles.equalizerPreset} ${equalizerPreset === id ? styles.active : ''}`}
+              aria-pressed={equalizerPreset === id}
+              onClick={() => void setEqualizerPreset(id)}
+            >
+              {preset.label}
+            </button>
+          ))}
+          {equalizerPreset === 'custom' && <span className={styles.equalizerCustom}>Personalizado</span>}
+        </div>
+        <div className={styles.equalizerBands}>
+          {EQUALIZER_BANDS.map((frequency, index) => (
+            <label key={frequency} className={styles.equalizerBand}>
+              <output>{equalizerGains[index] > 0 ? '+' : ''}{equalizerGains[index].toFixed(0)} dB</output>
+              <input
+                type="range"
+                min={-12}
+                max={12}
+                step={1}
+                value={equalizerGains[index]}
+                onChange={(event) => void setEqualizerGain(index, Number(event.target.value))}
+                aria-label={`${frequency >= 1000 ? `${frequency / 1000} kHz` : `${frequency} Hz`}: ${equalizerGains[index]} decibéis`}
+              />
+              <span>{frequency >= 1000 ? `${frequency / 1000}k` : frequency}</span>
+            </label>
+          ))}
+        </div>
+        <p className={styles.equalizerHint}>O equalizador é aplicado à reprodução local. Transmissões para outros dispositivos usam o player do dispositivo.</p>
+      </section>}
 
       {/* YouTube Music Downloads Section */}
-      {window.electronAPI?.isElectron && (
+      {activeTab === 'library' && window.electronAPI?.isElectron && (
         <div className={styles.settingsSection}>
           <h2 className={styles.settingsSectionTitle}>
             <Download size={20} />
@@ -231,7 +325,7 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* Spotify Import Section */}
-      {window.electronAPI?.isElectron && (
+      {activeTab === 'integrations' && window.electronAPI?.isElectron && (
         <div className={styles.settingsSection}>
           <h2 className={styles.settingsSectionTitle}>
             <Music size={20} />
@@ -285,7 +379,7 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* Transmitir Section */}
-      {window.electronAPI?.isElectron && (
+      {activeTab === 'integrations' && window.electronAPI?.isElectron && (
         <div className={styles.settingsSection}>
           <h2 className={styles.settingsSectionTitle}>
             <Tv size={20} />
@@ -340,7 +434,7 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* Library Statistics */}
-      <div className={styles.settingsSection}>
+      {activeTab === 'app' && <div className={styles.settingsSection}>
         <h2 className={styles.settingsSectionTitle}>
           <Activity size={20} />
           <span>Desempenho desta instalação</span>
@@ -361,10 +455,10 @@ export const SettingsView: React.FC = () => {
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* Library Statistics */}
-      <div className={styles.settingsSection}>
+      {activeTab === 'playback' && <div className={styles.settingsSection}>
         <h2 className={styles.settingsSectionTitle}>
           <Keyboard size={20} />
           <span>Atalhos do teclado</span>
@@ -378,10 +472,10 @@ export const SettingsView: React.FC = () => {
           <div><dt><kbd>Q</kbd></dt><dd>Abrir ou fechar a fila</dd></div>
           <div><dt><kbd>L</kbd></dt><dd>Abrir ou fechar as letras</dd></div>
         </dl>
-      </div>
+      </div>}
 
       {/* Library Statistics */}
-      <div className={styles.settingsSection}>
+      {activeTab === 'library' && <div className={styles.settingsSection}>
         <h2 className={styles.settingsSectionTitle}>
           <Music size={20} />
           <span>Estatísticas da Biblioteca</span>
@@ -423,10 +517,10 @@ export const SettingsView: React.FC = () => {
             <div className={styles.settingsStatLabel}>Playlists</div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* About */}
-      <div className={`${styles.settingsSection} ${styles.aboutSection}`}>
+      {activeTab === 'app' && <div className={`${styles.settingsSection} ${styles.aboutSection}`}>
         <h2 className={styles.settingsSectionTitle}>
           <Info size={20} />
           <span>Sobre</span>
@@ -458,6 +552,7 @@ export const SettingsView: React.FC = () => {
             </button>
           </div>
         </div>
+      </div>}
       </div>
     </div>
   );

@@ -66,8 +66,14 @@ export const ELECTRON_API_SCRIPT = `
       platform: 'darwin',
 
       // Database (SQLite WASM)
-      loadDatabase: function() { return Promise.resolve(null); },
-      saveDatabase: function() { return Promise.resolve(true); },
+      loadDatabase: function() {
+        var stored = sessionStorage.getItem('mock-sqlite-database');
+        return Promise.resolve(stored ? Uint8Array.from(JSON.parse(stored)).buffer : null);
+      },
+      saveDatabase: function(binary) {
+        sessionStorage.setItem('mock-sqlite-database', JSON.stringify(Array.from(new Uint8Array(binary))));
+        return Promise.resolve(true);
+      },
       getWasmBinary: function() { return null; },
 
       // Library - select folder returns the test-library path

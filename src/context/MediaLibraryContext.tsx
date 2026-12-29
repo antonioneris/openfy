@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { Track, Playlist, ActiveView, ViewParams, QueuedDownload } from '../shared/types';
 import { 
   loadCachedLibrary, 
+  loadCachedFolders,
   saveLibraryToCache, 
   scanDirectoryHandle, 
   saveDirectoryHandle, 
@@ -20,7 +21,9 @@ import {
   isFolderManifestUnchanged,
   getYouTubeIdFromTrack,
   isTrackInFolder,
-  removeTrackOfflineBlob
+  removeTrackOfflineBlob,
+  getAppSetting,
+  saveAppSetting
 } from '../utils/libraryEngine';
 import { parseLRC } from '../utils/lrcParser';
 import type { LyricLine } from '../utils/lrcParser';
@@ -37,9 +40,26 @@ import { usePlaylist } from '../features/playlists/context/PlaylistContext';
 import { useQueue } from '../features/queue/context/QueueContext';
 import { usePlayback } from '../features/playback/context/PlaybackContext';
 
-import { get, set } from 'idb-keyval';
 import { updateTrackMetadataInSQLite, updatePlaylistMetadataInSQLite } from '../utils/sqliteDatabase';
 import { recordFirstAudioMetric, recordPerformanceMetric } from '../services/performanceMetrics';
+
+export const EQUALIZER_BANDS = [60, 170, 310, 600, 1000, 3000, 6000, 12000];
+export const EQUALIZER_PRESETS: Record<string, { label: string; gains: number[] }> = {
+  flat: { label: 'Flat', gains: [0, 0, 0, 0, 0, 0, 0, 0] },
+  bass: { label: 'Reforço de graves', gains: [6, 5, 4, 2, 0, 0, 1, 2] },
+  rock: { label: 'Rock', gains: [4, 3, 1, -1, -2, 2, 4, 5] },
+  pop: { label: 'Pop', gains: [-1, 2, 4, 3, 1, -1, -2, -2] },
+  jazz: { label: 'Jazz', gains: [3, 2, 0, 2, -2, -2, 1, 3] },
+  classical: { label: 'Clássica', gains: [4, 3, 2, 1, -1, -2, 2, 4] },
+  vocal: { label: 'Voz', gains: [-2, -1, 1, 4, 5, 3, 0, -2] },
+};
+
+const DEFAULT_EQUALIZER_GAINS = EQUALIZER_PRESETS.flat.gains;
+
+function normalizeEqualizerGains(value: unknown): number[] {
+  if (!Array.isArray(value) || value.length !== EQUALIZER_BANDS.length) return [...DEFAULT_EQUALIZER_GAINS];
+  return value.map(gain => Math.max(-12, Math.min(12, Number(gain) || 0)));
+}
 
 interface MediaLibraryContextType {
   tracks: Track[];
@@ -67,6 +87,10 @@ interface MediaLibraryContextType {
   playPrev: () => void;
   seek: (seconds: number) => void;
   changeVolume: (vol: number) => void;
+  equalizerPreset: string;
+  equalizerGains: number[];
+  setEqualizerPreset: (preset: string) => Promise<void>;
+  setEqualizerGain: (bandIndex: number, gain: number) => Promise<void>;
   toggleShuffle: () => void;
   toggleRepeatMode: () => void;
   setView: (view: ActiveView, params?: ViewParams) => void;
@@ -181,6 +205,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { playlists, setPlaylists } = usePlaylist();
   const { queue, setQueue, queueIndex, setQueueIndex, isShuffle, setIsShuffle, repeatMode, setRepeatMode } = useQueue();
   const { currentTrack, setCurrentTrack, isPlaying, setIsPlaying, currentTime, setCurrentTime, duration, setDuration, volume, setVolume } = usePlayback();
+  const [equalizerPreset, setEqualizerPresetState] = useState('flat');
+  const [equalizerGains, setEqualizerGains] = useState<number[]>(DEFAULT_EQUALIZER_GAINS);
 
   const isScanningRef = useRef(false);
   const pendingFolderSelectionRef = useRef(false);
@@ -217,6 +243,15 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Audio elements references
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const currentObjectUrlRef = useRef<string | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const equalizerFiltersRef = useRef<BiquadFilterNode[]>([]);
+
+  useEffect(() => {
+    const context = audioContextRef.current;
+    equalizerFiltersRef.current.forEach((filter, index) => {
+      filter.gain.setTargetAtTime(equalizerGains[index] || 0, context?.currentTime || 0, 0.015);
+    });
+  }, [equalizerGains]);
 
   // State Refs to prevent stale closures and React lifecycle updates from recreating Audio
   const playbackStateRef = useRef({
@@ -262,11 +297,35 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Initialize Audio ONCE on mount
   useEffect(() => {
     const audio = new Audio();
-    const savedVol = localStorage.getItem('spotify_local_volume');
-    audio.volume = savedVol ? parseFloat(savedVol) : 1;
+    audio.volume = volume;
     audioRef.current = audio;
 
-    const onPlay = () => setIsPlaying(true);
+    try {
+      const context = new AudioContext();
+      const source = context.createMediaElementSource(audio);
+      const filters = EQUALIZER_BANDS.map(frequency => {
+        const filter = context.createBiquadFilter();
+        filter.type = 'peaking';
+        filter.frequency.value = frequency;
+        filter.Q.value = 1;
+        filter.gain.value = 0;
+        return filter;
+      });
+      source.connect(filters[0]);
+      filters.forEach((filter, index) => {
+        if (index > 0) filters[index - 1].connect(filter);
+      });
+      filters[filters.length - 1].connect(context.destination);
+      audioContextRef.current = context;
+      equalizerFiltersRef.current = filters;
+    } catch (err) {
+      console.warn('Equalizador não está disponível neste ambiente:', err);
+    }
+
+    const onPlay = () => {
+      void audioContextRef.current?.resume().catch(() => undefined);
+      setIsPlaying(true);
+    };
     const onPause = () => setIsPlaying(false);
     const onTimeUpdate = () => {
       setCurrentTime(audio.currentTime);
@@ -307,6 +366,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       audio.removeEventListener('durationchange', onDurationChange);
       audio.removeEventListener('ended', onEnded);
       audio.pause();
+      void audioContextRef.current?.close();
+      audioContextRef.current = null;
+      equalizerFiltersRef.current = [];
       if (currentObjectUrlRef.current) {
         URL.revokeObjectURL(currentObjectUrlRef.current);
       }
@@ -318,15 +380,31 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     async function init() {
       setLibraryStatus({ phase: 'initializing' });
       try {
-        const cachedTracks = await loadCachedLibrary();
+        const [cachedTracks, cachedFolders] = await Promise.all([
+          loadCachedLibrary(),
+          loadCachedFolders(),
+        ]);
         tracksRef.current = cachedTracks;
         setTracks(cachedTracks);
-        
-        const cachedFolders = await get<string[]>('spotify_local_folders') || [];
         setFolders(cachedFolders);
 
         const cachedPlaylists = await loadCachedPlaylists();
         setPlaylists(cachedPlaylists);
+
+        const savedVolume = await getAppSetting('player.volume', 0.5);
+        const safeVolume = Math.max(0, Math.min(1, Number(savedVolume) || 0.5));
+        setVolume(safeVolume);
+        if (audioRef.current) audioRef.current.volume = safeVolume;
+
+        const savedEqualizer = await getAppSetting('player.equalizer', {
+          preset: 'flat',
+          gains: DEFAULT_EQUALIZER_GAINS,
+        });
+        const preset = typeof savedEqualizer?.preset === 'string' && EQUALIZER_PRESETS[savedEqualizer.preset]
+          ? savedEqualizer.preset
+          : 'flat';
+        setEqualizerPresetState(preset);
+        setEqualizerGains(normalizeEqualizerGains(savedEqualizer?.gains));
 
         // Paint the cached library first. Validation runs on the next task so a
         // large folder can never delay time-to-first-content on subsequent opens.
@@ -454,7 +532,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     if (window.electronAPI?.isElectron) {
       try {
-        const cachedFolders = await get<string[]>('spotify_local_folders') || [];
+        const cachedFolders = await loadCachedFolders();
         if (cachedFolders.length === 0) {
           setLibraryStatus({ phase: 'idle' });
           return;
@@ -843,10 +921,28 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const changeVolume = (vol: number) => {
     const safeVol = Math.max(0, Math.min(1, vol));
     setVolume(safeVol);
-    localStorage.setItem('spotify_local_volume', safeVol.toString());
+    void saveAppSetting('player.volume', safeVol);
     if (audioRef.current) {
       audioRef.current.volume = safeVol;
     }
+  };
+
+  const setEqualizerPreset = async (preset: string) => {
+    const nextPreset = EQUALIZER_PRESETS[preset] ? preset : 'flat';
+    const gains = [...EQUALIZER_PRESETS[nextPreset].gains];
+    setEqualizerPresetState(nextPreset);
+    setEqualizerGains(gains);
+    await saveAppSetting('player.equalizer', { preset: nextPreset, gains });
+  };
+
+  const setEqualizerGain = async (bandIndex: number, gain: number) => {
+    if (bandIndex < 0 || bandIndex >= EQUALIZER_BANDS.length) return;
+    const nextGains = equalizerGains.map((currentGain, index) => (
+      index === bandIndex ? Math.max(-12, Math.min(12, gain)) : currentGain
+    ));
+    setEqualizerPresetState('custom');
+    setEqualizerGains(nextGains);
+    await saveAppSetting('player.equalizer', { preset: 'custom', gains: nextGains });
   };
 
   const toggleShuffle = () => {
@@ -1943,9 +2039,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (!alreadyAdded) {
         const updatedFolders = [...folders, downloadDir];
         setFolders(updatedFolders);
-        set('spotify_local_folders', updatedFolders).then(() => {
-          saveLibraryToCache(tracksRef.current, updatedFolders);
-        });
+        void saveLibraryToCache(tracksRef.current, updatedFolders);
       }
     }
 
@@ -2019,6 +2113,10 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       playPrev,
       seek,
       changeVolume,
+      equalizerPreset,
+      equalizerGains,
+      setEqualizerPreset,
+      setEqualizerGain,
       toggleShuffle,
       toggleRepeatMode,
       setView,
