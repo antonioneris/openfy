@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     name: Test and build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -48,3 +48,7 @@ jobs:
           path: playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+
+  android:
+    name: Android APK
+    uses: ./.github/workflows/android.yml

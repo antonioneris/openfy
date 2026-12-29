@@ -1,7 +1,7 @@
 {
   "name": "openfy",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "main": "electron.cjs",
   "author": {
@@ -115,7 +115,7 @@
   },
   "devDependencies": {
     "@capacitor/android": "^8.3.4",
-    "@capacitor/cli": "^7.6.5",
+    "@capacitor/cli": "8.3.4",
     "@capacitor/core": "^8.3.4",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.60.0",

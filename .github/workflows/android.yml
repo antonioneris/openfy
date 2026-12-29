@@ -1,0 +1,44 @@
+name: Android APK
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Assemble installable test APK
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Verify and name APK
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | sed -n '1,5p'
+          mkdir -p release
+          cp "$APK" "release/OpenFy-${VERSION}-android-test.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openfy-android
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 7

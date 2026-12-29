@@ -47,6 +47,7 @@ test.describe('Accessibility and resilience', () => {
     await expect(page.getByRole('heading', { name: 'Fila de reprodução' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Configurações' }).first().click();
+    await page.getByRole('tab', { name: 'Reprodução' }).click();
     await expect(page.getByRole('heading', { name: 'Atalhos do teclado' })).toBeVisible();
     await expect(page.getByText('Tocar ou pausar')).toBeVisible();
   });

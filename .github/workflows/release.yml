@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     name: Verify release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +39,7 @@ jobs:
             os: windows-latest
             command: npm run electron:build:win
           - name: Linux
-            os: ubuntu-latest
+            os: ubuntu-24.04
             command: npm run electron:build:linux
 
     steps:
@@ -70,10 +70,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    name: Package Android
+    needs: verify
+    uses: ./.github/workflows/android.yml
+
   publish:
     name: Publish GitHub Release
-    needs: package
-    runs-on: ubuntu-latest
+    needs: [package, android]
+    runs-on: ubuntu-24.04
     steps:
       - name: Download packages
         uses: actions/download-artifact@v8
