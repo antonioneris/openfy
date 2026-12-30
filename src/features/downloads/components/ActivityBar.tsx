@@ -26,7 +26,7 @@ export const ActivityBar: React.FC = () => {
   if (!scan && !showDownloads) return null;
 
   return (
-    <div className={styles.bar}>
+    <div className={styles.bar} data-activity-bar>
       {scan && (
         <div className={styles.barRow} role="status">
           <Loader2 size={16} className={styles.spin} />

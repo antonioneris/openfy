@@ -6,6 +6,7 @@
 }
 
 .albumCoverLg {
+  flex-shrink: 0;
   width: 232px;
   height: 232px;
   object-fit: cover;
@@ -14,6 +15,8 @@
 }
 
 .albumInfoContainer {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
 }
@@ -31,12 +34,13 @@
   line-height: 1.1;
   margin-bottom: 12px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .albumMeta {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -184,6 +188,11 @@
 
 /* Mobile adjustments */
 @media (max-width: 768px) {
+  .tracksTable .trackRowArt {
+    width: 40px;
+    height: 40px;
+  }
+
   .albumHeaderContainer {
     flex-direction: column;
     align-items: center;
@@ -194,8 +203,9 @@
   }
 
   .albumCoverLg {
-    width: 180px;
-    height: 180px;
+    width: clamp(112px, 28vw, 210px);
+    aspect-ratio: 1;
+    height: auto;
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
     border-radius: 8px;
     margin-bottom: 24px;
@@ -206,7 +216,7 @@
   }
 
   .albumTitleLg {
-    font-size: 26px !important;
+    font-size: clamp(26px, 5vw, 40px) !important;
     font-weight: 800;
     margin: 8px 0;
     line-height: 1.2;
@@ -223,7 +233,7 @@
 
   .actionControls {
     justify-content: flex-start;
-    padding: 0 16px;
+    padding: 0;
     margin-bottom: 16px;
   }
 
@@ -238,24 +248,5 @@
     color: black;
   }
 
-  .trackColumnAlbum {
-    display: none !important;
-  }
-  
-  .tracksTable th, 
-  .tracksTable td {
-    padding: 8px 8px !important;
-  }
-}
 
-@media (max-width: 480px) {
-  .tracksTable th, 
-  .tracksTable td {
-    padding: 8px 4px !important;
-  }
-  
-  .tracksTable th.trackRowNum,
-  .tracksTable td.trackRowNum {
-    display: none !important;
-  }
 }

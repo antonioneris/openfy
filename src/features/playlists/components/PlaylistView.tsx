@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { MetadataEditorModal } from '../../../components/ui/MetadataEditorModal';
-import { Play, Pause, Clock, Disc, Trash2, Edit2, Download, Loader2, Check, AlertCircle, ArrowLeft, RefreshCw, Heart, MoreHorizontal, FolderUp } from 'lucide-react';
-import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
+import { Play, Pause, Clock, Disc, Trash2, Edit2, Download, Loader2, Check, AlertCircle, ArrowLeft, RefreshCw, Heart, FolderUp } from 'lucide-react';
+import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track, Playlist } from '../../../shared/types';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
@@ -48,7 +48,6 @@ export const PlaylistView: React.FC = () => {
   // Local tracks with auto-healing for Spotify paths
   const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
-  const [activeTrackDropdown, setActiveTrackDropdown] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<{ current: number; total: number; title: string } | null>(null);
 
@@ -504,7 +503,7 @@ export const PlaylistView: React.FC = () => {
             <span className={styles.albumMetaBullet}>•</span>
             {isOnline ? (
               <>
-                <span className={styles.albumMetaSub}>{onlineTracks.length} músicas</span>
+                <span className={styles.albumMetaSub}>{onlineTracks.length} {onlineTracks.length === 1 ? 'música' : 'músicas'}</span>
                 {onlineTracks.length > 0 && (
                   <>
                     <span className={styles.albumMetaBullet}>•</span>
@@ -514,7 +513,7 @@ export const PlaylistView: React.FC = () => {
               </>
             ) : (
               <>
-                <span className={styles.albumMetaSub}>{playlistTracks.length} músicas</span>
+                <span className={styles.albumMetaSub}>{playlistTracks.length} {playlistTracks.length === 1 ? 'música' : 'músicas'}</span>
                 {playlistTracks.length > 0 && (
                   <>
                     <span className={styles.albumMetaBullet}>•</span>
@@ -530,7 +529,7 @@ export const PlaylistView: React.FC = () => {
       {/* Action controls */}
       <div className={styles.actionControls} style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
         {!isOnline ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px' }}>
             <button 
               className={styles.playCircleLg} 
               onClick={handlePlayPlaylistClick}
@@ -590,12 +589,12 @@ export const PlaylistView: React.FC = () => {
             Nenhuma música encontrada nesta playlist.
           </div>
         ) : (
-          <table className={styles.tracksTable}>
+          <table className={`track-list ${styles.tracksTable}`}>
             <thead>
               <tr>
-                <th className={styles.trackRowNum}>#</th>
+                <th className={`track-number ${styles.trackRowNum}`}>#</th>
                 <th>Título</th>
-                <th className={styles.trackRowDuration}><Clock size={16} /></th>
+                <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
                 <th style={{ width: '80px', textAlign: 'center' }}>Status</th>
               </tr>
             </thead>
@@ -628,7 +627,7 @@ export const PlaylistView: React.FC = () => {
                     }}
                     style={{ cursor: isDownloaded ? 'pointer' : 'default' }}
                   >
-                    <td className={styles.trackRowNum}>
+                    <td className={`track-number ${styles.trackRowNum}`}>
                       {isTrackPlaying ? (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -638,8 +637,8 @@ export const PlaylistView: React.FC = () => {
                       )}
                     </td>
                     <td>
-                      <div className={styles.trackRowTitleCol}>
-                        <div className={styles.trackRowDetails}>
+                      <div className={`track-info ${styles.trackRowTitleCol}`}>
+                        <div className={`track-details ${styles.trackRowDetails}`}>
                           <span className={styles.trackRowTitle} style={{ color: isTrackPlaying ? 'var(--spotify-green)' : 'inherit' }}>
                             {track.name}
                             {isDownloaded && (
@@ -662,7 +661,7 @@ export const PlaylistView: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className={styles.trackRowDuration}>
+                    <td className={`track-duration ${styles.trackRowDuration}`}>
                       {formatDuration(track.duration)}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
@@ -712,16 +711,16 @@ export const PlaylistView: React.FC = () => {
         )
       ) : playlistTracks.length === 0 ? (
         <div style={{ color: 'var(--text-subdued)', padding: '40px 0', textAlign: 'center', fontSize: '14px' }}>
-          Esta playlist está vazia. Adicione músicas buscando-as e clicando no botão "+" ao passar o mouse sobre a linha da música.
+          Esta playlist está vazia. Busque uma música, abra as opções e escolha “Adicionar à playlist”.
         </div>
       ) : (
-        <table className={styles.tracksTable}>
+        <table className={`track-list ${styles.tracksTable}`}>
           <thead>
             <tr>
-              <th className={styles.trackRowNum}>#</th>
+              <th className={`track-number ${styles.trackRowNum}`}>#</th>
               <th>Título</th>
-              <th className={styles.trackColumnAlbum}>Álbum</th>
-              <th className={styles.trackRowDuration}><Clock size={16} /></th>
+              <th className={`track-album ${styles.trackColumnAlbum}`}>Álbum</th>
+              <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
               <th style={{ width: '120px' }}></th>
             </tr>
           </thead>
@@ -734,7 +733,7 @@ export const PlaylistView: React.FC = () => {
                   className={`${styles.trackRow} ${isActive ? styles.active : ''}`}
                   onClick={() => handleRowClick(track)}
                 >
-                  <td className={styles.trackRowNum} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
+                  <td className={`track-number ${styles.trackRowNum}`} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                     {isActive && isPlaying ? (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -744,15 +743,15 @@ export const PlaylistView: React.FC = () => {
                     )}
                   </td>
                   <td>
-                    <div className={styles.trackRowTitleCol}>
+                    <div className={`track-info ${styles.trackRowTitleCol}`}>
                       {track.coverArt ? (
-                        <img src={track.coverArt} alt={track.title} className={styles.trackRowArt} />
+                        <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
                       ) : (
-                        <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
+                        <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
                           <Disc size={18} color="#727272" />
                         </div>
                       )}
-                      <div className={styles.trackRowDetails}>
+                      <div className={`track-details ${styles.trackRowDetails}`}>
                         <span className={styles.trackRowTitle}>{track.title}</span>
                         <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                           {track.artist}
@@ -760,16 +759,16 @@ export const PlaylistView: React.FC = () => {
                       </div>
                     </div>
                   </td>
-                  <td className={styles.trackColumnAlbum}>
+                  <td className={`track-album ${styles.trackColumnAlbum}`}>
                     <span className={styles.trackRowAlbum}>{track.album}</span>
                   </td>
-                  <td className={styles.trackRowDuration}>
+                  <td className={`track-duration ${styles.trackRowDuration}`}>
                     {formatDuration(track.duration)}
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <button 
-                        className={styles.addToPlaylistBtn} 
+                        className={`track-favorite ${styles.addToPlaylistBtn}`}
                         onClick={() => toggleTrackFavorite(track.id)}
                         title={track.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"}
                         style={{ color: track.isFavorite ? 'var(--spotify-green)' : 'var(--text-subdued)', padding: 0 }}
@@ -777,7 +776,7 @@ export const PlaylistView: React.FC = () => {
                         <Heart size={14} fill={track.isFavorite ? "currentColor" : "none"} />
                       </button>
                       <button 
-                        className={styles.deleteBtn}
+                        className={`track-remove ${styles.deleteBtn}`}
                         title="Remover desta playlist"
                         onClick={() => {
                           removeTrackFromPlaylist(playlist?.id || '', track.id);
@@ -785,23 +784,10 @@ export const PlaylistView: React.FC = () => {
                       >
                         <Trash2 size={14} />
                       </button>
-                      <button 
-                        className={styles.addToPlaylistBtn}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveTrackDropdown(activeTrackDropdown === track.id ? null : track.id);
-                        }}
-                        title="Opções"
-                        style={{ padding: 0 }}
-                      >
-                        <MoreHorizontal size={16} />
-                      </button>
-                      {activeTrackDropdown === track.id && (
-                        <TrackMenuDropdown 
-                          trackId={track.id} 
-                          onClose={() => setActiveTrackDropdown(null)} 
-                        />
-                      )}
+                      <TrackMenuButton
+                        trackId={track.id}
+                        onRemove={() => removeTrackFromPlaylist(playlist?.id || '', track.id)}
+                      />
                     </div>
                   </td>
                 </tr>

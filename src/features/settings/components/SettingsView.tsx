@@ -34,6 +34,8 @@ export const SettingsView: React.FC = () => {
     libraryStatus,
     reauthorizeLibraryFolder,
     cancelLibraryScan,
+    autoplay,
+    toggleAutoplay,
     equalizerPreset,
     equalizerGains,
     setEqualizerPreset,
@@ -263,6 +265,14 @@ export const SettingsView: React.FC = () => {
           directory="true"
         />
       </div>}
+
+      {activeTab === 'playback' && (
+        <button className={styles.autoplay} role="switch" aria-label="Tocar sugestões ao fim da fila"
+          aria-checked={autoplay} onClick={toggleAutoplay}>
+          Tocar sugestões ao fim da fila
+          <span>{autoplay ? 'Ativado' : 'Desativado'}</span>
+        </button>
+      )}
 
       {activeTab === 'playback' && <section className={styles.settingsSection} aria-labelledby="equalizer-title">
         <h2 id="equalizer-title" className={styles.settingsSectionTitle}>

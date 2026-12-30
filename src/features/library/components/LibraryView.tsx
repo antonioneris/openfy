@@ -15,6 +15,8 @@ interface LibraryItem {
   id: string;
   name: string;
   subtext: string;
+  artist?: string;
+  recent: number;
   coverArt?: string;
   originalFolder?: string;
 }
@@ -40,6 +42,7 @@ export const LibraryView: React.FC = () => {
   const plusDropdownRef = useRef<HTMLDivElement>(null);
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
+  const [sort, setSort] = useState('name');
   const [searchQuery, setSearchQuery] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -96,23 +99,29 @@ export const LibraryView: React.FC = () => {
   // Compile library items from current tracks, folders, and playlists
   const getLibraryItems = (): LibraryItem[] => {
     const items: LibraryItem[] = [];
+    const byId = new Map(tracks.map(track => [track.id, track]));
+    const recent = (track: typeof tracks[number]) => track.lastPlayed || track.lastModified || 0;
 
     // 1. Playlists
     playlists.forEach(playlist => {
-      let coverArt: string | undefined;
+      let coverArt = playlist.coverUrl;
+      let artist: string | undefined;
+      let latest = 0;
       for (const id of playlist.trackIds) {
-        const track = tracks.find(t => t.id === id);
-        if (track && track.coverArt) {
-          coverArt = track.coverArt;
-          break;
-        }
+        const track = byId.get(id);
+        if (!track) continue;
+        coverArt ||= track.coverArt;
+        artist ||= track.artist;
+        latest = Math.max(latest, recent(track));
       }
       items.push({
         type: 'playlist',
         id: playlist.id,
         name: playlist.name,
-        subtext: `Playlist • ${playlist.trackIds.length} músicas`,
-        coverArt
+        subtext: `Playlist • ${playlist.trackIds.length} ${playlist.trackIds.length === 1 ? 'música' : 'músicas'}`,
+        coverArt,
+        artist,
+        recent: latest
       });
     });
 
@@ -123,22 +132,27 @@ export const LibraryView: React.FC = () => {
         id: `folder_${folder}`,
         name: folder.split('/').pop() || folder,
         subtext: 'Pasta Local',
+        recent: tracks.reduce((latest, track) =>
+          track.filePath.startsWith(folder + '/') ? Math.max(latest, recent(track)) : latest, 0),
         originalFolder: folder
       });
     });
 
     // 3. Albums (group tracks)
-    const albumMap = new Map<string, { name: string; artist: string; coverArt?: string }>();
+    const albumMap = new Map<string, { name: string; artist: string; recent: number; coverArt?: string }>();
     tracks.forEach(track => {
       const key = track.album.toLowerCase();
       if (!albumMap.has(key)) {
         albumMap.set(key, {
           name: track.album,
           artist: track.artist,
+          recent: recent(track),
           coverArt: track.coverArt
         });
-      } else if (track.coverArt && !albumMap.get(key)!.coverArt) {
-        albumMap.get(key)!.coverArt = track.coverArt;
+      } else {
+        const group = albumMap.get(key)!;
+        group.coverArt ||= track.coverArt;
+        group.recent = Math.max(group.recent, recent(track));
       }
     });
     albumMap.forEach((album, key) => {
@@ -147,21 +161,26 @@ export const LibraryView: React.FC = () => {
         id: `album_${key}`,
         name: album.name,
         subtext: `Álbum • ${album.artist}`,
+        artist: album.artist,
+        recent: album.recent,
         coverArt: album.coverArt
       });
     });
 
     // 4. Artists (group tracks)
-    const artistMap = new Map<string, { name: string; coverArt?: string }>();
+    const artistMap = new Map<string, { name: string; recent: number; coverArt?: string }>();
     tracks.forEach(track => {
       const key = track.artist.toLowerCase();
       if (!artistMap.has(key)) {
         artistMap.set(key, {
           name: track.artist,
+          recent: recent(track),
           coverArt: track.coverArt
         });
-      } else if (track.coverArt && !artistMap.get(key)!.coverArt) {
-        artistMap.get(key)!.coverArt = track.coverArt;
+      } else {
+        const group = artistMap.get(key)!;
+        group.coverArt ||= track.coverArt;
+        group.recent = Math.max(group.recent, recent(track));
       }
     });
     artistMap.forEach((artist, key) => {
@@ -170,6 +189,8 @@ export const LibraryView: React.FC = () => {
         id: `artist_${key}`,
         name: artist.name,
         subtext: 'Artista',
+        artist: artist.name,
+        recent: artist.recent,
         coverArt: artist.coverArt
       });
     });
@@ -194,7 +215,14 @@ export const LibraryView: React.FC = () => {
       );
     }
     return true;
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  }).sort((a, b) => {
+    if (sort === 'recent' && a.recent !== b.recent) return b.recent - a.recent;
+    if (sort === 'artist') {
+      const order = (a.artist || '').localeCompare(b.artist || '', 'pt-BR');
+      if (order) return order;
+    }
+    return a.name.localeCompare(b.name, 'pt-BR');
+  });
 
   const handleItemClick = (item: LibraryItem) => {
     switch (item.type) {
@@ -268,7 +296,10 @@ export const LibraryView: React.FC = () => {
         <div className={styles.libraryHeaderRight} ref={plusDropdownRef}>
           <button 
             className={styles.libraryHeaderBtn} 
-            onClick={() => setIsSearching(!isSearching)}
+            onClick={() => {
+              setIsSearching(!isSearching);
+              setSearchQuery('');
+            }}
             title="Buscar"
           >
             <Search size={22} />
@@ -322,7 +353,7 @@ export const LibraryView: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus
           />
-          <button className="clear-btn" onClick={() => {
+          <button className="clear-btn" aria-label="Limpar busca" onClick={() => {
             setSearchQuery('');
             setIsSearching(false);
           }}>
@@ -367,6 +398,12 @@ export const LibraryView: React.FC = () => {
         )}
       </div>
 
+      <select className={styles.sort} aria-label="Ordenar biblioteca" value={sort} onChange={event => setSort(event.target.value)}>
+        <option value="name">Nome</option>
+        <option value="recent">Recentes</option>
+        <option value="artist">Artista</option>
+      </select>
+
       {/* Library Items List */}
       <div className={styles.mobileLibraryList}>
         {filteredItems.length === 0 ? (
@@ -383,6 +420,10 @@ export const LibraryView: React.FC = () => {
                 key={item.id} 
                 className={`${styles.mobileLibraryItem} ${active ? styles.active : ''}`}
                 onClick={() => handleItemClick(item)}
+                tabIndex={0}
+                onKeyDown={event => {
+                  if (event.target === event.currentTarget && event.key === 'Enter') handleItemClick(item);
+                }}
               >
                 {/* Render matching art/icon */}
                 {item.type === 'folder' ? (

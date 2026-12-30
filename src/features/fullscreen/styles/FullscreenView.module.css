@@ -4,21 +4,21 @@
   left: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   z-index: 1000;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 60px 40px;
+  padding: 12px 24px 20px;
+  gap: 12px;
   overflow: hidden;
   transition: background-color 0.8s ease;
   user-select: none;
 }
 
 .fullscreenCloseBtn {
-  position: absolute;
-  top: 32px;
-  right: 32px;
+  margin-left: auto;
   background-color: rgba(0, 0, 0, 0.3);
   color: white;
   border: none;
@@ -55,11 +55,11 @@
   aspect-ratio: 1;
   width: 45vh;
   max-width: 450px;
-  min-width: 250px;
+  min-width: 0;
   box-shadow: 0 24px 72px rgba(0, 0, 0, 0.8);
   border-radius: 8px;
   overflow: hidden;
-  margin-bottom: 48px;
+  margin-bottom: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -80,7 +80,7 @@
 
 .fullscreenTrackDetails {
   text-align: center;
-  max-width: 600px;
+  max-width: 100%;
 }
 
 .fullscreenTitle {
@@ -120,8 +120,9 @@
   justify-content: center;
   width: 100%;
   max-width: 1200px;
-  gap: 80px;
-  height: 80vh;
+  gap: 32px;
+  flex: 1;
+  min-height: 0;
   position: relative;
   z-index: 2;
 }
@@ -139,8 +140,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  min-width: 0;
   width: 45%;
+  max-height: 100%;
 }
 
 .centerLayout .fullscreenLeftPanel {
@@ -148,20 +150,19 @@
 }
 
 .fullscreenRightPanel {
+  min-height: 0;
   width: 55%;
   height: 100%;
   overflow: hidden;
   position: relative;
   display: flex;
   flex-direction: column;
-  mask-image: linear-gradient(to bottom, transparent 0%, white 15%, white 85%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, white 15%, white 85%, transparent 100%);
 }
 
 .fullscreenLyricsScroll {
   overflow-y: auto;
   height: 100%;
-  padding: 10% 0;
+  padding: 16px 0;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -193,17 +194,14 @@
 
 .fullscreenLyricLine.active {
   color: #ffffff;
-  transform: scale(1.08);
+
   filter: none;
   text-shadow: 0 0 16px rgba(255, 255, 255, 0.4);
 }
 
 .fullscreenControlsBar {
-  position: absolute;
-  bottom: 40px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 90%;
+  width: 100%;
+  flex-shrink: 0;
   max-width: 900px;
   background-color: rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(12px);
@@ -219,13 +217,13 @@
 
 .fullscreenControlsBar.hidden {
   opacity: 0;
-  transform: translate(-50%, 20px);
+  transform: translateY(20px);
   pointer-events: none;
 }
 
 .fullscreenControlsBar.visible {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: none;
 }
 
 .fullscreenControlsLeft {
@@ -397,64 +395,191 @@
   100% { transform: translate(8%, -8%) scale(1.2) rotate(120deg); }
 }
 
-/* Mobile adjustments */
-@media (max-width: 768px) {
-  .fullscreenContentGrid {
-    flex-direction: column;
-    gap: 32px;
-    height: auto;
-    overflow-y: auto;
-    padding: 20px 0;
-  }
-  
-  .splitLayout .fullscreenContentGrid {
-    flex-direction: column;
-  }
-  
-  .fullscreenLeftPanel {
-    width: 100%;
-  }
-  
-  .fullscreenRightPanel {
-    width: 100%;
-    height: 300px;
-    margin-top: 12px;
-  }
-  
-  .fullscreenCoverWrapper {
-    width: 28vh;
-    height: 28vh;
-    margin-bottom: 16px;
-  }
-  
-  .fullscreenTitle {
-    font-size: 22px;
-  }
-  
-  .fullscreenArtist {
-    font-size: 14px;
-  }
-  
-  .fullscreenLyricLine {
-    font-size: 18px;
-    text-align: center;
+
+.fullscreenTopActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  z-index: 2;
+}
+
+.fullscreenIconBtn {
+  width: 44px;
+  height: 44px;
+}
+
+.fullscreenIconBtn[aria-pressed="true"] {
+  color: var(--spotify-green);
+}
+
+.fullscreenProgressContainer :global(.slider-wrapper),
+.fullscreenVolumeContainer :global(.slider-wrapper) {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 44px;
+}
+
+.fullscreenControlsBar :global(.slider-input) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.fullscreenControlsBar :global(.slider-track) {
+  width: 100%;
+  height: 4px;
+  background: #555;
+  border-radius: 4px;
+}
+
+.fullscreenControlsBar :global(.slider-fill) {
+  height: 100%;
+  background: var(--spotify-green);
+}
+
+.fullscreenControlsBar :global(.slider-thumb) {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  transform: translateX(-50%);
+}
+
+.fullscreenCoverWrapper {
+  width: min(42dvh, 100%, 450px);
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.fullscreenTrackDetails {
+  flex-shrink: 0;
+}
+
+.fullscreenLyricLine {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .fullscreenTvContainer {
+    padding: 8px 16px 12px;
+    gap: 8px;
   }
 
   .fullscreenControlsBar {
-    width: 95%;
-    padding: 12px 16px;
-    bottom: 20px;
+    padding: 8px 12px;
+    border-radius: 24px;
   }
-  
+
   .fullscreenControlsLeft {
-    display: none;
+    width: auto;
+    gap: 0;
   }
-  
+
   .fullscreenControlsRight {
     display: none;
   }
-  
+
   .fullscreenControlsCenter {
+    flex: 1;
+    min-width: 0;
+    gap: 0;
+  }
+
+  .fullscreenPlaybackButtons {
+    gap: 4px;
+  }
+
+  .fullscreenTitle {
+    font-size: 22px;
+    margin-bottom: 4px;
+  }
+
+  .fullscreenArtist {
+    font-size: 14px;
+  }
+
+  .fullscreenLyricLine {
+    font-size: 18px;
+  }
+
+  .fullscreenLyricsScroll {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 768px) and (min-height: 501px) {
+  .splitLayout .fullscreenContentGrid {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .fullscreenLeftPanel, .fullscreenRightPanel {
+    width: 100%;
+  }
+
+  .splitLayout .fullscreenLeftPanel {
+    max-height: 58%;
+  }
+
+  .fullscreenCoverWrapper {
+    width: min(28dvh, 100%);
+  }
+
+  .fullscreenLyricLine {
+    text-align: center;
+  }
+}
+
+@media (max-height: 500px) {
+  .fullscreenContentGrid {
+    gap: 16px;
+  }
+
+  .fullscreenLeftPanel {
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .fullscreenCoverWrapper {
+    width: min(24dvh, 35%);
+    margin: 0;
+  }
+
+  .fullscreenTrackDetails {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .fullscreenControlsCenter {
+    flex-direction: row;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .fullscreenControlsBar {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .fullscreenControlsCenter {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .fullscreenControlsLeft {
+    justify-content: space-around;
     width: 100%;
   }
 }

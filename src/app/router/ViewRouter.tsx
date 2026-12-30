@@ -58,7 +58,7 @@ export const MainContent: React.FC = () => {
   };
 
   return (
-    <main className="main-view">
+    <main className="main-view" data-view={currentView}>
       {/* Dynamic gradient background */}
       {currentView !== 'lyrics' && <div className="main-header-gradient" />}
       

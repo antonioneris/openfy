@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Play, Pause, Clock, Disc, Folder, MoreHorizontal, ArrowLeft } from 'lucide-react';
+import { Play, Pause, Clock, Disc, Folder, ArrowLeft } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track } from '../../../shared/types';
 import { isTrackInFolder } from '../../../utils/libraryEngine';
-import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
+import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import styles from '../styles/FolderView.module.css';
 
 export const FolderView: React.FC = () => {
@@ -18,7 +18,6 @@ export const FolderView: React.FC = () => {
     goBack
   } = useMediaLibrary();
 
-  const [activeTrackDropdown, setActiveTrackDropdown] = useState<string | null>(null);
 
   const folderName = viewParams.name || '';
   const folderDisplayName = folderName.split('/').pop() || folderName;
@@ -108,7 +107,7 @@ export const FolderView: React.FC = () => {
           <span className={styles.albumTag}>Pasta Local</span>
           <h1 className={styles.albumTitleLg}>{folderDisplayName}</h1>
           <div className={styles.albumMeta}>
-            <span className={styles.albumMetaSub}>{folderTracks.length} músicas importadas</span>
+            <span className={styles.albumMetaSub}>{folderTracks.length} {folderTracks.length === 1 ? 'música importada' : 'músicas importadas'}</span>
           </div>
         </div>
       </div>
@@ -126,13 +125,13 @@ export const FolderView: React.FC = () => {
       </div>
 
       {/* Tracks Table */}
-      <table className={styles.tracksTable}>
+      <table className={`track-list ${styles.tracksTable}`}>
         <thead>
           <tr>
-            <th className={styles.trackRowNum}>#</th>
+            <th className={`track-number ${styles.trackRowNum}`}>#</th>
             <th>Título</th>
-            <th className={styles.trackColumnAlbum}>Álbum</th>
-            <th className={styles.trackRowDuration}><Clock size={16} /></th>
+            <th className={`track-album ${styles.trackColumnAlbum}`}>Álbum</th>
+            <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
             <th style={{ width: '50px' }}></th>
           </tr>
         </thead>
@@ -145,7 +144,7 @@ export const FolderView: React.FC = () => {
                 className={`${styles.trackRow} ${isActive ? styles.active : ''}`}
                 onClick={() => handleRowClick(track)}
               >
-                <td className={styles.trackRowNum} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
+                <td className={`track-number ${styles.trackRowNum}`} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                   {isActive && isPlaying ? (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -155,15 +154,15 @@ export const FolderView: React.FC = () => {
                   )}
                 </td>
                 <td>
-                  <div className={styles.trackRowTitleCol}>
+                  <div className={`track-info ${styles.trackRowTitleCol}`}>
                     {track.coverArt ? (
-                      <img src={track.coverArt} alt={track.title} className={styles.trackRowArt} />
+                      <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
                     ) : (
-                      <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
+                      <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
                         <Disc size={18} color="#727272" />
                       </div>
                     )}
-                    <div className={styles.trackRowDetails}>
+                    <div className={`track-details ${styles.trackRowDetails}`}>
                       <span className={styles.trackRowTitle}>{track.title}</span>
                       <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                         {track.artist}
@@ -171,30 +170,15 @@ export const FolderView: React.FC = () => {
                     </div>
                   </div>
                 </td>
-                <td className={styles.trackColumnAlbum}>
+                <td className={`track-album ${styles.trackColumnAlbum}`}>
                   <span className={styles.trackRowAlbum}>{track.album}</span>
                 </td>
-                <td className={styles.trackRowDuration}>
+                <td className={`track-duration ${styles.trackRowDuration}`}>
                   {formatDuration(track.duration)}
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
                   <div style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
-                    <button 
-                      className="add-to-playlist-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveTrackDropdown(activeTrackDropdown === track.id ? null : track.id);
-                      }}
-                      title="Opções"
-                    >
-                      <MoreHorizontal size={16} />
-                    </button>
-                    {activeTrackDropdown === track.id && (
-                      <TrackMenuDropdown 
-                        trackId={track.id} 
-                        onClose={() => setActiveTrackDropdown(null)} 
-                      />
-                    )}
+                    <TrackMenuButton trackId={track.id} />
                   </div>
                 </td>
               </tr>

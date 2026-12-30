@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Track, Playlist, ActiveView, ViewParams, QueuedDownload } from '../shared/types';
 import { 
   loadCachedLibrary, 
@@ -51,6 +51,7 @@ import { usePlayback } from '../features/playback/context/PlaybackContext';
 
 import { updateTrackMetadataInSQLite, updatePlaylistMetadataInSQLite } from '../utils/sqliteDatabase';
 import { recordFirstAudioMetric, recordPerformanceMetric } from '../services/performanceMetrics';
+import { getUpNext } from '../utils/recommendations';
 
 export const EQUALIZER_BANDS = [60, 170, 310, 600, 1000, 3000, 6000, 12000];
 export const EQUALIZER_PRESETS: Record<string, { label: string; gains: number[] }> = {
@@ -83,6 +84,8 @@ interface MediaLibraryContextType {
   queueIndex: number;
   isShuffle: boolean;
   repeatMode: 'none' | 'all' | 'one';
+  autoplay: boolean;
+  toggleAutoplay: () => void;
   currentView: ActiveView;
   viewParams: ViewParams;
   lyrics: LyricLine[];
@@ -223,6 +226,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { queue, setQueue, queueIndex, setQueueIndex, isShuffle, setIsShuffle, repeatMode, setRepeatMode } = useQueue();
   const { currentTrack, setCurrentTrack, isPlaying, setIsPlaying, currentTime, setCurrentTime, duration, setDuration, volume, setVolume } = usePlayback();
   const [equalizerPreset, setEqualizerPresetState] = useState('flat');
+  const [autoplay, setAutoplay] = useState(true);
+  const recentTracksRef = useRef<Track[]>([]);
   const [equalizerGains, setEqualizerGains] = useState<number[]>(DEFAULT_EQUALIZER_GAINS);
 
   // Like tracksRef, always current: downloads finish while other work is running.
@@ -322,7 +327,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     tracks
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     playbackStateRef.current = {
       queue,
       queueIndex,
@@ -335,24 +340,15 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const currentTrackRef = useRef(currentTrack);
   const playTimeIncrementedRef = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const previous = currentTrackRef.current;
+    if (previous && previous.id !== currentTrack?.id) {
+      const recent = recentTracksRef.current.filter(track => track.id !== previous.id);
+      recentTracksRef.current = [...recent.slice(-9), previous];
+    }
     currentTrackRef.current = currentTrack;
     playTimeIncrementedRef.current = false;
   }, [currentTrack]);
-
-  const handleSongEndedRef = useRef<(() => void) | undefined>(undefined);
-  handleSongEndedRef.current = () => {
-    const { repeatMode } = playbackStateRef.current;
-    if (repeatMode === 'one') {
-      if (audioRef.current) {
-        playTimeIncrementedRef.current = false;
-        audioRef.current.currentTime = 0;
-        audioRef.current.play().catch(console.error);
-      }
-    } else {
-      playNext();
-    }
-  };
 
   // Initialize Audio ONCE on mount
   useEffect(() => {
@@ -407,24 +403,17 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
     };
     const onDurationChange = () => setDuration(audio.duration || 0);
-    const onEnded = () => {
-      if (handleSongEndedRef.current) {
-        handleSongEndedRef.current();
-      }
-    };
 
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('durationchange', onDurationChange);
-    audio.addEventListener('ended', onEnded);
 
     return () => {
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('durationchange', onDurationChange);
-      audio.removeEventListener('ended', onEnded);
       audio.pause();
       void audioContextRef.current?.close();
       audioContextRef.current = null;
@@ -443,6 +432,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         // Shared by the two runs of StrictMode, so neither can bring back an older library.
         libraryLoadRef.current ??= Promise.all([loadCachedLibrary(), loadCachedFolders(), loadCachedPlaylists()]);
         const [cachedTracks, cachedFolders, cachedPlaylists] = await libraryLoadRef.current;
+        setAutoplay(await getAppSetting('player.autoplay', true));
         tracksRef.current = cachedTracks;
         foldersRef.current = cachedFolders;
         setTracks(cachedTracks);
@@ -1023,6 +1013,47 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     playTrack(queue[nextIndex], undefined, true);
   };
 
+  const seek = (seconds: number) => {
+    if (audioRef.current) {
+      audioRef.current.currentTime = seconds;
+      setCurrentTime(seconds);
+    }
+  };
+
+  function handleSongEnded() {
+    const { repeatMode, queue, queueIndex, isShuffle } = playbackStateRef.current;
+    const current = currentTrackRef.current;
+    if (repeatMode === 'one') {
+      if (audioRef.current) {
+        playTimeIncrementedRef.current = false;
+        seek(0);
+        audioRef.current.play().catch(console.error);
+      }
+      return;
+    }
+    if (autoplay && current && !isShuffle && repeatMode === 'none'
+      && queueIndex === queue.length - 1 && queue[queueIndex]?.id === current.id) {
+      const next = getUpNext(tracksRef.current, current, recentTracksRef.current, { now: Date.now(), seed: 0 });
+      if (next.length) void playTrack(next[0], next);
+      else setIsPlaying(false);
+      return;
+    }
+    playNext();
+  }
+
+  const handleSongEndedRef = useRef(handleSongEnded);
+  useLayoutEffect(() => {
+    handleSongEndedRef.current = handleSongEnded;
+  });
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const onEnded = () => handleSongEndedRef.current();
+    audio.addEventListener('ended', onEnded);
+    return () => audio.removeEventListener('ended', onEnded);
+  }, []);
+
   const playPrev = () => {
     const { queue, queueIndex, repeatMode } = playbackStateRef.current;
     if (queue.length === 0) return;
@@ -1045,13 +1076,6 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     setQueueIndex(prevIndex);
     playTrack(queue[prevIndex], undefined, true);
-  };
-
-  const seek = (seconds: number) => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = seconds;
-      setCurrentTime(seconds);
-    }
   };
 
   const changeVolume = (vol: number) => {
@@ -1083,6 +1107,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const toggleShuffle = () => {
     setIsShuffle(!isShuffle);
+  };
+
+  const toggleAutoplay = () => {
+    setAutoplay(!autoplay);
+    void saveAppSetting('player.autoplay', !autoplay);
   };
 
   const toggleRepeatMode = () => {
@@ -2337,6 +2366,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       queueIndex,
       isShuffle,
       repeatMode,
+      autoplay,
+      toggleAutoplay,
       currentView,
       viewParams,
       lyrics,

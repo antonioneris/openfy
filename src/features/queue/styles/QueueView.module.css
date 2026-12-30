@@ -1,5 +1,5 @@
 .queueViewContainer {
-  padding: 24px 32px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -7,6 +7,7 @@
 
 .queueHeaderRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
 }
@@ -203,13 +204,9 @@
     width: 52px;
   }
 
-  .trackRowActions {
-    width: 104px;
-  }
 
-  .trackRowActions > div {
-    gap: 2px !important;
-  }
+
+
   
   .tracksTable th, 
   .tracksTable td {

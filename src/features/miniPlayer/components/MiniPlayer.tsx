@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { Play, Pause, Rewind, FastForward, PictureInPicture2, Disc } from 'lucide-react';
 import styles from '../styles/MiniPlayer.module.css';
@@ -15,8 +15,6 @@ export const MiniPlayer: React.FC = () => {
     seek,
     exitMiniPlayer
   } = useMediaLibrary();
-
-  const [isHovered, setIsHovered] = useState(false);
 
   // Format time (e.g. 00:54 or -03:07)
   const formatTime = (time: number) => {
@@ -43,8 +41,6 @@ export const MiniPlayer: React.FC = () => {
       className={styles.content}
       role="region"
       aria-label="Mini Player"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       onDoubleClick={exitMiniPlayer}
     >
       {/* Cover Art */}
@@ -61,7 +57,6 @@ export const MiniPlayer: React.FC = () => {
         <button
           type="button"
           className={styles.restoreOverlayBtn} 
-          style={{ opacity: isHovered ? 1 : 0 }} 
           onClick={(e) => {
             e.stopPropagation();
             exitMiniPlayer();

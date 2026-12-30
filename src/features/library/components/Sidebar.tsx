@@ -136,7 +136,7 @@ export const Sidebar: React.FC = () => {
         type: 'playlist',
         id: playlist.id,
         name: playlist.name,
-        subtext: `Playlist • ${playlist.trackIds.length} músicas`,
+        subtext: `Playlist • ${playlist.trackIds.length} ${playlist.trackIds.length === 1 ? 'música' : 'músicas'}`,
         coverArt
       });
     });
@@ -264,6 +264,7 @@ export const Sidebar: React.FC = () => {
       <div className={`${styles.sidebarSection} ${styles.sidebarNav}`}>
         <button 
           className={`${styles.navItem} ${currentView === 'home' ? styles.active : ''}`}
+          aria-label="Início"
           onClick={() => setView('home')}
         >
           <Home size={22} />
@@ -272,6 +273,7 @@ export const Sidebar: React.FC = () => {
         {(!isAndroid() || getOnlineServices().capabilities.search.songs) && (
           <button
             className={`${styles.navItem} ${currentView === 'search' ? styles.active : ''}`}
+            aria-label="Buscar"
             onClick={() => setView('search')}
           >
             <Search size={22} />
@@ -281,6 +283,7 @@ export const Sidebar: React.FC = () => {
         <button
           className={`${styles.navItem} ${currentView === 'settings' ? styles.active : ''}`}
           onClick={() => setView('settings')}
+          aria-label="Configurações"
           title="Configurações"
         >
           <Settings size={22} />
@@ -293,10 +296,10 @@ export const Sidebar: React.FC = () => {
         
         {/* Library Header */}
         <div className={styles.libraryHeader}>
-          <div className={styles.libraryTitle} onClick={() => setView('home')}>
+          <button className={styles.libraryTitle} aria-label="Sua biblioteca" title="Sua biblioteca" onClick={() => setView('library')}>
             <Library size={22} />
             <span>Sua Biblioteca</span>
-          </div>
+          </button>
           
           <div style={{ position: 'relative' }} ref={dropdownRef}>
             <button 

@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Play, Pause, Clock, Disc, MoreHorizontal, Download, Loader2, Check, AlertCircle, ArrowLeft, FolderUp, Trash2 } from 'lucide-react';
+import { Play, Pause, Clock, Disc, Download, Loader2, Check, AlertCircle, ArrowLeft, FolderUp, Trash2 } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track } from '../../../shared/types';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
-import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
+import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import styles from '../styles/AlbumView.module.css';
 
 export const AlbumView: React.FC = () => {
@@ -22,7 +22,6 @@ export const AlbumView: React.FC = () => {
     deleteAlbum
   } = useMediaLibrary();
 
-  const [activeTrackDropdown, setActiveTrackDropdown] = useState<string | null>(null);
   const [onlineTracks, setOnlineTracks] = useState<any[]>([]);
   const [loadingOnline, setLoadingOnline] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -241,7 +240,7 @@ export const AlbumView: React.FC = () => {
             <span className={styles.albumMetaBullet}>•</span>
             {isYoutube ? (
               <>
-                <span className={styles.albumMetaSub}>{onlineTracks.length} músicas</span>
+                <span className={styles.albumMetaSub}>{onlineTracks.length} {onlineTracks.length === 1 ? 'música' : 'músicas'}</span>
                 <span className={styles.albumMetaBullet}>•</span>
                 <span className={styles.albumMetaSub} style={{ color: 'var(--text-subdued)' }}>{getTotalDuration()}</span>
               </>
@@ -249,7 +248,7 @@ export const AlbumView: React.FC = () => {
               <>
                 <span className={styles.albumMetaSub}>{firstTrack?.year || 'Ano N/A'}</span>
                 <span className={styles.albumMetaBullet}>•</span>
-                <span className={styles.albumMetaSub}>{albumTracks.length} músicas</span>
+                <span className={styles.albumMetaSub}>{albumTracks.length} {albumTracks.length === 1 ? 'música' : 'músicas'}</span>
                 <span className={styles.albumMetaBullet}>•</span>
                 <span className={styles.albumMetaSub} style={{ color: 'var(--text-subdued)' }}>{getTotalDuration()}</span>
               </>
@@ -261,7 +260,7 @@ export const AlbumView: React.FC = () => {
       {/* Action Controls */}
       <div className={styles.actionControls} style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
         {!isYoutube ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px' }}>
             <button 
               className={styles.playCircleLg} 
               onClick={handlePlayAlbumClick}
@@ -320,12 +319,12 @@ export const AlbumView: React.FC = () => {
             <div className="spinner"></div>
           </div>
         ) : (
-          <table className={styles.tracksTable}>
+          <table className={`track-list ${styles.tracksTable}`}>
             <thead>
               <tr>
-                <th className={styles.trackRowNum}>#</th>
+                <th className={`track-number ${styles.trackRowNum}`}>#</th>
                 <th>Título</th>
-                <th className={styles.trackRowDuration}><Clock size={16} /></th>
+                <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
                 <th style={{ width: '80px', textAlign: 'center' }}>Status</th>
               </tr>
             </thead>
@@ -348,7 +347,7 @@ export const AlbumView: React.FC = () => {
                     }}
                     style={{ cursor: isDownloaded ? 'pointer' : 'default' }}
                   >
-                    <td className={styles.trackRowNum}>
+                    <td className={`track-number ${styles.trackRowNum}`}>
                       {isTrackPlaying ? (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -358,8 +357,8 @@ export const AlbumView: React.FC = () => {
                       )}
                     </td>
                     <td>
-                      <div className={styles.trackRowTitleCol}>
-                        <div className={styles.trackRowDetails}>
+                      <div className={`track-info ${styles.trackRowTitleCol}`}>
+                        <div className={`track-details ${styles.trackRowDetails}`}>
                           <span className={styles.trackRowTitle} style={{ color: isTrackPlaying ? 'var(--spotify-green)' : 'inherit' }}>
                             {track.name}
                             {isDownloaded && (
@@ -382,7 +381,7 @@ export const AlbumView: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className={styles.trackRowDuration}>
+                    <td className={`track-duration ${styles.trackRowDuration}`}>
                       {formatDuration(track.duration)}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
@@ -421,12 +420,12 @@ export const AlbumView: React.FC = () => {
           </table>
         )
       ) : (
-        <table className={styles.tracksTable}>
+        <table className={`track-list ${styles.tracksTable}`}>
           <thead>
             <tr>
-              <th className={styles.trackRowNum}>#</th>
+              <th className={`track-number ${styles.trackRowNum}`}>#</th>
               <th>Título</th>
-              <th className={styles.trackRowDuration}><Clock size={16} /></th>
+              <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
               <th style={{ width: '50px' }}></th>
             </tr>
           </thead>
@@ -439,7 +438,7 @@ export const AlbumView: React.FC = () => {
                   className={`${styles.trackRow} ${isActive ? styles.active : ''}`}
                   onClick={() => handleRowClick(track)}
                 >
-                  <td className={styles.trackRowNum} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
+                  <td className={`track-number ${styles.trackRowNum}`} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                     {isActive && isPlaying ? (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -449,8 +448,8 @@ export const AlbumView: React.FC = () => {
                     )}
                   </td>
                   <td>
-                    <div className={styles.trackRowTitleCol}>
-                      <div className={styles.trackRowDetails}>
+                    <div className={`track-info ${styles.trackRowTitleCol}`}>
+                      <div className={`track-details ${styles.trackRowDetails}`}>
                         <span className={styles.trackRowTitle}>{track.title}</span>
                         <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                           {track.artist}
@@ -458,27 +457,12 @@ export const AlbumView: React.FC = () => {
                       </div>
                     </div>
                   </td>
-                  <td className={styles.trackRowDuration}>
+                  <td className={`track-duration ${styles.trackRowDuration}`}>
                     {formatDuration(track.duration)}
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
-                      <button 
-                        className="add-to-playlist-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveTrackDropdown(activeTrackDropdown === track.id ? null : track.id);
-                        }}
-                        title="Opções"
-                      >
-                        <MoreHorizontal size={16} />
-                      </button>
-                      {activeTrackDropdown === track.id && (
-                        <TrackMenuDropdown 
-                          trackId={track.id} 
-                          onClose={() => setActiveTrackDropdown(null)} 
-                        />
-                      )}
+                      <TrackMenuButton trackId={track.id} />
                     </div>
                   </td>
                 </tr>

@@ -13,11 +13,11 @@
 }
 
 .trackInfo {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 14px;
   width: 30%;
-  min-width: 180px;
 }
 
 .trackArt {
@@ -72,7 +72,8 @@
   gap: 20px;
 }
 
-.controlBtn {
+.controlBtn,
+.expandBtn {
   background: none;
   border: none;
   color: var(--text-subdued);
@@ -83,7 +84,8 @@
   transition: color var(--transition-speed), transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.controlBtn:hover {
+.controlBtn:hover,
+.expandBtn:hover {
   color: var(--text-base);
   transform: scale(1.18);
 }
@@ -241,6 +243,10 @@
     min-width: 0;
   }
 
+  .trackInfo > div:only-child {
+    white-space: nowrap;
+  }
+
   .trackInfo :global(.add-to-playlist-btn) {
     display: none;
   }
@@ -252,8 +258,7 @@
   }
 
   .trackMeta {
-    flex-direction: row;
-    align-items: center;
+    flex: 1;
     overflow: hidden;
   }
 
@@ -263,12 +268,6 @@
     margin-right: 4px;
   }
 
-  .trackTitle::after {
-    content: " •";
-    color: rgba(255, 255, 255, 0.5);
-    margin-left: 2px;
-  }
-
   .trackArtist {
     font-size: 13px;
     color: rgba(255, 255, 255, 0.6);
@@ -276,6 +275,7 @@
 
   .controls {
     width: auto;
+    flex-shrink: 0;
   }
 
   .controlButtons {
@@ -322,6 +322,127 @@
   }
 
   .playerRight {
+    width: auto;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .playerRight > :not(.expandBtn) {
     display: none;
+  }
+
+  .expandBtn {
+    width: 44px;
+    height: 44px;
+    color: var(--text-base);
+  }
+}
+
+.playerBar[hidden] {
+  display: none;
+}
+
+.trackArt {
+  flex-shrink: 0;
+}
+
+.trackMeta {
+  flex: 1;
+}
+
+@media (any-pointer: coarse) {
+  .trackArt {
+    width: 44px;
+    height: 44px;
+  }
+
+  .trackTitle {
+    min-height: 44px;
+    line-height: 26px;
+  }
+
+  .trackMeta {
+    position: relative;
+  }
+
+  .trackArtist {
+    position: absolute;
+    bottom: 2px;
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .controls {
+    gap: 0;
+  }
+
+  .controlButtons, .playerRight {
+    gap: 0;
+  }
+
+  .volumeContainer {
+    gap: 0;
+    width: 96px;
+  }
+
+  .sliderWrapper {
+    height: 44px;
+  }
+
+  .controlBtn:hover, .expandBtn:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .progressContainer .sliderWrapper {
+    height: 100%;
+  }
+
+  .playerRight:has(.expandBtn) {
+    display: flex;
+  }
+}
+
+@media (min-width: 768.02px) and (max-height: 480px) {
+  .trackArt {
+    width: 44px;
+    height: 44px;
+  }
+
+  .controls {
+    flex-direction: row;
+    gap: 8px;
+    width: 44%;
+  }
+
+  .controlButtons {
+    gap: 0;
+  }
+
+  .progressContainer {
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .playerBar {
+    padding-inline: 8px;
+    gap: 8px;
+  }
+
+  .trackInfo {
+    flex: 1;
+    gap: 4px;
+  }
+
+  .playerRight {
+    width: auto;
+    flex-shrink: 0;
+    gap: 4px;
+  }
+
+  .volumeContainer {
+    width: 88px;
+    gap: 0;
   }
 }
