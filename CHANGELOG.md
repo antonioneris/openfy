@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [Não lançado]
+
+### iPhone
+
+- O OpenFy agora roda no iPhone: busca e download do YouTube Music, álbuns e playlists, biblioteca, pasta de músicas, cópia de segurança, equalizador, timer para dormir e letras. A instalação é feita pelo Xcode, com a sua conta da Apple: veja o README.
+- A música continua com a tela apagada, com controles na tela bloqueada, na Central de Controle e na tela Reproduzindo do carro.
+- Em Configurações > Reprodução, a letra pode aparecer na tela bloqueada e no carro, no lugar do nome do artista.
+
 ## [1.4.1] - 2026-12-30
 
 ### Android

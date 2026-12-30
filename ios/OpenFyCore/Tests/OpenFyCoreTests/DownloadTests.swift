@@ -72,6 +72,18 @@ final class DownloaderTests: TemporaryTests {
         assertNothingLeft()
     }
 
+    func testCoversComeLarge() async throws {
+        let http = FakeHTTP { _ in (200, ["Content-Type": "image/jpeg; x"], Data([1])) }
+        let covers = CoverStore(directory: path("covers"), http: http)
+        let name = await covers.fetch(id, "https://yt3.googleusercontent.com/abc=w120-h120-l90-rj")
+        XCTAssertEqual(name, "\(id).jpg")
+        XCTAssertEqual(http.requests[0].url!.absoluteString, "https://yt3.googleusercontent.com/abc=w544-h544-l90-rj")
+        XCTAssertEqual(CoverStore.large("https://i.ytimg.com/vi/x/hqdefault.jpg"), "https://i.ytimg.com/vi/x/hqdefault.jpg")
+        http.answer = { _ in (200, ["Content-Type": "text/html"], Data([1])) }
+        let page = await covers.fetch(id, "https://yt3.googleusercontent.com/abc")
+        XCTAssertNil(page)
+    }
+
     func testLyrics() async {
         let http = FakeHTTP { _ in FakeHTTP.json(["trackName": "Song", "artistName": "The Band", "duration": 201, "syncedLyrics": "[00:01]a", "plainLyrics": ""]) }
         let client = LyricsClient(http: http)

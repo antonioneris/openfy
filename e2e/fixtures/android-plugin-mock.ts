@@ -14,6 +14,9 @@ import type { CarLibrary, LibraryBackup, MusicFolder, NativeDownloadRequest, Nat
 export const ANDROID_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 7; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36';
 
+export const IPHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+
 const fixture = (...parts: string[]) => fs.readFileSync(path.join(process.cwd(), ...parts));
 const AUDIO = fixture('e2e', 'fixtures', 'test-library', 'test-song-2.mp3');
 const COVER = fixture('public', 'icon.png');
@@ -146,6 +149,8 @@ export async function installPlugin(page: Page, {
   folder = [] as PickedFile[],
   askForFolder = false,
   keepPlaying = false,
+  /** The iPhone app's bridge instead of Android's; use it with IPHONE_UA. */
+  ios = false,
   pages = [collectionPage(PLAYLIST), collectionPage(ALBUM)] as ReturnType<typeof collectionPage>[],
 } = {}) {
   const ranges: string[] = [];
@@ -178,7 +183,7 @@ export async function installPlugin(page: Page, {
     fileId: String(index), name: file.name, folder: file.folder ?? '', sizeBytes: file.body.length, lastModified: 1_700_000_000_000 + index,
   }));
 
-  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked, askForFolder, keepPlaying }) => {
+  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked, askForFolder, keepPlaying, ios }) => {
     if (!askForFolder) localStorage.setItem('openfy.musicFolder.asked', '1');
     type Job = {
       request: Record<string, string>; state: string; bytes: number; totalBytes: number | null;
@@ -356,7 +361,7 @@ export async function installPlugin(page: Page, {
 
     function snapshot(): NativePlayerState {
       const { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep } = player;
-      return { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep };
+      return { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep, ...(ios && { verse: !!player.options.verse }) };
     }
 
     function publish() {
@@ -746,7 +751,7 @@ export async function installPlugin(page: Page, {
 
     const allMethods = { ...methods, ...playerMethods };
     Object.assign(window, {
-      androidBridge: { postMessage() {} },
+      ...(ios ? { webkit: { messageHandlers: { bridge: { postMessage() {} } } } } : { androidBridge: { postMessage() {} } }),
       Capacitor: {
         PluginHeaders: [{
           name: 'OpenFyOnline',
@@ -799,7 +804,7 @@ export async function installPlugin(page: Page, {
       }
     }
     if (load().jobs.some(j => j.state === 'queued' || j.state === 'running')) void work();
-  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked, askForFolder, keepPlaying });
+  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked, askForFolder, keepPlaying, ios });
 
   return { ranges };
 }

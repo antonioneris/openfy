@@ -23,10 +23,12 @@ protocol AudioOutput: AnyObject {
 /// songs downloaded: AVPlayer takes YouTube's M4A for twice as long. Main thread only.
 final class EngineOutput: AudioOutput {
     static let bands: [Float] = [60, 170, 310, 600, 1000, 3000, 6000, 12000]
-    private let engine = AVAudioEngine()
+    private let engine: AVAudioEngine
     private let node = AVAudioPlayerNode()
     private let filter = AVAudioUnitEQ(numberOfBands: bands.count)
     private var file: AVAudioFile?
+    /// What the nodes are connected with; nil until the first song.
+    private var connected: AVAudioFormat?
     /// The frame the node started from, and where it is while it does not run.
     private var start: AVAudioFramePosition = 0
     private var place: AVAudioFramePosition = 0
@@ -39,7 +41,8 @@ final class EngineOutput: AudioOutput {
     var onStopped: (Bool) -> Void = { _ in }
     var onResumable: () -> Void = {}
 
-    init() {
+    init(engine: AVAudioEngine = AVAudioEngine()) {
+        self.engine = engine
         engine.attach(node)
         engine.attach(filter)
         for (band, frequency) in zip(filter.bands, Self.bands) {
@@ -98,16 +101,21 @@ final class EngineOutput: AudioOutput {
         }
     }
 
+    /// The equalizer refuses a new rate on one side while the other has the old one.
     private func connect(_ format: AVAudioFormat) {
+        engine.stop()
+        engine.disconnectNodeOutput(node)
+        engine.disconnectNodeOutput(filter)
         engine.connect(node, to: filter, format: format)
         engine.connect(filter, to: engine.mainMixerNode, format: format)
+        connected = format
     }
 
     func load(_ url: URL, at position: Double) throws -> Double {
         unload()
         let next = try AVAudioFile(forReading: url)
         guard next.length > 0 else { throw OnlineError(.unsupportedFormat, detail: "empty audio") }
-        if node.outputFormat(forBus: 0) != next.processingFormat { connect(next.processingFormat) }
+        if connected != next.processingFormat { connect(next.processingFormat) }
         file = next
         place = min(max(0, AVAudioFramePosition(position * rate)), next.length)
         return Double(next.length) / rate
@@ -124,6 +132,8 @@ final class EngineOutput: AudioOutput {
             engine.prepare()
             try engine.start()
         }
+        // Playing on a stopped engine is a crash, not an error.
+        guard engine.isRunning else { throw OnlineError(.interrupted, detail: "audio engine stopped") }
         if !scheduled {
             turn += 1
             let mine = turn
@@ -134,8 +144,9 @@ final class EngineOutput: AudioOutput {
             }
             start = place
             scheduled = true
+            // Rendered to memory, as in the tests, nothing is ever played back.
             node.scheduleSegment(file, startingFrame: place, frameCount: AVAudioFrameCount(left), at: nil,
-                                 completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                                 completionCallbackType: engine.isInManualRenderingMode ? .dataRendered : .dataPlayedBack) { [weak self] _ in
                 DispatchQueue.main.async {
                     guard let self, self.turn == mine else { return }
                     self.place = file.length

@@ -133,9 +133,14 @@ struct CoverStore {
     let http: HTTP
     private static let types = ["image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"]
 
+    /// Search results carry small covers; the address itself says the size.
+    static func large(_ address: String) -> String {
+        address.replacingOccurrences(of: "=w[0-9]+-h[0-9]+", with: "=w544-h544", options: .regularExpression)
+    }
+
     func fetch(_ videoId: String, _ address: String) async -> String? {
         guard !address.isEmpty,
-              let (type, data) = await http.small(address, limit: 5 << 20, allowed: Validation.isImageUrl),
+              let (type, data) = await http.small(Self.large(address), limit: 5 << 20, allowed: Validation.isImageUrl),
               let ext = Self.types[type] else { return nil }
         delete(videoId)
         let name = "\(videoId).\(ext)"

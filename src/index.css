@@ -1932,3 +1932,14 @@ body:has([aria-label="Player"]) .player-toast {
   top: calc(68px + env(safe-area-inset-top));
   bottom: auto;
 }
+
+/* Two quick taps on different buttons are two taps, not a double tap. */
+.ios body {
+  touch-action: manipulation;
+}
+
+/* The iPhone app draws under the status bar and, on its side, beside the camera. */
+.ios .app-container {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}

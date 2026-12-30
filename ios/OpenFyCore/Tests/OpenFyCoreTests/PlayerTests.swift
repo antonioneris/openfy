@@ -259,21 +259,66 @@ final class PlayerTests: TemporaryTests {
                        [Verse(time: 1, text: "a"), Verse(time: 12.5, text: "hey"), Verse(time: 62.345, text: "hey")])
     }
 
-    /// The real engine reads a real file, and knows how long it is.
-    func testEngineReadsAFile() throws {
-        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
-        let file = path("tone.wav")
-        try autoreleasepool {
-            let writer = try AVAudioFile(forWriting: file, settings: format.settings)
-            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88_200)!
-            buffer.frameLength = 88_200
-            try writer.write(from: buffer)
+    /// A tone of 1 kHz with this many seconds.
+    private func tone(_ name: String, _ seconds: Int, rate: Double = 44_100) throws -> URL {
+        let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
+        let frames = AVAudioFrameCount(rate) * AVAudioFrameCount(seconds)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        for channel in 0..<2 {
+            for frame in 0..<Int(frames) { buffer.floatChannelData![channel][frame] = 0.1 * sinf(Float(2 * Double.pi * 1000 * Double(frame) / rate)) }
         }
-        let engine = EngineOutput()
-        XCTAssertEqual(try engine.load(file, at: 0.5), 2, accuracy: 0.001)
-        XCTAssertEqual(engine.position, 0.5, accuracy: 0.001)
-        engine.equalizer = [1, 2, 3, 4, 5, 6, 7, 8]
-        XCTAssertEqual(engine.equalizer, [1, 2, 3, 4, 5, 6, 7, 8])
-        XCTAssertThrowsError(try engine.load(path("none.m4a"), at: 0))
+        try autoreleasepool {
+            var settings = format.settings
+            settings[AVLinearPCMIsNonInterleaved] = false
+            try AVAudioFile(forWriting: path(name), settings: settings).write(from: buffer)
+        }
+        return path(name)
+    }
+
+    /// The real engine with real files, rendered to memory instead of a speaker.
+    func testTheEngineSounds() throws {
+        let engine = AVAudioEngine()
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4410)
+        let output = EngineOutput(engine: engine)
+        /// Renders this long and answers with the loudest sample of the last tenth.
+        func render(_ seconds: Double) throws -> Float {
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4410)!
+            for _ in 0..<Int(seconds * 10) {
+                XCTAssertEqual(try engine.renderOffline(4410, to: buffer), .success)
+            }
+            return (0..<Int(buffer.frameLength)).map { abs(buffer.floatChannelData![0][$0]) }.max() ?? 0
+        }
+
+        XCTAssertEqual(try output.load(try tone("a.wav", 3), at: 0.5), 3, accuracy: 0.001)
+        XCTAssertEqual(output.position, 0.5, accuracy: 0.001)
+        try output.play()
+        XCTAssertEqual(try render(1), 0.1, accuracy: 0.01)
+        XCTAssertEqual(output.position, 1.5, accuracy: 0.11)
+        output.equalizer = [0, 0, 0, 0, 12, 0, 0, 0]
+        XCTAssertEqual(try render(0.5), 0.4, accuracy: 0.04)
+        output.volume = 0.5
+        XCTAssertEqual(try render(0.2), 0.2, accuracy: 0.03)
+        output.pause()
+        let paused = output.position
+        XCTAssertEqual(paused, 2.2, accuracy: 0.15)
+        try output.play()
+        _ = try render(0.2)
+        XCTAssertEqual(output.position, paused + 0.2, accuracy: 0.11)
+
+        // Another rate, as in songs from another place, and the end of it.
+        output.equalizer = [Double](repeating: 0, count: 8)
+        output.volume = 1
+        let ended = expectation(description: "end")
+        output.onEnd = { ended.fulfill() }
+        XCTAssertEqual(try output.load(try tone("b.wav", 1, rate: 48_000), at: 0), 1, accuracy: 0.001)
+        try output.play()
+        XCTAssertEqual(try render(0.5), 0.1, accuracy: 0.01)
+        XCTAssertEqual(output.position, 0.4, accuracy: 0.11)
+        _ = try render(3)
+        wait(for: [ended], timeout: 5)
+        XCTAssertEqual(output.position, 1, accuracy: 0.001)
+        XCTAssertThrowsError(try output.load(path("none.m4a"), at: 0))
     }
 }

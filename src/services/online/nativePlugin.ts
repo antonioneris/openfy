@@ -1,8 +1,9 @@
 /**
- * Contract between the web app and the native Android plugin "OpenFyOnline"
- * (android/app/src/main/java/com/openfy/player/online). Keep both in step.
+ * Contract between the web app and the native plugin "OpenFyOnline", written in
+ * Kotlin for Android (android/app/src/main/java/com/openfy/player/online) and in
+ * Swift for the iPhone (ios/OpenFyCore). Keep the three in step.
  *
- * Every value sent from here is validated again in Kotlin. The web side never
+ * Every value sent from here is validated again on the native side. The web side never
  * sends stream URLs, paths or file names it made up.
  */
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
@@ -282,6 +283,8 @@ export interface NativePlayerState {
   shuffle: boolean;
   /** Epoch milliseconds, 'end' of the song, or null. */
   sleep: number | 'end' | null;
+  /** iPhone only: see NativePlayerOptions. */
+  verse?: boolean;
 }
 
 export interface NativePlayerOptions {
@@ -293,6 +296,11 @@ export interface NativePlayerOptions {
   /** Eight gains in dB, -12 to 12, for EQUALIZER_BANDS. */
   equalizer?: number[];
   sleep?: number | 'end' | null;
+  /**
+   * iPhone only: the verse being sung takes the artist's place on the lock screen
+   * and in the car. On Android a button in the car does it.
+   */
+  verse?: boolean;
 }
 
 export interface NativePlayerError {

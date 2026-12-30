@@ -99,10 +99,36 @@ O botão de letra, no player do carro, mostra o verso que está sendo cantado no
 
 Limites:
 
-- Só Android Auto; não há CarPlay.
+- Só Android Auto. No iPhone, não há um app do OpenFy no CarPlay: veja [iPhone](#iphone-experimental).
 - Buscar na internet e baixar usam a internet do telefone e têm os mesmos limites descritos abaixo.
 - O carro mostra a biblioteca como estava na última vez que o app foi aberto, mais o que foi baixado no próprio carro. Abra o app depois de importar músicas.
 - A aparência das telas do carro é definida pelo Android Auto.
+
+## iPhone (experimental)
+
+O app do iPhone tem as mesmas telas do Android: busca e download do YouTube Music, álbuns e playlists, biblioteca, pasta de músicas, cópia de segurança, equalizador, timer e letras. Ele não está na App Store nem nas Releases: você o instala com o seu Mac e a sua conta da Apple, que pode ser a gratuita.
+
+Você precisa de um Mac com Xcode 26 ou mais novo, Node.js 22, CocoaPods e um iPhone com iOS 15 ou mais novo.
+
+1. Prepare o projeto:
+
+   ```bash
+   npm ci && npm run build && npx cap sync ios && npx cap open ios
+   ```
+
+2. No Xcode, em **Settings → Accounts**, entre com a sua conta da Apple.
+3. No projeto **App**, em **Signing & Capabilities**, escolha o seu time e troque o **Bundle Identifier** por um seu, como `com.seunome.openfy`.
+4. Ligue o iPhone no cabo, confie no computador e ative **Ajustes → Privacidade e Segurança → Modo de Desenvolvedor**.
+5. Escolha o iPhone na barra do Xcode e clique em **Run**. Na primeira vez, autorize o desenvolvedor em **Ajustes → Geral → VPN e Gerenciamento de Dispositivo**.
+
+Limites:
+
+- **Validade:** com a conta gratuita, o app para de abrir depois de 7 dias. Instale de novo por cima, sem apagar o app, e a biblioteca continua lá.
+- **Downloads em segundo plano:** o iOS suspende o app pouco depois de você sair dele, a não ser que uma música esteja tocando. A fila continua quando você voltar ao app.
+- **Carro:** não há um app do OpenFy no CarPlay, que exige uma autorização da Apple. A música aparece na tela **Reproduzindo**, com os controles. Em **Configurações → Reprodução**, dá para mostrar ali o verso que está sendo cantado.
+- A busca e o download têm os mesmos limites do Android, descritos abaixo.
+
+O app do iPhone não usa o NewPipeExtractor: a busca e o download são código próprio, em Swift, sob a licença MIT.
 
 ## Android: downloads do YouTube Music (experimental)
 
@@ -211,6 +237,7 @@ Comandos principais:
 | `npm run test:e2e` | Executa os testes Playwright |
 | `npm run build` | Valida TypeScript e gera o renderer |
 | `npm run electron:build` | Gera os pacotes para macOS |
+| `swift test` em `ios/OpenFyCore` | Executa os testes do iPhone |
 
 Uma tag `v*` aciona a release automática. O workflow confere se a tag é igual à versão do `package.json` e ao `versionName` do Android, roda testes unitários, build e e2e, empacota macOS, Windows, Linux e Android, gera SHA-256 e publica os artefatos no GitHub Releases.
 
