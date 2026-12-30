@@ -4,8 +4,9 @@ import { OpenFyOnline } from './nativePlugin';
 import { hasNativePlugin } from './android';
 import { isAndroid } from '../platformService';
 import { handleBack, closeOverlay } from './androidBack';
+import { isOutsideLibrary } from '../../features/playback/nativePlayer';
 
-async function thumbnail(src?: string): Promise<string> {
+export async function thumbnail(src?: string): Promise<string> {
   if (!src) return '';
   const image = new Image();
   image.crossOrigin = 'anonymous';
@@ -34,14 +35,16 @@ interface Controls {
 function useTrackCover(enabled: boolean, track?: Track | null) {
   const trackId = track?.id;
   const source = track?.coverArt;
+  // A song still downloading has no cover here; an empty one would remove the native one.
+  const known = !track || !isOutsideLibrary(track);
   useEffect(() => {
-    if (!enabled || !trackId) return;
+    if (!enabled || !trackId || !known) return;
     let cancelled = false;
     void thumbnail(source).catch(() => '').then(cover => {
       if (!cancelled) return OpenFyOnline.setTrackCover({ trackId, cover });
     }).catch(console.error);
     return () => { cancelled = true; };
-  }, [enabled, trackId, source]);
+  }, [enabled, trackId, source, known]);
 }
 
 export function useMediaControls(controls: Controls) {

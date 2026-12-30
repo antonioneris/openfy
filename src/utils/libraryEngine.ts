@@ -11,6 +11,7 @@ import {
   setSQLiteSetting,
   incrementPlayCountInSQLite,
   toggleFavoriteInSQLite,
+  setFavoriteInSQLite,
   isTrackInFolder,
   deduplicateTracks
 } from './sqliteDatabase';
@@ -576,6 +577,17 @@ export async function incrementPlayCount(trackId: string): Promise<{ playCount: 
     await persistSQLiteDB();
   }
   return result;
+}
+
+/**
+ * Likes made in the car, saved in one write together with the ids of the changes,
+ * so one delivered again is not applied over a newer like.
+ */
+export async function saveCarFavorites(favorites: Map<string, boolean>, entryIds: string[]): Promise<boolean> {
+  if (!await initSQLiteLibrary()) return false;
+  for (const [trackId, favorite] of favorites) await setFavoriteInSQLite(trackId, favorite);
+  if (!await setSQLiteSetting('car.appliedChanges', entryIds)) return false;
+  return persistSQLiteDB(true);
 }
 
 export async function toggleFavorite(trackId: string): Promise<boolean | null> {

@@ -46,6 +46,14 @@ private fun readLimited(input: InputStream, maxBytes: Int): ByteArray? {
     }
 }
 
+/** A picture of a search result; null on any failure. */
+internal fun fetchImage(http: AudioHttp, url: String): ByteArray? = try {
+    getSmall(http, url, mapOf("User-Agent" to "OpenFy"), Abort(), 2 * 1024 * 1024, Validation::isImageUrl)
+        ?.takeIf { (type, bytes) -> type.startsWith("image/") && bytes.isNotEmpty() }?.second
+} catch (error: Exception) {
+    null
+}
+
 /** Saves the cover of a download. Any failure just means no cover. */
 class CoverStore(private val directory: File, private val http: AudioHttp) {
 

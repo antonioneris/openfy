@@ -80,10 +80,13 @@ class DownloadService : Service() {
             }
             ServiceCompat.startForeground(this, PROGRESS_ID, progress(null), type)
         } catch (error: Exception) {
-            // Refused (background start or exhausted time limit): the jobs wait for the app.
+            // Refused (background start or exhausted time limit): the jobs wait for the app,
+            // unless the player keeps the process alive.
             stopSelf()
+            if (graph.playerAlive) graph.engine.start()
             return START_NOT_STICKY
         }
+        running = true
         main.removeCallbacks(retry)
         wakeLock.acquire(WAKE_TIMEOUT_MS)
         if (intent?.action == ACTION_CANCEL) graph.engine.cancelFromNotification()
@@ -106,6 +109,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         graph.jobListeners.remove(onJob)
         graph.engine.idleListeners.remove(onIdle)
         main.removeCallbacksAndMessages(null)
@@ -208,12 +212,22 @@ class DownloadService : Service() {
         private const val AWAKE_WAIT_MS = 4L * 60 * 1000
         private const val WAKE_SLACK_MS = 10_000L
 
-        /** Only valid while the app is visible; otherwise the jobs stay queued for later. */
+        /** In the foreground, so it answers for the queue. */
+        @Volatile
+        var running = false
+            private set
+
+        /**
+         * Only valid while the app is visible; otherwise the player runs the jobs, if there
+         * is one, or they stay queued for later.
+         */
         fun start(context: Context) {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
             } catch (error: IllegalStateException) {
                 // ForegroundServiceStartNotAllowedException: the next resume tries again.
+                val graph = OnlineGraph.get(context)
+                if (graph.playerAlive) graph.engine.start()
             }
         }
     }

@@ -16,10 +16,16 @@ function entry(track: Track): Entry {
   return { itemId: crypto.randomUUID(), track };
 }
 
+/** Known only to the native queue, like a song chosen in the car and still downloading. */
+export const isOutsideLibrary = (track: Track) => !track.filePath;
+
+const isDownloading = (track: Track) => !track.audioFile && !!track.videoId && isOutsideLibrary(track);
+
 function toItem({ itemId, track }: Entry): NativeQueueItem[] {
-  if (!track.audioFile) return [];
+  if (!track.audioFile && !isDownloading(track)) return [];
   return [{
-    itemId, trackId: track.id, audioFile: track.audioFile,
+    itemId, trackId: track.id, audioFile: track.audioFile ?? '',
+    ...(!track.audioFile && { videoId: track.videoId }),
     title: track.title, artist: track.artist, album: track.album,
     duration: Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0,
   }];
@@ -28,7 +34,7 @@ function toItem({ itemId, track }: Entry): NativeQueueItem[] {
 export function trackFor(item: NativeQueueItem, tracks: Map<string, Track>): Track {
   return tracks.get(item.trackId) ?? {
     id: item.trackId, title: item.title, artist: item.artist, album: item.album,
-    duration: item.duration, audioFile: item.audioFile, fileName: '', filePath: '',
+    duration: item.duration, audioFile: item.audioFile, videoId: item.videoId, fileName: '', filePath: '',
     lastModified: 0, hasLrcFile: false,
   };
 }
@@ -194,7 +200,7 @@ export function createNativePlayer(access: PlayerAccess) {
 
   async function select(track: Track, list: Track[], index?: number, keep = false) {
     const request = ++selection;
-    if (!track.audioFile && !access.tracks().find(t => t.id === track.id)?.audioFile) {
+    if (!track.audioFile && !isDownloading(track) && !access.tracks().find(t => t.id === track.id)?.audioFile) {
       await access.copy(track.id);
       if (request !== selection) return;
       const fresh = access.tracks().find(t => t.id === track.id);
@@ -226,7 +232,8 @@ export function createNativePlayer(access: PlayerAccess) {
     const index = entries.findIndex(item => item.itemId === selected);
     change(entries, index);
     const current = entries.find(item => item.itemId === selected);
-    const target = current ?? entries.slice(index).find(item => item.track.audioFile) ?? entries.find(item => item.track.audioFile);
+    const playable = (item: Entry) => toItem(item).length > 0;
+    const target = current ?? entries.slice(index).find(playable) ?? entries.find(playable);
     if (!target) return replace([], null);
     return replace(entries, target.itemId, !current && !!state?.playing);
   }

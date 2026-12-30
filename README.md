@@ -83,6 +83,25 @@ Na primeira abertura, o OpenFy detecta sistema e arquitetura e baixa os binário
 
 Eles ficam em `userData/bin`, a pasta privada da aplicação. O OpenFy não instala pacotes globalmente, não altera o `PATH` e sempre executa os binários desse diretório conhecido.
 
+## Android Auto
+
+O OpenFy aparece na tela do carro com a sua biblioteca: músicas, playlists e curtidas. Pelo carro dá para tocar, curtir, buscar na biblioteca e na internet e baixar músicas. O que for curtido ou baixado no carro aparece no app quando ele for aberto.
+
+Como o app é instalado fora da Play Store, é preciso liberar uma vez:
+
+1. No telefone, abra as configurações do Android Auto.
+2. Toque 10 vezes em **Versão** para liberar as configurações de desenvolvedor.
+3. No menu de três pontos, abra **Configurações do desenvolvedor** e marque **Fontes desconhecidas**.
+4. Reconecte o telefone ao carro.
+5. Em **Personalizar tela de apps**, marque o **OpenFy**.
+
+Limites:
+
+- Só Android Auto; não há CarPlay.
+- Buscar na internet e baixar usam a internet do telefone e têm os mesmos limites descritos abaixo.
+- O carro mostra a biblioteca como estava na última vez que o app foi aberto, mais o que foi baixado no próprio carro. Abra o app depois de importar músicas.
+- A aparência das telas do carro é definida pelo Android Auto.
+
 ## Android: downloads do YouTube Music (experimental)
 
 No APK Android, a busca e o download do YouTube Music estão **em fase experimental**. O YouTube muda com frequência: a busca ou o download podem parar de funcionar até o app ser atualizado, e algumas músicas falham (indisponíveis, pagas, restritas por idade ou região). O app não faz login, não usa contas nem cookies do navegador e não tenta contornar verificações anti-robô, DRM ou conteúdo pago. Nas buscas e nos downloads, o extrator envia apenas um cookie anônimo de consentimento e um identificador de visitante gerado pelo próprio YouTube.

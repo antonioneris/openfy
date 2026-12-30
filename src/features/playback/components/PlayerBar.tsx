@@ -10,6 +10,7 @@ import {
   Cast, Tv, RefreshCw, Loader2, CheckCircle2, XCircle, MonitorPlay
 } from 'lucide-react';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
+import { isOutsideLibrary } from '../nativePlayer';
 import { isElectron } from '../../../services/platformService';
 import styles from '../styles/PlayerBar.module.css';
 import { miniPlayerQuery, useCoverBackground, useMediaQuery } from '../../nowplaying/usePlayerLayout';
@@ -244,6 +245,7 @@ export const PlayerBar: React.FC = () => {
 
   const favorite = currentTrack && (
     <button className={styles.like} onClick={() => toggleTrackFavorite(currentTrack.id)}
+      style={isOutsideLibrary(currentTrack) ? { visibility: 'hidden' } : undefined}
       aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} aria-pressed={!!liked}>
       <Heart size={mobile ? 22 : 18} fill={liked ? 'currentColor' : 'none'} />
     </button>
@@ -298,7 +300,8 @@ export const PlayerBar: React.FC = () => {
             </div>
 
             {favorite}
-            <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} title="Opções da música atual" />
+            <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} title="Opções da música atual"
+              hidden={isOutsideLibrary(currentTrack)} />
           </>
         ) : (
           <div style={{ fontSize: '14px', color: 'var(--text-subdued)' }}>

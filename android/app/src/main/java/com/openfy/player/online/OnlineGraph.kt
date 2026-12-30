@@ -27,6 +27,17 @@ class OnlineGraph private constructor(context: Context) {
         jobListeners.forEach { it(job) }
     }
 
+    /** Lists, searches and waits of the car. */
+    val carWorker = Executors.newCachedThreadPool()
+    val library = CarLibrary(context.noBackupFilesDir) { queue.list() }
+    val thumbnails = Thumbnails(File(context.cacheDir, "car-thumbnails"), UrlConnectionAudioHttp())
+    val saved = SavedQueue(File(context.noBackupFilesDir, SavedQueue.FILE))
+    val online = CarOnline(catalog, queue, store, library, carWorker, { DownloadService.start(context) })
+
+    /** True while a player lives, which can then run downloads the system refuses a service for. */
+    @Volatile
+    var playerAlive = false
+
     val engine = DownloadEngine(
         queue,
         source,
@@ -53,6 +64,13 @@ class OnlineGraph private constructor(context: Context) {
 
     fun toWire(job: Job): JSONObject =
         JobJson.toWire(job, ::audioUri) { Uri.fromFile(covers.file(it)).toString() }
+
+    init {
+        jobListeners.add { job ->
+            online.onJob()
+            if (job.state == JobState.DONE) carWorker.execute { library.refresh() }
+        }
+    }
 
     companion object {
         private var instance: OnlineGraph? = null

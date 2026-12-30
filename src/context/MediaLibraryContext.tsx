@@ -39,6 +39,7 @@ import {
 } from '../utils/libraryEngine';
 import { getOnlineServices, toFailure, errorMessage } from '../services/online';
 import { useAndroidLibrary } from '../services/online/useAndroidLibrary';
+import { useCarLibrary } from '../services/online/useCarLibrary';
 import { useMediaControls } from '../services/online/useMediaControls';
 import { parseLRC, untimedLyrics } from '../utils/lrcParser';
 import { canImportFolder, pickMusicFolder, releaseMusicFolder } from '../utils/folderImport';
@@ -322,6 +323,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const androidLibrary = useAndroidLibrary(
     isLibraryLoaded, tracks, playlists, currentTrack, library, showConfirm, () => chooseFolder.current(),
   );
+  useCarLibrary(native && isLibraryLoaded, tracks, playlists, autoplay, library);
 
   const deleteAppAudio = async (removed: Track[], updateQueue = true) => {
     const app = getOnlineServices().app;

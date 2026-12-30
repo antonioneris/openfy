@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { ChevronDown, ListMusic, Mic2, Repeat, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { Cover } from '../../../components/ui/Cover';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
+import { isOutsideLibrary } from '../../playback/nativePlayer';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import type { Track } from '../../../shared/types';
 import { SleepButton } from '../../playback/components/SleepButton';
@@ -82,7 +83,8 @@ function Player({ track }: { track: Track }) {
               <span>TOCANDO DO ÁLBUM</span>
               <b>{track.album || 'Álbum desconhecido'}</b>
             </div>
-            <TrackMenuButton key={track.id} trackId={track.id} title="Opções da música atual" className={styles.menu} />
+            <TrackMenuButton key={track.id} trackId={track.id} title="Opções da música atual" className={styles.menu}
+              hidden={isOutsideLibrary(track)} />
           </header>
           <div className={styles.body}>
             <div className={styles.cover} data-player-cover>

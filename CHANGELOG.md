@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.4.0] - 2026-12-30
+
+### Android
+
+- Android Auto: biblioteca, playlists e curtidas na tela do carro, com busca na sua biblioteca e na internet e download de músicas direto pelo carro. Veja como ativar em Configurações > Integrações.
+- Curtidas e downloads feitos no carro aparecem no app.
+- A música agora toca pelo player do próprio Android: segue com o app fechado ou a tela apagada, com controles na notificação.
+- Músicas importadas passam a ser guardadas como arquivos, para tocar com o app fechado.
+
 ## [1.3.1] - 2026-12-30
 
 - Trocar a pasta agora substitui a biblioteca: ficam só as músicas da nova pasta, e os downloads passam a ir para ela. Curtidas, contagens e playlists continuam nas músicas que também estiverem na nova pasta.

@@ -264,7 +264,8 @@ test('1000 queued songs: few rows are drawn and progress stays fluid', async ({ 
 
 test('a song waiting to be tried again shows the countdown', async ({ page }) => {
   await page.addInitScript(() => {
-    if (localStorage.getItem('mock-native')) return;
+    // The page that is leaving may have recorded calls of its own.
+    if (JSON.parse(localStorage.getItem('mock-native') || '{}').jobs?.length) return;
     localStorage.setItem('mock-native', JSON.stringify({ jobs: [{
       request: { videoId: 'video000001', title: 'Primeira Canção', artist: 'a', album: 'Singles', coverUrl: '', duration: 4 },
       state: 'queued', attempts: 1, retryAt: Date.now() + 90_000, bytes: 0, totalBytes: null, result: null, error: null,

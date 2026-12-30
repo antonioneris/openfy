@@ -91,6 +91,8 @@ class OpenFyOnlinePlugin : Plugin() {
 
     private val onJob: (Job) -> Unit = { notifyListeners("downloadChanged", JSObject(graph.toWire(it).toString())) }
 
+    private val onLibrary: (Boolean) -> Unit = { liked -> if (liked) notifyListeners("libraryChanged", JSObject()) }
+
     private val back = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (hasListeners("backPressed")) {
@@ -112,6 +114,7 @@ class OpenFyOnlinePlugin : Plugin() {
         NoYouTubeCookies.install()
         executor.execute {
             graph.jobListeners.add(onJob)
+            graph.library.listeners.add(onLibrary)
             // Copies left by a closed app.
             folders.clearCache()
         }
@@ -132,6 +135,7 @@ class OpenFyOnlinePlugin : Plugin() {
         // Downloads go on in the service; only this screen stops listening.
         executor.execute {
             graph.jobListeners.remove(onJob)
+            graph.library.listeners.remove(onLibrary)
         }
         executor.shutdown()
         super.handleOnDestroy()
@@ -374,20 +378,47 @@ class OpenFyOnlinePlugin : Plugin() {
     @PluginMethod
     fun getPlayerState(call: PluginCall) = withPlayer(call) { it.state(includeItems = true) }
 
+    private fun checkCover(cover: ByteArray) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(cover, 0, cover.size, bounds)
+        if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..320 ||
+            bounds.outHeight !in 1..320 || BitmapFactory.decodeByteArray(cover, 0, cover.size) == null) {
+            Validation.invalid("cover")
+        }
+    }
+
     @PluginMethod
     fun setTrackCover(call: PluginCall) = withPlayer(call) {
         val track = Validation.id(call.data, "trackId")
         val cover = Validation.base64(call.data, "cover", 150_000)
-        if (cover.isNotEmpty()) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(cover, 0, cover.size, bounds)
-            if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..320 ||
-                bounds.outHeight !in 1..320 || BitmapFactory.decodeByteArray(cover, 0, cover.size) == null) {
-                Validation.invalid("cover")
-            }
-        }
+        if (cover.isNotEmpty()) checkCover(cover)
         it.queue.setCover(track, cover.takeIf { bytes -> bytes.isNotEmpty() })
         JSONObject()
+    }
+
+    @PluginMethod
+    fun saveCarLibrary(call: PluginCall) = answer(call) {
+        val missing = graph.library.save(call.data.optJSONObject("library") ?: Validation.invalid("library"))
+        JSObject().put("missingCovers", JSArray().also { list -> missing.forEach { list.put(it) } })
+    }
+
+    @PluginMethod
+    fun saveCarCover(call: PluginCall) = answer(call) {
+        val cover = Validation.base64(call.data, "cover", 150_000)
+        checkCover(cover)
+        graph.library.saveCover(Validation.id(call.data, "coverKey"), cover)
+        JSObject()
+    }
+
+    @PluginMethod
+    fun listLibraryChanges(call: PluginCall) = answer(call) {
+        JSObject().put("changes", graph.library.changes())
+    }
+
+    @PluginMethod
+    fun acknowledgeLibraryChanges(call: PluginCall) = answer(call) {
+        graph.library.acknowledge(Validation.entryIds(call.data))
+        JSObject()
     }
 
     @PluginMethod

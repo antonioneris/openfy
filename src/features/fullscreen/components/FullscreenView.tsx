@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
+import { isOutsideLibrary } from '../../playback/nativePlayer';
 import { isElectron } from '../../../services/platformService';
 import styles from '../styles/FullscreenView.module.css';
 import { NowPlaying } from '../../nowplaying/components/NowPlaying';
@@ -154,6 +155,7 @@ const DesktopFullscreen: React.FC<{ requestedFullscreenRef: React.RefObject<bool
             <button
               className={styles.fullscreenIconBtn}
               onClick={() => toggleTrackFavorite(currentTrack.id)}
+              style={isOutsideLibrary(currentTrack) ? { visibility: 'hidden' } : undefined}
               aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
               aria-pressed={!!liked}
             >
@@ -166,7 +168,7 @@ const DesktopFullscreen: React.FC<{ requestedFullscreenRef: React.RefObject<bool
               <ListMusic size={20} />
             </button>
             <SleepButton className={styles.fullscreenIconBtn} />
-            <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} className={styles.fullscreenIconBtn} title="Opções da música atual" />
+            <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} className={styles.fullscreenIconBtn} title="Opções da música atual" hidden={isOutsideLibrary(currentTrack)} />
           </>
         )}
         <button 

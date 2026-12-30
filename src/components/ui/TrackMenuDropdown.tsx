@@ -16,14 +16,17 @@ interface TrackMenuButtonProps {
   className?: string;
   title?: string;
   onRemove?: () => void;
+  /** Keeps the space, for a song the library does not have. */
+  hidden?: boolean;
 }
 
-export function TrackMenuButton({ trackId, className = 'add-to-playlist-btn', title = 'Opções', onRemove }: TrackMenuButtonProps) {
+export function TrackMenuButton({ trackId, className = 'add-to-playlist-btn', title = 'Opções', onRemove, hidden }: TrackMenuButtonProps) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   return (
     <>
       <button
         className={className}
+        style={hidden ? { visibility: 'hidden' } : undefined}
         title={title}
         aria-label={title === 'Opções' ? title : 'Abrir opções da música atual'}
         aria-haspopup="dialog"

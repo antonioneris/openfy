@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { Page } from '@playwright/test';
-import type { LibraryBackup, MusicFolder, MoveItem, NativeListening, NativePlayerOptions, NativePlayerState, NativeQueueItem, OpenFyOnlinePlugin } from '../../src/services/online/nativePlugin';
+import type { CarLibrary, LibraryBackup, MusicFolder, NativeDownloadRequest, NativeLibraryChange, MoveItem, NativeListening, NativePlayerOptions, NativePlayerState, NativeQueueItem, OpenFyOnlinePlugin } from '../../src/services/online/nativePlugin';
 
 /**
  * Simulates the app's WebView with the OpenFyOnline plugin: the Capacitor bridge,
@@ -104,6 +104,12 @@ export interface NativeControls {
   releaseCopy: () => void;
   emitState: (state: NativePlayerState) => void;
   backPressed: () => void;
+  /** A change made on the car screen, announced to the open page. */
+  carChange: (change: NativeLibraryChange) => void;
+  /** Songs chosen for download on the car screen. */
+  carDownload: (requests: NativeDownloadRequest[], collection?: { collectionId: string; videoIds: string[] } & Record<string, unknown>) => void;
+  /** A queue built by the car, without sound here. */
+  carQueue: (items: NativeQueueItem[], index: number) => void;
 }
 
 type Player = NativePlayerState & {
@@ -127,6 +133,9 @@ export interface NativeState {
   acknowledged: string[];
   collections: { collectionId: string; videoIds: string[] }[];
   forgottenCollections: string[];
+  carLibrary?: CarLibrary;
+  carCovers?: string[];
+  libraryChanges?: NativeLibraryChange[];
 }
 
 export type NativeWindow = Window & { __native: NativeControls; __players: HTMLAudioElement[] };
@@ -179,9 +188,10 @@ export async function installPlugin(page: Page, {
       calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[];
       musicFolder?: MusicFolder; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
       collections: Collection[]; forgottenCollections: string[];
+      carLibrary?: CarLibrary; carCovers: string[]; libraryChanges: NativeLibraryChange[];
     };
     const load = (): State => ({
-      listening: [], sizes: {}, calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '',
+      listening: [], sizes: {}, calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '', carCovers: [], libraryChanges: [],
       ...JSON.parse(localStorage.getItem('mock-native') || '{}'),
     });
     const update = <T>(change: (state: State) => T): T => {
@@ -276,6 +286,21 @@ export async function installPlugin(page: Page, {
       releaseCopy: () => { controls.holdCopy = false; releaseCopy?.(); },
       emitState: state => dispatch('playerChanged', state),
       backPressed: () => dispatch('backPressed', {}),
+      carChange: change => {
+        update(state => { state.libraryChanges.push(change); });
+        dispatch('libraryChanged', {});
+      },
+      carDownload: (requests, collection) => { void methods.enqueueDownloads({ requests, collection } as unknown as Options); },
+      carQueue: (items, index) => {
+        source++;
+        audio?.pause();
+        audio = undefined;
+        Object.assign(player, {
+          items, index, itemId: items[index].itemId, trackId: items[index].trackId,
+          duration: items[index].duration, playing: false, revision: player.revision + 1,
+        });
+        publish();
+      },
       hold: false,
       fail: null,
       searchFail: null,
@@ -683,6 +708,24 @@ export async function installPlugin(page: Page, {
         return { uri: `file:///pick/${fileId}`, mimeType: '' };
       },
       async releaseFolder() {},
+      async saveCarLibrary({ library }) {
+        const { tracks } = library as CarLibrary;
+        return update(state => {
+          state.carLibrary = library as CarLibrary;
+          const keys = new Set(tracks.map(track => track.coverKey).filter(Boolean));
+          return { missingCovers: [...keys].filter(key => !state.carCovers.includes(key)) };
+        });
+      },
+      async saveCarCover({ coverKey }) {
+        update(state => { state.carCovers.push(coverKey as string); });
+      },
+      async listLibraryChanges() { return { changes: load().libraryChanges }; },
+      async acknowledgeLibraryChanges({ entryIds }) {
+        if (controls.failAck) throw new Error('Confirmação interrompida');
+        update(state => {
+          state.libraryChanges = state.libraryChanges.filter(c => !(entryIds as string[]).includes(c.entryId));
+        });
+      },
     };
 
     const allMethods = { ...methods, ...playerMethods };

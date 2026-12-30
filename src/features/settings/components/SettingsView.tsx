@@ -1,10 +1,11 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { isAndroid, isElectron } from '../../../services/platformService';
+import { hasNativePlugin } from '../../../services/online/android';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   ArrowLeft, Folder, Trash2, FolderPlus, FolderUp, 
   Music, Disc, User, HardDrive, Download, Tv, Wifi,
-  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal
+  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal, Car
 } from 'lucide-react';
 import { appVersion, platformName, releaseNotes } from '../../../appInfo';
 import { canImportFolder } from '../../../utils/folderImport';
@@ -402,6 +403,25 @@ export const SettingsView: React.FC = () => {
             Importação do Spotify e transmissão para TV estão disponíveis apenas na versão desktop.
           </p>
         </div>
+      )}
+
+      {activeTab === 'integrations' && isAndroid() && hasNativePlugin() && (
+        <section className={styles.settingsSection} aria-labelledby="android-auto-title">
+          <h2 id="android-auto-title" className={styles.settingsSectionTitle}>
+            <Car size={20} />
+            <span>Android Auto</span>
+          </h2>
+          <p className={styles.settingsSectionDesc}>
+            Ouça sua biblioteca na tela do carro. Como o OpenFy é instalado fora da Play Store, libere uma vez:
+          </p>
+          <ol className={styles.settingsSectionDesc} style={{ paddingLeft: 20, margin: 0 }}>
+            <li>No telefone, abra as configurações do Android Auto.</li>
+            <li>Toque 10 vezes em "Versão" para liberar as configurações de desenvolvedor.</li>
+            <li>No menu de três pontos, abra "Configurações do desenvolvedor" e marque "Fontes desconhecidas".</li>
+            <li>Reconecte o telefone ao carro.</li>
+            <li>Em "Personalizar tela de apps", marque o OpenFy.</li>
+          </ol>
+        </section>
       )}
 
       {/* Spotify Import Section */}

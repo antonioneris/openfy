@@ -18,7 +18,10 @@ import org.json.JSONObject
 class NativePlayer(
     private val engine: ExoPlayer,
     private val equalizer: EqualizerProcessor,
-    private val graph: OnlineGraph
+    private val graph: OnlineGraph,
+    private val onState: () -> Unit = {},
+    /** Why the song stopped, or null once that is over. */
+    private val onProblem: (ErrorCode?) -> Unit = {}
 ) : Player.Listener {
     val queue = PlayerQueue(engine)
     val listeners = mutableSetOf<(String, JSONObject) -> Unit>()
@@ -35,6 +38,11 @@ class NativePlayer(
     }
     private var pinned: String? = null
     private var lastItem: String? = null
+    private val recent = ArrayDeque<String>()
+    private var failed = false
+    private var savedRevision = -1L
+    private var savedPlace: Any? = null
+    private var savedAt = 0L
 
     val active get() = engine.playWhenReady && engine.playbackState != Player.STATE_ENDED &&
         engine.playbackState != Player.STATE_IDLE
@@ -45,6 +53,11 @@ class NativePlayer(
         override fun seekToNext() = queue.next()
         override fun seekToNextMediaItem() = queue.next()
         override fun play() = resume()
+        override fun setMediaItems(items: List<MediaItem>, index: Int, position: Long) =
+            queue.load(items, index, position)
+        override fun setMediaItem(item: MediaItem, position: Long) = queue.load(listOf(item), 0, position)
+        override fun setShuffleModeEnabled(on: Boolean) = shuffle(on)
+        override fun getShuffleModeEnabled() = queue.shuffle
         override fun setVolume(volume: Float) {
             timer.volume = volume
             tick()
@@ -55,15 +68,62 @@ class NativePlayer(
 
     init {
         engine.addListener(this)
+        queue.suggest = {
+            val library = graph.library.latest
+            if (library.autoplay) library.tree.upNext(queue.current, recent) else emptyList()
+        }
+    }
+
+    /** What was playing the last time, stopped. */
+    fun restore() {
+        graph.saved.load()?.let {
+            it.items.forEach(graph.online::remember)
+            queue.restore(it)
+            engine.repeatMode = repeatMode(it.repeat)
+        }
+    }
+
+    private fun repeatMode(name: String) = when (name) {
+        "one" -> Player.REPEAT_MODE_ONE
+        "all" -> Player.REPEAT_MODE_ALL
+        else -> Player.REPEAT_MODE_OFF
+    }
+
+    private val repeat get() = when (engine.repeatMode) {
+        Player.REPEAT_MODE_ONE -> "one"
+        Player.REPEAT_MODE_ALL -> "all"
+        else -> "none"
+    }
+
+    fun shuffle(on: Boolean) {
+        queue.reorder(on)
+        holdAtEnd()
+        changed()
+    }
+
+    /** Keeps the queue at once and the position every ten seconds, for a later start. */
+    private fun save() {
+        val place = listOf(engine.currentMediaItemIndex, engine.isPlaying, engine.repeatMode, queue.shuffle)
+        val whole = savedRevision != queue.revision
+        val now = SystemClock.elapsedRealtime()
+        if (!whole && place == savedPlace && now - savedAt < 10_000) return
+        savedPlace = place
+        savedAt = now
+        savedRevision = queue.revision
+        // The list is only copied when it changed.
+        val value = SavedPlayback(if (whole) queue.items else emptyList(), engine.currentMediaItemIndex,
+            engine.currentPosition.coerceIn(0, 86_400_000), queue.shuffle, repeat, queue.original)
+        graph.listeningWorker.execute {
+            try {
+                if (whole) graph.saved.save(value) else graph.saved.move(value)
+            } catch (error: java.io.IOException) {
+                android.util.Log.w("OpenFy", "Queue write failed", error)
+            }
+        }
     }
 
     fun state(includeItems: Boolean = false): JSONObject {
         val item = queue.current
-        val repeat = when (engine.repeatMode) {
-            Player.REPEAT_MODE_ONE -> "one"
-            Player.REPEAT_MODE_ALL -> "all"
-            else -> "none"
-        }
         val state = JSONObject().put("revision", queue.revision)
             .put("index", if (item == null) -1 else engine.currentMediaItemIndex)
             .put("itemId", item?.itemId ?: JSONObject.NULL)
@@ -79,6 +139,8 @@ class NativePlayer(
     }
 
     private fun changed() {
+        save()
+        onState()
         if (listeners.isEmpty()) return
         val state = state()
         listeners.forEach { it("playerChanged", state) }
@@ -88,13 +150,7 @@ class NativePlayer(
         options.volume?.let { timer.volume = it }
         options.equalizer?.let { equalizer.gains = it }
         options.shuffle?.let { queue.shuffle = it }
-        options.repeat?.let {
-            engine.repeatMode = when (it) {
-                "one" -> Player.REPEAT_MODE_ONE
-                "all" -> Player.REPEAT_MODE_ALL
-                else -> Player.REPEAT_MODE_OFF
-            }
-        }
+        options.repeat?.let { engine.repeatMode = repeatMode(it) }
         if (options.changeSleep) {
             timer.target = options.sleep
         }
@@ -133,8 +189,14 @@ class NativePlayer(
 
     private fun measure(restart: Boolean = false) {
         val current = queue.current
+        // Until its download ends, a song has no place in the library to count for.
+        val track = current?.takeIf { it.audioFile.isNotEmpty() }?.trackId
         listening.update(SystemClock.elapsedRealtime(), System.currentTimeMillis(),
-            engine.isPlaying, current?.trackId, restart || lastItem != current?.itemId)
+            engine.isPlaying, track, restart || lastItem != current?.itemId)
+        if (current != null && lastItem != current.itemId) {
+            recent.addLast(current.trackId)
+            if (recent.size > 10) recent.removeFirst()
+        }
         lastItem = current?.itemId
     }
 
@@ -147,6 +209,7 @@ class NativePlayer(
             return
         }
         engine.volume = if (engine.isPlaying) timer.gain(remaining) else timer.volume
+        if (engine.isPlaying) save()
         if (engine.isPlaying || timer.target is Long) {
             handler.postDelayed(pulse, if (remaining <= 5100) 50 else 500)
         }
@@ -192,15 +255,22 @@ class NativePlayer(
     override fun onPlayerError(error: PlaybackException) {
         val item = queue.current ?: return
         engine.pause()
-        val code = if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
-            Errors.chain(error).any { it is FileNotFoundException }) ErrorCode.NOT_FOUND else ErrorCode.UNKNOWN
+        val causes = Errors.chain(error)
+        val code = causes.filterIsInstance<OnlinePlayException>().firstOrNull()?.code ?: if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+            causes.any { it is FileNotFoundException }) ErrorCode.NOT_FOUND else ErrorCode.UNKNOWN
         val event = JSONObject().put("itemId", item.itemId).put("trackId", item.trackId).put("code", code.name)
         listeners.forEach { it("playerError", event) }
+        failed = true
+        onProblem(code)
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
         holdAtEnd()
-        val name = queue.current?.audioFile
+        if (failed && engine.playerError == null) {
+            failed = false
+            onProblem(null)
+        }
+        val name = queue.current?.audioFile?.ifEmpty { null }
         if (pinned != name) {
             pinned = name
             graph.folder.pinCurrent(name)
@@ -214,6 +284,15 @@ class NativePlayer(
             events.contains(Player.EVENT_REPEAT_MODE_CHANGED) ||
             events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
             events.contains(Player.EVENT_PLAYER_ERROR)) changed()
+    }
+
+    /** Closed from the recent apps while paused: the car may still show the queue. */
+    fun rest() = engine.stop()
+
+    fun downloaded(videoId: String, audioFile: String) {
+        val track = graph.library.latest.byVideo[videoId]?.trackId ?: CarLibrary.downloadId(audioFile)
+        queue.downloaded(videoId, audioFile, track)
+        changed()
     }
 
     fun stop() {

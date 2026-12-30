@@ -134,3 +134,23 @@ it('does not let a slow copy take over a later selection', async () => {
   expect(player.state?.trackId).toBe('b');
   expect(queue).toHaveBeenCalledTimes(1);
 });
+
+it('keeps a song still downloading in the car and swaps to the library track', async () => {
+  const { player, tracks } = setup();
+  const item = {
+    itemId: 'one', trackId: 'car', videoId: 'video000001', audioFile: '', title: 'Do carro', artist: 'Grupo', album: '', duration: 70,
+  };
+  read.mockResolvedValue({ ...empty, items: [item], index: 0, itemId: 'one', trackId: 'car' });
+  await player.refresh();
+  expect(trackFor(item, new Map())).toMatchObject({ title: 'Do carro', artist: 'Grupo', filePath: '' });
+  await player.select(trackFor(item, new Map()), [trackFor(item, new Map())], 0);
+  expect(queue.mock.lastCall![0].items).toEqual([item]);
+  await player.insert(tracks[0], true);
+  await new Promise(resolve => setTimeout(resolve));
+  expect(queue.mock.lastCall![0].items[0]).toEqual(item);
+  const done = { ...item, trackId: 'a', audioFile: 'a.mp3', videoId: undefined };
+  read.mockResolvedValue({ ...empty, revision: 9, items: [done], index: 0, itemId: 'one', trackId: 'a' });
+  await player.refresh();
+  await player.clear();
+  expect(queue.mock.lastCall![0].items).toMatchObject([{ itemId: 'one', trackId: 'a', audioFile: 'a.mp3' }]);
+});

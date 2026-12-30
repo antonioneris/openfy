@@ -25,7 +25,7 @@ object Validation {
     internal fun invalid(detail: String): Nothing =
         throw OnlineException(ErrorCode.INVALID_INPUT, ErrorData(detail = detail))
 
-    private fun text(value: JSONObject, name: String): String {
+    internal fun text(value: JSONObject, name: String): String {
         val raw = value.opt(name) as? String ?: invalid(name)
         if (raw.length > MAX_TEXT_LENGTH) invalid(name)
         return raw.filterNot { it.isISOControl() }
@@ -88,9 +88,12 @@ object Validation {
             val row = items.optJSONObject(it) ?: invalid("items")
             val itemId = id(row, "itemId")
             if (!ids.add(itemId)) invalid("itemId")
-            QueueItem(itemId, id(row, "trackId"), audioFile(row.opt("audioFile") as? String),
+            val videoId = if (row.isNull("videoId")) null else videoId(row.opt("videoId") as? String)
+            // Only a song still downloading has no file yet.
+            val file = if (videoId != null && row.opt("audioFile") == "") "" else audioFile(row.opt("audioFile") as? String)
+            QueueItem(itemId, id(row, "trackId"), file,
                 text(row, "title"), text(row, "artist"), text(row, "album"),
-                number(row, "duration", MAX_DURATION))
+                number(row, "duration", MAX_DURATION), videoId, file.isEmpty())
         }
     }
 

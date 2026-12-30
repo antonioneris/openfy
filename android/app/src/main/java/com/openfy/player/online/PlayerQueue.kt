@@ -15,6 +15,15 @@ class PlayerQueue(private val player: Player, private val random: Random = Rando
         private set
     var shuffle = false
     var upNext = emptyList<QueueItem>()
+
+    /** Picks what follows when the page left nothing, as with the page closed. */
+    var suggest: () -> List<QueueItem> = { emptyList() }
+
+    /** Where the car finds the cover of a song. */
+    var artwork: (QueueItem) -> Uri? = { null }
+
+    /** The order before [shuffle] was turned on here, as item ids. */
+    var original = emptyList<String>()
     private var coverTrack: String? = null
     private var cover: ByteArray? = null
 
@@ -23,14 +32,16 @@ class PlayerQueue(private val player: Player, private val random: Random = Rando
     val current get() = player.currentMediaItem?.let(::entry)
     val items get() = List(player.mediaItemCount) { entry(player.getMediaItemAt(it)) }
 
-    private fun media(item: QueueItem): MediaItem {
+    fun media(item: QueueItem): MediaItem {
         val metadata = MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist)
             .setAlbumTitle(item.album)
         if (item.trackId == coverTrack) {
             metadata.setArtworkData(cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
-        val builder = MediaItem.Builder().setMediaId(item.itemId)
-            .setUri(Uri.fromParts("openfy-audio", item.audioFile, null))
+        artwork(item)?.let(metadata::setArtworkUri)
+        val uri = if (item.online) Uri.fromParts("openfy-online", item.videoId, null)
+            else Uri.fromParts("openfy-audio", item.audioFile, null)
+        val builder = MediaItem.Builder().setMediaId(item.itemId).setUri(uri)
         return builder.setTag(item).setMediaMetadata(metadata.build()).build()
     }
 
@@ -41,9 +52,71 @@ class PlayerQueue(private val player: Player, private val random: Random = Rando
         if (item.trackId == track) player.replaceMediaItem(player.currentMediaItemIndex, media(item))
     }
 
-    fun replace(next: List<QueueItem>, index: Int, position: Long, play: Boolean) {
-        if (index !in next.indices && !(next.isEmpty() && index == -1)) Validation.invalid("index")
-        val previous = items
+    /** The songs of media items made here by [media]. */
+    fun load(media: List<MediaItem>, index: Int, position: Long) {
+        original = emptyList()
+        var next = media.map(::entry)
+        var start = index.coerceAtLeast(0)
+        if (shuffle && next.size > 1) {
+            original = next.map { it.itemId }
+            next = shuffledFrom(next, start)
+            start = 0
+        }
+        replace(next, start, position.coerceAtLeast(0), player.playWhenReady)
+    }
+
+    private fun shuffledFrom(list: List<QueueItem>, index: Int): List<QueueItem> =
+        listOf(list[index]) + list.filterIndexed { i, _ -> i != index }.shuffled(random)
+
+    /** Shuffles what is around the current song, or puts it back in order, without a cut. */
+    fun reorder(on: Boolean) {
+        shuffle = on
+        val now = current ?: return
+        val list = items
+        if (on) {
+            original = list.map { it.itemId }
+            replace(shuffledFrom(list, player.currentMediaItemIndex), 0, 0, false)
+            return
+        }
+        val places = original.withIndex().associate { it.value to it.index }
+        original = emptyList()
+        // The page may have changed the queue since then.
+        if (places.size != list.size || list.any { it.itemId !in places }) return
+        val ordered = list.sortedBy { places[it.itemId] }
+        replace(ordered, ordered.indexOf(now), 0, false)
+    }
+
+    /** Shows a queue without preparing it, so nothing is read or downloaded before a play. */
+    fun restore(value: SavedPlayback) {
+        shuffle = value.shuffle
+        original = value.original
+        player.setMediaItems(value.items.map(::media), value.index, value.position)
+        revision++
+    }
+
+    /** A song played while it downloaded now has a file and its place in the library. */
+    fun downloaded(videoId: String, audioFile: String, trackId: String) {
+        items.forEachIndexed { index, item ->
+            if (item.videoId == videoId && item.audioFile.isEmpty()) {
+                player.replaceMediaItem(index, media(item.copy(audioFile = audioFile, trackId = trackId)))
+                revision++
+            }
+        }
+    }
+
+    fun replace(items: List<QueueItem>, index: Int, position: Long, play: Boolean) {
+        if (index !in items.indices && !(items.isEmpty() && index == -1)) Validation.invalid("index")
+        val previous = this.items
+        // The page does not know how a song is read, and another address would cut the sound.
+        val online = previous.filter { it.online }.associateBy { it.itemId }
+        val next = if (online.isEmpty()) items else items.map { item ->
+            val known = online[item.itemId]
+            when {
+                known == null || known.videoId != item.videoId -> item
+                item.audioFile.isEmpty() -> known
+                else -> item.copy(online = true)
+            }
+        }
         val keep = current != null && current?.itemId == next.getOrNull(index)?.itemId
         upNext = emptyList()
         if (previous != next) revision++
@@ -95,8 +168,8 @@ class PlayerQueue(private val player: Player, private val random: Random = Rando
     }
 
     fun advance(): Boolean {
-        if (upNext.isEmpty() || shuffle || player.repeatMode != Player.REPEAT_MODE_OFF) return false
-        val next = upNext
+        if (shuffle || player.repeatMode != Player.REPEAT_MODE_OFF) return false
+        val next = upNext.ifEmpty { suggest() }.ifEmpty { return false }
         replace(next, 0, 0, player.playWhenReady)
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0)
         return true

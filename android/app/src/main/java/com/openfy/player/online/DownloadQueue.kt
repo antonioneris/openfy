@@ -135,6 +135,22 @@ class DownloadQueue(
         return (maxOf(earliest, holdUntil) - clock()).coerceAtLeast(0)
     }
 
+    /** The song somebody is waiting to hear goes before everything else. */
+    private var preferred: String? = null
+
+    @Synchronized
+    fun prefer(videoId: String) {
+        preferred = videoId
+    }
+
+    @Synchronized
+    fun job(videoId: String): Job? = jobs[videoId]
+
+    /** Milliseconds until this job may start. */
+    @Synchronized
+    fun readyIn(videoId: String): Long =
+        (maxOf(jobs[videoId]?.retryAt ?: 0L, holdUntil) - clock()).coerceAtLeast(0)
+
     /** The collection the video belongs to, counting whatever is no longer pending. */
     @Synchronized
     fun batchOf(videoId: String): Batch? {
@@ -201,7 +217,8 @@ class DownloadQueue(
     fun next(): Run? {
         val now = clock()
         if (running.size >= parallel || now < holdUntil) return null
-        val job = jobs.values.firstOrNull { isReady(it, now) } ?: return null
+        val job = jobs[preferred]?.takeIf { isReady(it, now) }
+            ?: jobs.values.firstOrNull { isReady(it, now) } ?: return null
         val run = Run(job.request)
         running[job.videoId] = run
         // Not stored: a running job is read back as queued anyway.

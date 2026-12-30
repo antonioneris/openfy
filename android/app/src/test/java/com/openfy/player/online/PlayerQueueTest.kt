@@ -7,6 +7,7 @@ import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -41,7 +42,7 @@ class PlayerQueueTest {
             .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000)
             .putShort(2).putShort(16).put("data".toByteArray()).putInt(size).array()
         val source = DataSource.Factory { ByteArrayDataSource(wav) }
-        player = ExoPlayer.Builder(RuntimeEnvironment.getApplication())
+        player = TestExoPlayerBuilder(RuntimeEnvironment.getApplication())
             .setMediaSourceFactory(DefaultMediaSourceFactory(source)).build()
         queue = PlayerQueue(player, Random(7))
     }
@@ -114,5 +115,67 @@ class PlayerQueueTest {
         assertEquals(0, player.currentMediaItemIndex)
         assertTrue(player.playWhenReady)
         assertTrue(queue.upNext.isEmpty())
+    }
+
+    @Test
+    fun aDownloadedSongGetsItsFileWithoutChangingTheStream() {
+        val online = items[0].copy(audioFile = "", trackId = "online:$VIDEO_ID", videoId = VIDEO_ID, online = true)
+        queue.replace(listOf(online, items[1]), 0, 2000, false)
+        val address = player.currentMediaItem!!.localConfiguration!!.uri
+        assertEquals("openfy-online:$VIDEO_ID", address.toString())
+        queue.downloaded(VIDEO_ID, "$VIDEO_ID.m4a", "Baixadas/[$VIDEO_ID].m4a")
+        assertEquals("$VIDEO_ID.m4a", queue.current!!.audioFile)
+        assertEquals("Baixadas/[$VIDEO_ID].m4a", queue.current!!.trackId)
+        assertEquals(address, player.currentMediaItem!!.localConfiguration!!.uri)
+        assertEquals(2000L, player.currentPosition)
+        assertEquals(2L, queue.revision)
+        // The page sends the queue back without knowing how the song is read.
+        queue.replace(listOf(queue.current!!.copy(online = false), items[2]), 0, 0, false)
+        assertEquals(address, player.currentMediaItem!!.localConfiguration!!.uri)
+        // Nor may an older copy take the file away.
+        queue.replace(listOf(online.copy(), items[3]), 0, 0, false)
+        assertEquals("$VIDEO_ID.m4a", queue.current!!.audioFile)
+    }
+
+    @Test
+    fun shufflingInTheCarKeepsTheSongAndCanBeUndone() {
+        queue.replace(items, 2, 4000, false)
+        queue.reorder(true)
+        assertEquals(items[2], queue.current)
+        assertEquals(4000L, player.currentPosition)
+        assertEquals(items.toSet(), queue.items.toSet())
+        assertNotEquals(items, queue.items)
+        queue.reorder(false)
+        assertEquals(items, queue.items)
+        assertEquals(items[2], queue.current)
+        assertEquals(4000L, player.currentPosition)
+    }
+
+    @Test
+    fun aListChosenWhileShufflingStartsWithTheChosenSong() {
+        queue.shuffle = true
+        queue.load(items.map(queue::media), 3, 0)
+        assertEquals(items[3], queue.current)
+        assertEquals(items.toSet(), queue.items.toSet())
+        queue.reorder(false)
+        assertEquals(items, queue.items)
+    }
+
+    @Test
+    fun aRestoredQueueIsNotReadBeforePlaying() {
+        queue.restore(SavedPlayback(items, 1, 7000, false, "none", emptyList()))
+        assertEquals(Player.STATE_IDLE, player.playbackState)
+        assertEquals(items[1], queue.current)
+        assertEquals(7000L, player.currentPosition)
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun withThePageClosedTheSuggestionFollowsTheQueue() {
+        queue.replace(items.take(1), 0, 0, true)
+        assertFalse(queue.advance())
+        queue.suggest = { items.drop(4) }
+        assertTrue(queue.advance())
+        assertEquals(items.drop(4), queue.items)
     }
 }

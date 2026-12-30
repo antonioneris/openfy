@@ -351,6 +351,12 @@ export async function toggleFavoriteInSQLite(trackId: string): Promise<boolean |
   }
 }
 
+export async function setFavoriteInSQLite(trackId: string, favorite: boolean): Promise<void> {
+  const db = await getDatabase();
+  if (!db) throw new Error('SQLite is unavailable');
+  db.run("UPDATE tracks SET isFavorite = ? WHERE id = ?;", [favorite ? 1 : 0, trackId]);
+}
+
 /**
  * Saves all user playlists to the SQLite database.
  */
