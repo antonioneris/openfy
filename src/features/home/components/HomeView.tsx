@@ -7,6 +7,7 @@ import {
 import type { Track } from '../../../shared/types';
 import { isAndroid } from '../../../services/platformService';
 import { getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
+import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/HomeView.module.css';
 
 export const HomeView: React.FC = () => {
@@ -18,7 +19,7 @@ export const HomeView: React.FC = () => {
     isPlaying,
     setView, 
     playTrack, 
-    scanLocalFolder,
+    scanLocalFolder, pickSongs,
     toggleTrackFavorite,
     checkPermissionsAndReload,
     showAlert,
@@ -564,8 +565,13 @@ export const HomeView: React.FC = () => {
               : 'Para começar a ouvir suas músicas, adicione uma pasta do seu computador (macOS, Windows, Linux) ou importe arquivos de áudio do seu celular.'}
           </p>
           <button className={styles.actionBtn} onClick={scanLocalFolder} style={{ marginTop: '12px' }}>
-            {isAndroid() ? 'Importar músicas' : 'Adicionar pasta de música'}
+            {canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Adicionar pasta de música'}
           </button>
+          {canImportFolder() && (
+            <button className={styles.actionBtn} onClick={pickSongs} style={{ marginTop: '8px', minHeight: '44px', background: 'transparent', color: 'var(--text-base)', border: '1px solid #727272' }}>
+              Escolher músicas
+            </button>
+          )}
         </div>
       </div>
     );

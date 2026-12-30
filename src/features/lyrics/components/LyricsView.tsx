@@ -83,8 +83,8 @@ export const LyricsView: React.FC = () => {
               <div
                 key={idx}
                 className={`${styles.lyricsLine} ${isActive ? styles.active : ''}`}
-                onClick={() => seekTo(line.time)}
-                title={`Pular para ${Math.floor(line.time / 60)}:${Math.floor(line.time % 60).toString().padStart(2, '0')}`}
+                onClick={Number.isFinite(line.time) ? () => seekTo(line.time) : undefined}
+                title={Number.isFinite(line.time) ? `Pular para ${Math.floor(line.time / 60)}:${Math.floor(line.time % 60).toString().padStart(2, '0')}` : undefined}
               >
                 {line.text || '•••'}
               </div>

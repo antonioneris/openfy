@@ -5,6 +5,7 @@ import {
   Folder, Plus, Search, X, FolderUp, 
   Music, Disc, User, Trash2 
 } from 'lucide-react';
+import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/LibraryView.module.css';
 
 type FilterType = 'all' | 'playlist' | 'album' | 'artist' | 'folder';
@@ -29,7 +30,7 @@ export const LibraryView: React.FC = () => {
     createPlaylist,
     deletePlaylist,
     deleteFolder,
-    scanLocalFolder,
+    scanLocalFolder, pickSongs,
     importLocalFiles,
     showConfirm,
     showPrompt
@@ -296,7 +297,13 @@ export const LibraryView: React.FC = () => {
               ) : (
                 <button onClick={handleImportFilesClick}>
                   <FolderUp size={14} />
-                  {isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
+                  {canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
+                </button>
+              )}
+              {canImportFolder() && (
+                <button onClick={() => { setIsDropdownOpen(false); pickSongs(); }}>
+                  <Music size={14} />
+                  Escolher músicas
                 </button>
               )}
             </div>

@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, MoreHorizontal, Play, User, Heart, MonitorSmartphone } from 'lucide-react';
+import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, MoreHorizontal, Play, User, Heart, MonitorSmartphone, X } from 'lucide-react';
 import type { Track } from '../../../shared/types';
 import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
 import { isAndroid } from '../../../services/platformService';
-import { getOnlineServices, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
+import { getOnlineServices, downloadLabel, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
 import type { DownloadState } from '../../../services/online';
 import styles from '../styles/SearchView.module.css';
 
@@ -490,7 +490,8 @@ export const SearchView: React.FC = () => {
   };
 
   const handleYtRowClick = async (item: any) => {
-    if (appStates[item.videoId]?.status === 'downloading') return;
+    const pending = appStates[item.videoId];
+    if (pending && pending.status !== 'failed') return;
     const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
     if (localMatch) {
       if (currentTrack && currentTrack.id === localMatch.id) {
@@ -512,13 +513,44 @@ export const SearchView: React.FC = () => {
   const topArtist = ytResults?.artists?.[0];
   const topTracks = ytResults?.songs?.slice(0, 3) || [];
   // The first three are in the top block, which only exists next to an artist.
-  const hasTopBlock = !!topArtist || capabilities.search.artists;
+  // The phone shows every song when a search has no artist.
+  const hasTopBlock = !!topArtist || (capabilities.search.artists && !inAppDownloads);
   const songsToShow = selectedCategory === 'all' && hasTopBlock ? (ytResults?.songs?.slice(3) || []) : (ytResults?.songs || []);
   const categories = ['all', 'artists', 'songs', 'albums', 'playlists']
     .filter(cat => cat === 'all' || capabilities.search[cat as 'artists' | 'songs' | 'albums' | 'playlists']);
   const artistsToShow = ytResults?.artists || [];
   const albumsToShow = ytResults?.albums || [];
   const playlistsToShow = ytResults?.playlists || [];
+  const failedSections: string[] = ytResults?.failed || [];
+
+  /** Progress or failure of a download in the phone app, shown under the song. */
+  const renderAppDownload = (videoId: string, isDownloaded: boolean) => {
+    const state = appStates[videoId];
+    if (!state || (isDownloaded && state.status === 'failed')) return null;
+    if (state.status !== 'failed') {
+      return <span className={styles.downloadProgress} role="status">{downloadLabel(state)}</span>;
+    }
+    return (
+      <div className={styles.downloadFailure} onClick={(e) => e.stopPropagation()}>
+        <span role="alert">{ONLINE_ERROR_MESSAGES[state.error.code]}</span>
+        <details>
+          <summary>detalhes</summary>
+          {errorDetails(state.error).map(line => <div key={line}>{line}</div>)}
+        </details>
+      </div>
+    );
+  };
+
+  const renderCancel = (item: any) => (
+    <button
+      className={styles.addToPlaylistBtn}
+      onClick={() => void online.app?.cancel(item.videoId)}
+      title="Cancelar download"
+      aria-label={`Cancelar download de ${item.name}`}
+    >
+      <X size={18} />
+    </button>
+  );
 
   if (isAndroid() && !capabilities.search.songs) {
     return (
@@ -928,6 +960,12 @@ export const SearchView: React.FC = () => {
             </div>
           )}
 
+          {failedSections.length > 0 && (
+            <p className={styles.partialNotice} role="status">
+              Não foi possível carregar {failedSections.map(section => (section === 'artists' ? 'os artistas' : 'as músicas')).join(' e ')} agora. Busque novamente em instantes.
+            </p>
+          )}
+
           {!ytResults && isSearchingYt ? (
             <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
               Aguarde enquanto consultamos músicas, artistas, álbuns e playlists.
@@ -957,26 +995,29 @@ export const SearchView: React.FC = () => {
                       )}
                       <h2>{topArtist.name}</h2>
                       <p>Artista</p>
-                      <div className={styles.artistCardActions} onClick={(e) => e.stopPropagation()}>
+                      {!inAppDownloads && <div className={styles.artistCardActions} onClick={(e) => e.stopPropagation()}>
                         <button className={styles.playBtnGreen} onClick={() => {
                           if (topTracks.length > 0) handleYtRowClick(topTracks[0]);
                         }}>Aleatório</button>
                         <button className={styles.playBtnOutline} onClick={() => {
                           if (topTracks.length > 0) handleYtRowClick(topTracks[0]);
                         }}>Mix</button>
-                      </div>
+                      </div>}
                     </div>
                   </div>
 
                   <div className={styles.topResultRight}>
                     <h3>Músicas</h3>
-                    <div className={styles.topTracksList}>
+                    <div className={inAppDownloads ? `${styles.topTracksList} ${styles.appTracks}` : styles.topTracksList}>
                       {topTracks.map((item: any) => {
                         const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
                         const isDownloaded = !!localMatch;
                         const isYtActive = localMatch && currentTrack?.id === localMatch.id;
                         const queueItem = downloadQueue.find(q => q.videoId === item.videoId);
-                        const status = isDownloaded ? 'completed' : (queueItem ? queueItem.status : (downloadStatuses[item.videoId] || 'idle'));
+                        const appState = appStates[item.videoId];
+                        const isPending = !!appState && appState.status !== 'failed';
+                        const status = isPending ? 'downloading'
+                          : isDownloaded ? 'completed' : (queueItem ? queueItem.status : (downloadStatuses[item.videoId] || 'idle'));
                         
                         return (
                           <div 
@@ -997,10 +1038,12 @@ export const SearchView: React.FC = () => {
                                   {item.name}
                                 </span>
                                 <span className={styles.topTrackSub}>Música • {item.artist?.name || 'Artista Desconhecido'}</span>
+                                {renderAppDownload(item.videoId, isDownloaded)}
                               </div>
                             </div>
                             <div className={styles.topTrackRight} onClick={(e) => e.stopPropagation()}>
-                              {status === 'downloading' || status === 'resolving' || status === 'packaging' ? (
+                              {isPending && appState.status !== 'saving' ? renderCancel(item)
+                              : status === 'downloading' || status === 'resolving' || status === 'packaging' ? (
                                 <Loader2 size={16} style={{ animation: 'spin 1s infinite linear', color: 'var(--spotify-green)' }} />
                               ) : isDownloaded && localMatch ? (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1048,13 +1091,14 @@ export const SearchView: React.FC = () => {
                         const isDownloaded = !!localMatch;
                         const queueItem = downloadQueue.find(q => q.videoId === item.videoId);
                         const appState = appStates[item.videoId];
+                        const isPending = !!appState && appState.status !== 'failed';
                         // A running download wins: a lost file is downloaded again while the track exists.
-                        const status = appState?.status === 'downloading' ? 'downloading'
+                        const status = isPending ? 'downloading'
                           : isDownloaded ? 'completed'
                           : queueItem ? queueItem.status
-                          : appState?.status === 'failed' ? 'error'
+                          : appState ? 'error'
                           : (downloadStatuses[item.videoId] || 'idle');
-                        const failure = !isDownloaded && appState?.status === 'failed' ? appState.error : null;
+                        const failed = !isDownloaded && appState?.status === 'failed';
                         const isYtActive = localMatch && currentTrack?.id === localMatch.id;
 
                         return (
@@ -1104,15 +1148,7 @@ export const SearchView: React.FC = () => {
                                   <span className={styles.trackRowArtist} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
                                     {item.artist?.name || 'Artista Desconhecido'}
                                   </span>
-                                  {failure && (
-                                    <div className={styles.downloadFailure} onClick={(e) => e.stopPropagation()}>
-                                      <span role="alert">{ONLINE_ERROR_MESSAGES[failure.code]}</span>
-                                      <details>
-                                        <summary>detalhes</summary>
-                                        {errorDetails(failure).map(line => <div key={line}>{line}</div>)}
-                                      </details>
-                                    </div>
-                                  )}
+                                  {renderAppDownload(item.videoId, isDownloaded)}
                                 </div>
                               </div>
                             </td>
@@ -1124,7 +1160,8 @@ export const SearchView: React.FC = () => {
                             </td>
                             <td onClick={(e) => e.stopPropagation()}>
                               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-                                {status === 'downloading' || status === 'resolving' || status === 'packaging' ? (
+                                {isPending && appState.status !== 'saving' ? renderCancel(item)
+                                : status === 'downloading' || status === 'resolving' || status === 'packaging' ? (
                                   <span role="status" aria-label="Baixando" title="Baixando">
                                     <Loader2 
                                       size={16} 
@@ -1146,7 +1183,7 @@ export const SearchView: React.FC = () => {
                                     </button>
                                     <span title="Música na Biblioteca (Local)"><Check size={16} color="var(--spotify-green)" /></span>
                                   </div>
-                                ) : failure ? (
+                                ) : failed ? (
                                   <button
                                     className={styles.addToPlaylistBtn}
                                     onClick={() => handleDownload(item)}
@@ -1179,7 +1216,7 @@ export const SearchView: React.FC = () => {
               {/* Artists list section */}
               {selectedCategory === 'artists' && artistsToShow.length > 0 && (
                 <div style={{ marginTop: '20px' }}>
-                  <div className={styles.gridCards}>
+                  <div className={inAppDownloads ? `${styles.gridCards} ${styles.appGrid}` : styles.gridCards}>
                     {artistsToShow.map((artist: any) => (
                       <div key={artist.artistId} className={styles.card} onClick={() => { if (artist.artistId) { handleYtSelectArtist(artist.artistId, artist.name); } else { setQuery(artist.name); handleYtSearchDirect(artist.name); } }} style={{ cursor: 'pointer' }}>
                         <div className={styles.cardImgContainer} style={{ borderRadius: '50%' }}>

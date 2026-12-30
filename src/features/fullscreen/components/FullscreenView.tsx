@@ -182,8 +182,8 @@ export const FullscreenView: React.FC = () => {
                   <div
                     key={idx}
                     className={`${styles.fullscreenLyricLine} ${isActive ? styles.active : ''}`}
-                    onClick={() => seek(line.time)}
-                    title={`Pular para ${Math.floor(line.time / 60)}:${Math.floor(line.time % 60).toString().padStart(2, '0')}`}
+                    onClick={Number.isFinite(line.time) ? () => seek(line.time) : undefined}
+                    title={Number.isFinite(line.time) ? `Pular para ${Math.floor(line.time / 60)}:${Math.floor(line.time % 60).toString().padStart(2, '0')}` : undefined}
                   >
                     {line.text || '•••'}
                   </div>

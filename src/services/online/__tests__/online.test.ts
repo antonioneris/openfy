@@ -72,8 +72,12 @@ describe('mergeImportedTracks', () => {
 });
 
 describe('saveDownloadedTrack', () => {
-  const download = { videoId: 'abcdefghijk', audioFile: 'abcdefghijk.m4a', uri: 'file:///x', mimeType: 'audio/mp4', sizeBytes: 5, itag: 140, duration: 61 };
-  const request = { videoId: 'abcdefghijk', name: 'Song', artist: 'Artist', album: 'Singles', coverUrl: '', duration: 60 };
+  const request = { videoId: 'abcdefghijk', title: 'Song', artist: 'Artist', album: 'Singles', coverUrl: '', duration: 60, allowWebm: false };
+  const result = {
+    audioFile: 'abcdefghijk.m4a', uri: 'file:///x', mimeType: 'audio/mp4', sizeBytes: 5, itag: 140, duration: 61,
+    coverUri: null, lyrics: { synced: '[00:01.00]verso', plain: 'verso' },
+  };
+  const job = { request, result, state: 'done' as const, bytes: 5, totalBytes: 5, error: null };
 
   const library = (initial: Track[], saves = true) => {
     const state = { tracks: initial, folders: ['Importado'] };
@@ -82,36 +86,37 @@ describe('saveDownloadedTrack', () => {
       getFolders: () => state.folders,
       commit: (tracks, folders) => { state.tracks = tracks; state.folders = folders; },
       save: jest.fn().mockResolvedValue(saves),
-      deleteAudioFile: jest.fn().mockResolvedValue(undefined),
     };
     return { state, access };
   };
 
-  it('adds the track with its metadata to the downloads folder', async () => {
+  it('adds the track with its metadata and synced lyrics, only once', async () => {
     const { state, access } = library([track('one')]);
-    await saveDownloadedTrack(access, download, request);
+    await saveDownloadedTrack(access, job);
+    const first = state.tracks;
+    await saveDownloadedTrack(access, job);
+    expect(state.tracks).toEqual(first);
     expect(state.folders).toEqual(['Importado', 'Baixadas']);
     expect(state.tracks[1]).toMatchObject({
       id: 'Baixadas/[abcdefghijk].m4a', title: 'Song', artist: 'Artist', album: 'Singles', duration: 61,
-      videoId: 'abcdefghijk', audioFile: 'abcdefghijk.m4a',
+      videoId: 'abcdefghijk', audioFile: 'abcdefghijk.m4a', lrcContent: '[00:01.00]verso', hasLrcFile: true,
     });
   });
 
   it('keeps id, favourite and play count when the file is downloaded again', async () => {
     const old = track('Baixadas/[abcdefghijk].webm', { videoId: 'abcdefghijk', audioFile: 'old.webm', isFavorite: true, playCount: 3 });
     const { state, access } = library([old]);
-    await saveDownloadedTrack(access, download, request);
+    await saveDownloadedTrack(access, job);
     expect(state.tracks).toHaveLength(1);
-    expect(state.tracks[0]).toMatchObject({ id: old.id, isFavorite: true, playCount: 3, audioFile: download.audioFile });
+    expect(state.tracks[0]).toMatchObject({ id: old.id, isFavorite: true, playCount: 3, audioFile: result.audioFile });
   });
 
-  it('undoes the change and deletes the file when the library cannot be saved', async () => {
+  it('undoes the change when the library cannot be saved', async () => {
     const before = [track('one')];
     const { state, access } = library(before, false);
-    await expect(saveDownloadedTrack(access, download, request)).rejects.toEqual({ code: 'SAVE_FAILED' });
+    await expect(saveDownloadedTrack(access, job)).rejects.toEqual({ code: 'SAVE_FAILED' });
     expect(state.tracks).toEqual(before);
     expect(state.folders).toEqual(['Importado']);
-    expect(access.deleteAudioFile).toHaveBeenCalledWith(download.audioFile);
   });
 });
 

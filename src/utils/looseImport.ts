@@ -125,6 +125,22 @@ function isSameSong(saved: Track, picked: Track): boolean {
   return sameDate && sameTags;
 }
 
+/** A file of a picked folder, read only when its turn comes. */
+export interface LooseSource {
+  name: string;
+  /** Path inside the picked folder, '/' separated; '' for its root. */
+  folder: string;
+  load: () => Promise<File>;
+}
+
+const toSource = (file: File | LooseSource): LooseSource => (
+  file instanceof File ? { name: file.name, folder: '', load: async () => file } : file
+);
+const relativeName = ({ folder, name }: LooseSource) => (folder ? `${folder}/${name}` : name);
+
+/** The folder of a library path below the imports folder; '' for its root. */
+const folderOf = (filePath: string) => filePath.slice(LOOSE_IMPORT_FOLDER.length + 1, filePath.lastIndexOf('/'));
+
 export interface LooseImportResult {
   /** The whole library after the import. */
   tracks: Track[];
@@ -141,17 +157,19 @@ export interface LooseImportResult {
 }
 
 export async function importLooseFiles(
-  files: File[],
+  files: Array<File | LooseSource>,
   currentTracks: Track[],
   options: { persist: boolean; onProgress?: ScanProgressCallback; shouldCancel?: () => boolean },
 ): Promise<LooseImportResult> {
   const { persist, onProgress, shouldCancel } = options;
-  const lyrics = new Map<string, File>();
-  const candidates: File[] = [];
-  for (const file of files) {
-    if (extensionOf(file.name) === 'lrc') lyrics.set(file.name.slice(0, -4).toLowerCase(), file);
-    else candidates.push(file);
+  // Lyrics belong to the song of the same name in the same folder.
+  const lyrics = new Map<string, LooseSource>();
+  const candidates: LooseSource[] = [];
+  for (const source of files.map(toSource)) {
+    if (extensionOf(source.name) === 'lrc') lyrics.set(relativeName(source).slice(0, -4).toLowerCase(), source);
+    else candidates.push(source);
   }
+  const lyricsKey = (source: LooseSource) => relativeName({ ...source, name: baseName(source.name) }).toLowerCase();
 
   const library = new Map(currentTracks.map(track => [track.id, track]));
   const usedPaths = new Set(currentTracks.flatMap(track => [track.id.toLowerCase(), track.filePath.toLowerCase()]));
@@ -160,7 +178,7 @@ export async function importLooseFiles(
   };
 
   const freePath = (name: string) => {
-    const extension = extensionOf(name) ? name.slice(name.lastIndexOf('.')) : '';
+    const extension = extensionOf(name.slice(name.lastIndexOf('/') + 1)) ? name.slice(name.lastIndexOf('.')) : '';
     const stem = name.slice(0, name.length - extension.length);
     let path = `${LOOSE_IMPORT_FOLDER}/${name}`;
     for (let copy = 2; usedPaths.has(path.toLowerCase()); copy++) {
@@ -172,11 +190,14 @@ export async function importLooseFiles(
 
   // Finds the library entry this file belongs to: the same audio already there,
   // or an entry for the same song whose audio was never stored.
-  const findExisting = async (file: File, bytes: ArrayBuffer, read: () => Promise<Track>) => {
+  // Songs of two different subfolders are two songs, however alike.
+  const findExisting = async (file: File, folder: string, bytes: ArrayBuffer, read: () => Promise<Track>) => {
     let missing: Track | undefined;
     for (const track of library.values()) {
       if (!track.filePath.startsWith(`${LOOSE_IMPORT_FOLDER}/`)) continue;
       if (track.fileName.toLowerCase() !== file.name.toLowerCase()) continue;
+      const otherFolder = folderOf(track.filePath);
+      if (folder && otherFolder && folder.toLowerCase() !== otherFolder.toLowerCase()) continue;
       const stored = await loadTrackOfflineBlob(track.id);
       const audio = stored ?? track.fileBlob;
       if (!audio) {
@@ -193,19 +214,20 @@ export async function importLooseFiles(
       await Promise.all(result.newBlobIds.map(removeTrackOfflineBlob));
       throw createScanCancelledError();
     }
-    const file = candidates[index];
+    const source = candidates[index];
     try {
+      const file = await source.load();
       const bytes = await readBytes(file);
       const type = audioType(file, bytes);
       if (!type) {
-        result.ignored.push(file.name);
+        result.ignored.push(relativeName(source));
         continue;
       }
       // A copy of the bytes, so the stored audio does not depend on the picker's temporary access.
       const audio = new Blob([bytes], { type });
       let parsed: Promise<Track> | undefined;
       const read = () => (parsed ??= readTrack(file, audio, ''));
-      const existing = await findExisting(file, bytes, read);
+      const existing = await findExisting(file, source.folder, bytes, read);
       let track: Track;
       if (existing && (existing.stored || existing.track.lastModified === file.lastModified)) {
         track = { ...existing.track };
@@ -222,14 +244,20 @@ export async function importLooseFiles(
           hasLrcFile: existing.track.hasLrcFile,
         };
       } else {
-        const path = freePath(file.name);
+        const path = freePath(relativeName(source));
         track = { ...await read(), id: path, filePath: path };
       }
 
-      const lrc = lyrics.get(baseName(file.name).toLowerCase());
+      const lrc = lyrics.get(lyricsKey(source));
       if (lrc) {
-        track.lrcContent = await readText(lrc);
-        track.hasLrcFile = true;
+        // A lyrics file that cannot be read does not cost the song.
+        try {
+          track.lrcContent = await readText(await lrc.load());
+          track.hasLrcFile = true;
+        } catch (err) {
+          console.error('Erro ao ler a letra:', err);
+          result.failed.push(relativeName(lrc));
+        }
       }
 
       if (persist && !existing?.stored) {
@@ -243,7 +271,7 @@ export async function importLooseFiles(
       result.imported++;
     } catch (err) {
       console.error('Erro ao importar arquivo:', err);
-      result.failed.push(file.name);
+      result.failed.push(relativeName(source));
       if (err instanceof Error || err instanceof DOMException) {
         result.outOfSpace ||= err.name === 'QuotaExceededError';
       }
@@ -253,11 +281,11 @@ export async function importLooseFiles(
   }
 
   const songNames = new Set(candidates
-    .filter(file => !result.ignored.includes(file.name))
-    .map(file => baseName(file.name).toLowerCase()));
+    .filter(source => !result.ignored.includes(relativeName(source)))
+    .map(lyricsKey));
   result.unmatchedLyrics = Array.from(lyrics)
     .filter(([name]) => !songNames.has(name))
-    .map(([, file]) => file.name);
+    .map(([, source]) => relativeName(source));
   result.tracks = Array.from(library.values());
   return result;
 }

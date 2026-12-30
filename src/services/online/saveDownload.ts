@@ -1,7 +1,7 @@
 /** Turns a finished app download into a library track. */
 import type { Track } from '../../shared/types';
-import type { NativeDownload } from './nativePlugin';
-import type { DownloadRequest } from './types';
+import { Capacitor } from '@capacitor/core';
+import type { FinishedJob } from './appDownloads';
 
 /** Virtual folder of the songs downloaded inside the app. */
 export const DOWNLOADS_FOLDER = 'Baixadas';
@@ -37,44 +37,61 @@ export interface LibraryAccess {
   getFolders: () => string[];
   commit: (tracks: Track[], folders: string[]) => void;
   save: (tracks: Track[], folders: string[]) => Promise<boolean>;
-  deleteAudioFile: (audioFile: string) => Promise<void>;
+}
+
+/** The cover saved with the download, which is gone after acknowledging; else the remote one. */
+async function jobCover({ request, result }: FinishedJob): Promise<string | undefined> {
+  if (result.coverUri) {
+    const local = Capacitor.convertFileSrc(result.coverUri);
+    const cover = await loadCover(local);
+    if (cover && cover !== local) return cover;
+  }
+  return loadCover(request.coverUrl);
 }
 
 /**
  * Adds the download to the library, or points an existing downloaded track
- * (same video) at the new file, keeping its id, stats and playlists. If the
- * library cannot be saved, the change is undone and the file deleted.
+ * (same video) at the new file, keeping its id, stats and playlists. Running it
+ * again for the same job changes nothing. If the library cannot be saved, the
+ * change is undone; the file stays, to be saved again.
  */
-export async function saveDownloadedTrack(
-  library: LibraryAccess,
-  download: NativeDownload,
-  request: DownloadRequest,
-): Promise<void> {
+export async function saveDownloadedTrack(library: LibraryAccess, job: FinishedJob): Promise<void> {
+  const { request, result } = job;
   const find = () => library.getTracks().find(t => t.audioFile !== undefined && t.videoId === request.videoId);
-  const known = find();
-  const cover = known?.coverArt ?? await loadCover(request.coverUrl);
+  const cover = find()?.coverArt ?? await jobCover(job);
   // Read the library again: it may have changed while the cover was loading.
   const existing = find();
-  const extension = /\.[a-z0-9]+$/i.exec(download.audioFile)?.[0] ?? '.m4a';
+  const extension = /\.[a-z0-9]+$/i.exec(result.audioFile)?.[0] ?? '.m4a';
   const path = `${DOWNLOADS_FOLDER}/[${request.videoId}]${extension}`;
+  const synced = result.lyrics?.synced || undefined;
+  const lyrics = synced ?? (result.lyrics?.plain || undefined);
   const track: Track = existing
-    ? { ...existing, audioFile: download.audioFile, duration: download.duration ?? existing.duration, lastModified: Date.now() }
+    ? {
+      ...existing,
+      audioFile: result.audioFile,
+      duration: result.duration ?? existing.duration,
+      coverArt: existing.coverArt ?? cover,
+      lrcContent: existing.lrcContent || lyrics,
+      hasLrcFile: existing.hasLrcFile || !!synced,
+      lastModified: existing.audioFile === result.audioFile ? existing.lastModified : Date.now(),
+    }
     : {
       id: path,
       filePath: path,
       fileName: `[${request.videoId}]${extension}`,
-      title: request.name,
+      title: request.title,
       artist: request.artist,
       album: request.album,
-      duration: download.duration ?? request.duration ?? 0,
+      duration: result.duration ?? request.duration ?? 0,
       coverArt: cover,
+      lrcContent: lyrics,
       lastModified: Date.now(),
-      hasLrcFile: false,
+      hasLrcFile: !!synced,
       playCount: 0,
       lastPlayed: 0,
       isFavorite: false,
       videoId: request.videoId,
-      audioFile: download.audioFile,
+      audioFile: result.audioFile,
     };
 
   const folders = library.getFolders();
@@ -88,8 +105,5 @@ export async function saveDownloadedTrack(
   const restored = library.getTracks().flatMap(t => (t.id !== track.id ? [t] : existing ? [existing] : []));
   library.commit(restored, folders);
   await library.save(restored, folders);
-  if (existing?.audioFile !== download.audioFile) {
-    await library.deleteAudioFile(download.audioFile).catch(err => console.error('Failed to delete audio:', err));
-  }
   throw { code: 'SAVE_FAILED' };
 }

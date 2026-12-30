@@ -11,6 +11,8 @@ import { FullscreenView } from '../../features/fullscreen/components/FullscreenV
 import { SettingsView } from '../../features/settings/components/SettingsView';
 import { QueueView } from '../../features/queue/components/QueueView';
 import { LibraryView } from '../../features/library/components/LibraryView';
+import { DownloadsView } from '../../features/downloads/components/DownloadsView';
+import { ActivityBar } from '../../features/downloads/components/ActivityBar';
 
 export const MainContent: React.FC = () => {
   const { currentView } = useMediaLibrary();
@@ -41,6 +43,8 @@ export const MainContent: React.FC = () => {
         return <QueueView />;
       case 'library':
         return <LibraryView />;
+      case 'downloads':
+        return <DownloadsView />;
       default:
         return <HomeView />;
     }
@@ -51,6 +55,8 @@ export const MainContent: React.FC = () => {
       {/* Dynamic gradient background */}
       {currentView !== 'lyrics' && <div className="main-header-gradient" />}
       
+      <ActivityBar />
+
       {/* Content wrapper */}
       <div className="main-content-inner" style={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
         {renderActiveView()}
