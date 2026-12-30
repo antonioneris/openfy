@@ -23,7 +23,9 @@ object CarAccess {
         "com.google.android.carassistant",
         "com.google.android.apps.automotive.templates.host",
         "com.google.android.bluetooth",
-        "com.android.bluetooth"
+        "com.android.bluetooth",
+        // The notification and the lock screen.
+        "com.android.systemui"
     )
 
     /**

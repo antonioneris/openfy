@@ -30,6 +30,8 @@ class EqualizerProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // The player also asks with nothing to process, and its empty buffer cannot be put into itself.
+        if (!inputBuffer.hasRemaining()) return
         val output = replaceOutputBuffer(inputBuffer.remaining())
         val next = gains
         if (applied != next) {

@@ -319,7 +319,7 @@ class DownloadEngineTest {
         assertEquals("done", json.getString("state"))
         assertTrue(json.isNull("error"))
         assertEquals(
-            setOf("videoId", "title", "artist", "album", "coverUrl", "duration", "allowWebm"),
+            setOf("videoId", "title", "artist", "album", "coverUrl", "duration", "allowWebm", "albumArtist"),
             json.getJSONObject("request").keys().asSequence().toSet()
         )
         val result = json.getJSONObject("result")

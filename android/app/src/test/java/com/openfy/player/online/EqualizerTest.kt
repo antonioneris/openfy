@@ -1,5 +1,11 @@
 package com.openfy.player.online
 
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
@@ -35,6 +41,28 @@ class EqualizerTest {
                 if (frame >= rate / 2) energy += output * output
             }
             assertEquals(expected, sqrt(energy * 4 / rate) / 0.01, 0.001)
+        }
+    }
+
+    /** The player drains the processors with an empty buffer; failing there stopped every song. */
+    @Test
+    @OptIn(UnstableApi::class)
+    fun anEmptyBufferIsNoErrorAndSoundPassesThrough() {
+        val processor = EqualizerProcessor()
+        processor.configure(AudioProcessor.AudioFormat(rate, 2, C.ENCODING_PCM_16BIT))
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        for (gains in listOf(List(8) { 0.0 }, List(8) { 6.0 })) {
+            processor.gains = gains
+            processor.queueInput(AudioProcessor.EMPTY_BUFFER)
+            assertEquals(0, processor.output.remaining())
+            val input = ByteBuffer.allocateDirect(400).order(ByteOrder.nativeOrder())
+            repeat(200) { input.putShort(1000) }
+            input.flip()
+            processor.queueInput(input)
+            assertEquals(0, input.remaining())
+            assertEquals(400, processor.output.remaining())
+            processor.queueInput(AudioProcessor.EMPTY_BUFFER)
+            assertEquals(0, processor.output.remaining())
         }
     }
 
