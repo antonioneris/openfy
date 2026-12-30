@@ -263,6 +263,22 @@ test('a slower earlier tap does not take over the last one', async ({ page }) =>
   await expect(page.getByText('Erro de Reprodução')).toHaveCount(0);
 });
 
+test('the previous button goes back one track', async ({ page }) => {
+  await importFiles(page, [SONG_1, SONG_2]);
+  await expectLibrarySize(page, 2);
+  const player = page.locator('[aria-label="Reprodutor de áudio"]');
+  await play(page, 'test-song-2');
+  await expectAudible(page);
+  // The previous button is only on the wide player bar.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTitle('Anterior').click();
+  await expect(player.getByText('test-song-1')).toBeVisible();
+  await expectAudible(page);
+  // Again on the first track: it stays there.
+  await page.getByTitle('Anterior').click();
+  await expect(player.getByText('test-song-1')).toBeVisible();
+});
+
 test.describe('desktop browser', () => {
   test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36', isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
 

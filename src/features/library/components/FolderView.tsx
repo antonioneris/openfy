@@ -131,7 +131,7 @@ export const FolderView: React.FC = () => {
           <tr>
             <th className={styles.trackRowNum}>#</th>
             <th>Título</th>
-            <th>Álbum</th>
+            <th className={styles.trackColumnAlbum}>Álbum</th>
             <th className={styles.trackRowDuration}><Clock size={16} /></th>
             <th style={{ width: '50px' }}></th>
           </tr>
@@ -171,7 +171,7 @@ export const FolderView: React.FC = () => {
                     </div>
                   </div>
                 </td>
-                <td>
+                <td className={styles.trackColumnAlbum}>
                   <span className={styles.trackRowAlbum}>{track.album}</span>
                 </td>
                 <td className={styles.trackRowDuration}>

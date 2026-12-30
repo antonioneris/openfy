@@ -334,6 +334,14 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'integrations' && !window.electronAPI?.isElectron && (
+        <div className={styles.settingsSection}>
+          <p className={styles.settingsSectionDesc} role="note">
+            Importação do Spotify e transmissão para TV estão disponíveis apenas na versão desktop.
+          </p>
+        </div>
+      )}
+
       {/* Spotify Import Section */}
       {activeTab === 'integrations' && window.electronAPI?.isElectron && (
         <div className={styles.settingsSection}>

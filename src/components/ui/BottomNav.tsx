@@ -1,7 +1,7 @@
 import React from 'react';
 import { useMediaLibrary } from '../../context/MediaLibraryContext';
 import { Home, Search, Library } from 'lucide-react';
-import { isOnlineCapable } from '../../services/platformService';
+import { isAndroid } from '../../services/platformService';
 
 export const BottomNav: React.FC = () => {
   const { currentView, setView } = useMediaLibrary();
@@ -21,7 +21,7 @@ export const BottomNav: React.FC = () => {
         <span>Início</span>
       </button>
 
-      {isOnlineCapable() && (
+      {!isAndroid() && (
         <button
           className={`bottom-nav-item ${currentView === 'search' ? 'active' : ''}`}
           onClick={() => setView('search')}

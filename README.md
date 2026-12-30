@@ -153,7 +153,31 @@ Comandos principais:
 | `npm run build` | Valida TypeScript e gera o renderer |
 | `npm run electron:build` | Gera os pacotes para macOS |
 
-Uma tag `v*` aciona a release automática. O workflow valida testes e build, empacota macOS, Windows e Linux, gera SHA-256 e publica os artefatos no GitHub Releases.
+Uma tag `v*` aciona a release automática. O workflow confere se a tag é igual à versão do `package.json` e ao `versionName` do Android, roda testes unitários, build e e2e, empacota macOS, Windows, Linux e Android, gera SHA-256 e publica os artefatos no GitHub Releases.
+
+### Assinatura do APK
+
+Sem configuração, cada build do CI assina o APK com uma chave de debug nova, e o Android não instala uma versão por cima da outra. Para manter a mesma assinatura, o dono do repositório precisa criar uma keystore uma única vez, **fora da pasta do projeto**:
+
+```bash
+keytool -genkeypair -v -keystore openfy.keystore -alias openfy -keyalg RSA -keysize 4096 -validity 10000
+base64 < openfy.keystore | tr -d '\n' > openfy.keystore.base64
+```
+
+Depois, em **Settings > Secrets and variables > Actions**, cadastre os quatro secrets:
+
+| Secret | Conteúdo |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | conteúdo de `openfy.keystore.base64` |
+| `ANDROID_KEYSTORE_PASSWORD` | senha da keystore |
+| `ANDROID_KEY_ALIAS` | `openfy` |
+| `ANDROID_KEY_PASSWORD` | senha da chave (igual à da keystore, se o `keytool` não pediu outra) |
+
+- **Faça backup** da keystore e das senhas em local seguro. Se forem perdidas, não há como recuperá-las, e todos precisarão desinstalar o app para instalar uma versão nova. Apague o arquivo `.base64` depois de cadastrar.
+- Nunca adicione a keystore ou as senhas ao repositório.
+- A primeira versão assinada com a chave nova ainda exige desinstalar a anterior, o que apaga biblioteca, playlists e músicas salvas no app.
+- Os secrets são usados em pushes para `main` e em tags. Pull requests geram APK com chave de debug.
+- Com os quatro secrets ausentes, o build usa a chave de debug; com apenas alguns, ou com valores errados, o build falha.
 
 ## Arquitetura
 

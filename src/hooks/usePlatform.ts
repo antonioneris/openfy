@@ -14,6 +14,6 @@ export function usePlatform() {
     isElectron: platform === 'electron',
     isAndroid: platform === 'android',
     isBrowser: platform === 'browser',
-    isOnlineCapable: platform !== 'android',
+    isOnlineCapable: platform === 'electron',
   };
 }

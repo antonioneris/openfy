@@ -16,6 +16,27 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Optional stable signing key, so an APK can be installed over the previous one.
+    // With none of these variables set, the machine's debug key is used.
+    def signingVariables = ['ANDROID_KEYSTORE_PATH', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
+    def missingVariables = signingVariables.findAll { !System.getenv(it) }
+    if (missingVariables.size() < signingVariables.size()) {
+        if (missingVariables) {
+            throw new GradleException("Incomplete Android signing configuration, missing: ${missingVariables.join(', ')}")
+        }
+        def keystore = file(System.getenv('ANDROID_KEYSTORE_PATH'))
+        if (!keystore.isFile()) {
+            throw new GradleException('ANDROID_KEYSTORE_PATH does not point to a keystore file')
+        }
+        signingConfigs {
+            debug {
+                storeFile keystore
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

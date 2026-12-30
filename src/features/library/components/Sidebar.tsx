@@ -1,11 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { isAndroid } from '../../../services/platformService';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
   Home, Search, Library, Folder, Trash2, Plus,
   FolderUp, Music, Disc, User, X, Loader2, Check, Settings
 } from 'lucide-react';
-import { isOnlineCapable } from '../../../services/platformService';
+import { isAndroid, isOnlineCapable } from '../../../services/platformService';
 import styles from '../styles/Sidebar.module.css';
 
 type FilterType = 'all' | 'playlist' | 'album' | 'artist';
@@ -268,7 +267,7 @@ export const Sidebar: React.FC = () => {
           <Home size={22} />
           <span>Início</span>
         </button>
-        {isOnlineCapable() && (
+        {!isAndroid() && (
           <button
             className={`${styles.navItem} ${currentView === 'search' ? styles.active : ''}`}
             onClick={() => setView('search')}

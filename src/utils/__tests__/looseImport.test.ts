@@ -8,7 +8,17 @@ jest.mock('idb-keyval', () => ({
   set: jest.fn(async (key: string, value: unknown) => { mockStore.set(key, value); }),
   del: jest.fn(async (key: string) => { mockStore.delete(key); }),
 }));
-jest.mock('music-metadata-browser', () => ({ parseBlob: jest.fn(async () => ({ common: { track: {} }, format: {} })) }));
+// Test files are "ID3<content>"; a "|seconds" suffix sets the duration.
+jest.mock('music-metadata-browser', () => ({
+  parseBlob: jest.fn(async (blob: Blob) => {
+    const text = await new Promise<string>(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(blob);
+    });
+    return { common: { track: {} }, format: { duration: Number(text.split('|')[1]) || 0 } };
+  }),
+}));
 jest.mock('../sqliteDatabase', () => ({
   ...jest.requireActual('../sqliteDatabase'),
   getDatabase: jest.fn(async () => null),
@@ -50,12 +60,36 @@ describe('importLooseFiles', () => {
   });
 
   it('repairs a track saved without audio, keeping id and statistics', async () => {
-    const [saved] = (await run([audio('a.mp3', 'a')], [], false)).tracks;
+    const [saved] = (await run([audio('a.mp3', 'a|180')], [], false)).tracks;
     const legacy = { ...saved, id: 'a.mp3', fileBlob: undefined, playCount: 7, isFavorite: true };
-    const repaired = await run([audio('a.mp3', 'a', 999)], [legacy]);
+    const repaired = await run([audio('a.mp3', 'a|180', 999)], [legacy]);
     expect(repaired.tracks).toHaveLength(1);
     expect(repaired.tracks[0]).toMatchObject({ id: 'a.mp3', playCount: 7, isFavorite: true });
     expect(blobKeys()).toEqual(['spotify_local_blob_a.mp3']);
+  });
+
+  it.each([
+    ['another duration', audio('a.mp3', 'x|95', 999)],
+    ['another duration but the same date', audio('a.mp3', 'x|95')],
+    ['unknown duration and another date', audio('a.mp3', 'x', 999)],
+  ])('adds a new track instead of replacing one without audio: %s', async (_case, other) => {
+    const [saved] = (await run([audio('a.mp3', 'a|180')], [], false)).tracks;
+    const result = await run([other], [{ ...saved, fileBlob: undefined }]);
+    expect(result.tracks.map(t => t.filePath)).toEqual(['Importado/a.mp3', 'Importado/a (2).mp3']);
+    expect(result.tracks[0].duration).toBe(180);
+  });
+
+  it('adds a new track when the tags differ and the date changed', async () => {
+    const [saved] = (await run([audio('a.mp3', 'a|180')], [], false)).tracks;
+    const result = await run([audio('a.mp3', 'x|180', 999)], [{ ...saved, artist: 'Outra Banda', fileBlob: undefined }]);
+    expect(result.tracks).toHaveLength(2);
+  });
+
+  it('repairs a track with edited tags when duration and date match', async () => {
+    const [saved] = (await run([audio('a.mp3', 'a|180')], [], false)).tracks;
+    const result = await run([audio('a.mp3', 'a|180')], [{ ...saved, title: 'Editado', fileBlob: undefined }]);
+    expect(result.tracks).toHaveLength(1);
+    expect(result.tracks[0].title).toBe('Editado');
   });
 
   it('leaves out tracks that do not fit in storage', async () => {

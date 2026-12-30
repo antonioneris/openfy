@@ -169,6 +169,7 @@
 
 .equalizerBand {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 144px auto;
   justify-items: center;
   gap: 8px;
@@ -182,7 +183,11 @@
   white-space: nowrap;
 }
 
+/* The rotated range keeps its 138px-wide layout box, so it must be centred
+   in the narrow track and in the middle of the 144px row. */
 .equalizerBand input {
+  align-self: center;
+  justify-self: center;
   width: 138px;
   height: 16px;
   margin: 0;

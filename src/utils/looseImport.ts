@@ -110,6 +110,21 @@ async function readTrack(file: File, audio: Blob, id: string): Promise<Track> {
   }
 }
 
+/**
+ * Whether a picked file is the audio a track without stored audio came from,
+ * judging by the saved data, since there are no bytes to compare. The name
+ * already matches. The date alone is not enough, and may change between picks.
+ */
+function isSameSong(saved: Track, picked: Track): boolean {
+  const sameDate = saved.lastModified === picked.lastModified;
+  const sameTags = saved.title.toLowerCase() === picked.title.toLowerCase()
+    && saved.artist.toLowerCase() === picked.artist.toLowerCase();
+  if (saved.duration > 0 && picked.duration > 0) {
+    return Math.abs(saved.duration - picked.duration) < 0.5 && (sameDate || sameTags);
+  }
+  return sameDate && sameTags;
+}
+
 export interface LooseImportResult {
   /** The whole library after the import. */
   tracks: Track[];
@@ -156,8 +171,8 @@ export async function importLooseFiles(
   };
 
   // Finds the library entry this file belongs to: the same audio already there,
-  // or an entry with the same name whose audio was never stored.
-  const findExisting = async (file: File, bytes: ArrayBuffer) => {
+  // or an entry for the same song whose audio was never stored.
+  const findExisting = async (file: File, bytes: ArrayBuffer, read: () => Promise<Track>) => {
     let missing: Track | undefined;
     for (const track of library.values()) {
       if (!track.filePath.startsWith(`${LOOSE_IMPORT_FOLDER}/`)) continue;
@@ -165,7 +180,7 @@ export async function importLooseFiles(
       const stored = await loadTrackOfflineBlob(track.id);
       const audio = stored ?? track.fileBlob;
       if (!audio) {
-        if (!missing || track.lastModified === file.lastModified) missing = track;
+        if (isSameSong(track, await read()) && (!missing || track.lastModified === file.lastModified)) missing = track;
       } else if (audio.size === file.size && sameBytes(await readBytes(audio), bytes)) {
         return { track, stored: !!stored };
       }
@@ -188,14 +203,17 @@ export async function importLooseFiles(
       }
       // A copy of the bytes, so the stored audio does not depend on the picker's temporary access.
       const audio = new Blob([bytes], { type });
-      const existing = await findExisting(file, bytes);
+      let parsed: Promise<Track> | undefined;
+      const read = () => (parsed ??= readTrack(file, audio, ''));
+      const existing = await findExisting(file, bytes, read);
       let track: Track;
       if (existing && (existing.stored || existing.track.lastModified === file.lastModified)) {
         track = { ...existing.track };
       } else if (existing) {
-        const fresh = await readTrack(file, audio, existing.track.id);
+        const fresh = await read();
         track = {
           ...fresh,
+          id: existing.track.id,
           filePath: existing.track.filePath,
           playCount: existing.track.playCount,
           lastPlayed: existing.track.lastPlayed,
@@ -204,7 +222,8 @@ export async function importLooseFiles(
           hasLrcFile: existing.track.hasLrcFile,
         };
       } else {
-        track = await readTrack(file, audio, freePath(file.name));
+        const path = freePath(file.name);
+        track = { ...await read(), id: path, filePath: path };
       }
 
       const lrc = lyrics.get(baseName(file.name).toLowerCase());

@@ -257,8 +257,20 @@ export async function scanFileList(
   existingTracksMap: Map<string, Track> = new Map(),
   shouldPersistBlobs: boolean = false,
   onProgress?: ScanProgressCallback,
-  shouldCancel?: () => boolean
+  shouldCancel?: () => boolean,
+  onSaveError?: (fileName: string) => void
 ): Promise<Track[]> {
+  // A failed save must not affect the scan: the track still plays in this session.
+  const persistBlob = async (trackId: string, file: File) => {
+    if (!shouldPersistBlobs) return;
+    try {
+      await saveTrackOfflineBlob(trackId, file);
+    } catch (err) {
+      console.error('Erro ao salvar arquivo offline:', err);
+      onSaveError?.(file.name);
+    }
+  };
+
   const fileArray = Array.from(files);
   const audioFiles: File[] = [];
   const lrcFiles: Map<string, File> = new Map();
@@ -299,9 +311,7 @@ export async function scanFileList(
         fileBlob: file,
       });
       // Optionally save file blob again if checked
-      if (shouldPersistBlobs) {
-        await set(`${OFFLINE_BLOBS_PREFIX}${existing.id}`, file);
-      }
+      await persistBlob(existing.id, file);
       onProgress?.(index + 1, audioFiles.length);
       continue;
     }
@@ -344,11 +354,6 @@ export async function scanFileList(
       };
 
       scannedTracks.push(track);
-
-      // Save blob offline if requested
-      if (shouldPersistBlobs) {
-        await set(`${OFFLINE_BLOBS_PREFIX}${track.id}`, file);
-      }
     } catch (err) {
       console.error(`Erro ao processar arquivo:`, err);
       scannedTracks.push({
@@ -365,6 +370,8 @@ export async function scanFileList(
         fileBlob: file,
       });
     }
+    // Save blob offline if requested
+    await persistBlob(path, file);
     onProgress?.(index + 1, audioFiles.length);
   }
 

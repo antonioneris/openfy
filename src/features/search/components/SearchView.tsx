@@ -4,7 +4,7 @@ import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, MoreHorizon
 import type { Track } from '../../../shared/types';
 import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
-import { isOnlineCapable } from '../../../services/platformService';
+import { isAndroid, isOnlineCapable } from '../../../services/platformService';
 import styles from '../styles/SearchView.module.css';
 
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -470,7 +470,7 @@ export const SearchView: React.FC = () => {
   const albumsToShow = ytResults?.albums || [];
   const playlistsToShow = ytResults?.playlists || [];
 
-  if (!isOnlineCapable()) {
+  if (isAndroid()) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh', gap: '16px' }}>
         <MonitorSmartphone size={64} color="#727272" />
@@ -485,6 +485,12 @@ export const SearchView: React.FC = () => {
   return (
     <div>
       <h1 className="section-title">Buscar</h1>
+
+      {!isOnlineCapable() && (
+        <p role="note" style={{ color: 'var(--text-subdued)', fontSize: '13px', marginBottom: '16px' }}>
+          A busca na internet e os downloads estão disponíveis apenas na versão desktop. Aqui a busca cobre a sua biblioteca local.
+        </p>
+      )}
 
       {/* Tabs */}
       {window.electronAPI?.isElectron && (

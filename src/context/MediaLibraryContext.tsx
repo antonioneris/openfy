@@ -1742,13 +1742,18 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
 
       const existingMap = new Map(tracksRef.current.map(t => [t.filePath, t]));
+      const unsaved: string[] = [];
       const scanned = await scanFileList(
         files,
         existingMap,
         shouldSaveOffline,
         (processed, total) => setLibraryStatus({ phase: 'scanning', folder: 'Importação local', processed, total }),
-        () => scan.cancelled
+        () => scan.cancelled,
+        fileName => unsaved.push(fileName)
       );
+      if (unsaved.length > 0) {
+        void showAlert('Importação', `Não foi possível salvar no dispositivo, disponíveis apenas nesta sessão: ${unsaved.join(', ')}.`);
+      }
 
       // Extract a simulated folder name from the paths
       let simulatedFolder = 'Importado';

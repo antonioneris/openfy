@@ -101,6 +101,8 @@
   "dependencies": {
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/ios": "^8.3.4",
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/outfit": "^6.0.0",
     "bonjour-service": "^1.4.0",
     "buffer": "^6.0.3",
     "castv2-client": "^1.2.0",

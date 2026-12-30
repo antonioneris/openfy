@@ -9,6 +9,12 @@ Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 - Android: importar mais músicas soma à biblioteca, sem duplicar nem sobrescrever arquivos de mesmo nome.
 - Músicas importadas nas versões 1.2.0 e 1.2.1 voltam a tocar ao importar o mesmo arquivo novamente.
 - Tocar em duas músicas em sequência rápida não faz mais a primeira substituir a segunda.
+- Equalizador corrigido no celular e no desktop: os controles não ficam mais sobre os textos.
+- Títulos legíveis nas telas de artista e pasta em celulares.
+- Fontes incluídas no app e Google Cast carregado sem atrasar a abertura.
+- Fora do desktop, o app avisa que busca na internet, downloads e integrações existem apenas na versão desktop.
+- Android: barras do sistema sempre escuras e remoção das permissões de armazenamento e mídia, que não eram usadas.
+- CI: assinatura fixa opcional do APK (instruções no README); a release confere a versão e roda os testes e2e antes de publicar.
 
 ## [1.2.1] - 2026-12-29
 
