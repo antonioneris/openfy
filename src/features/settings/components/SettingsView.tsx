@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { isAndroid } from '../../../services/platformService';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   ArrowLeft, Folder, Trash2, FolderPlus, FolderUp, 
@@ -97,6 +98,11 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleImportFiles = () => {
+    // Android has no folder mode; share the context's file picker.
+    if (isAndroid()) {
+      void scanLocalFolder();
+      return;
+    }
     if (fileInputRef.current) {
       fileInputRef.current.click();
     }
@@ -159,7 +165,7 @@ export const SettingsView: React.FC = () => {
       {activeTab === 'library' && <div className={styles.settingsSection}>
         <h2 className={styles.settingsSectionTitle}>
           <HardDrive size={20} />
-          <span>Pastas da Biblioteca</span>
+          <span>{isAndroid() ? 'Músicas da Biblioteca' : 'Pastas da Biblioteca'}</span>
         </h2>
         {libraryStatus.phase === 'permission-required' && (
           <button className={styles.settingsActionBtn} onClick={() => void reauthorizeLibraryFolder()}>
@@ -181,14 +187,18 @@ export const SettingsView: React.FC = () => {
           </div>
         )}
         <p className={styles.settingsSectionDesc}>
-          Gerencie as pastas de onde suas músicas são carregadas. Adicione novas pastas ou remova as existentes.
+          {isAndroid()
+            ? 'As músicas importadas são copiadas para dentro do app e ocupam espaço de armazenamento no celular.'
+            : 'Gerencie as pastas de onde suas músicas são carregadas. Adicione novas pastas ou remova as existentes.'}
         </p>
 
         {folders.length === 0 ? (
           <div className={styles.settingsEmptyFolders}>
             <FolderPlus size={40} className={styles.settingsEmptyIcon} />
-            <p>Nenhuma pasta adicionada ainda</p>
-            <p className={styles.settingsEmptyHint}>Adicione uma pasta para começar a ouvir suas músicas</p>
+            <p>{isAndroid() ? 'Nenhuma música importada ainda' : 'Nenhuma pasta adicionada ainda'}</p>
+            <p className={styles.settingsEmptyHint}>
+              {isAndroid() ? 'Importe músicas para começar a ouvir' : 'Adicione uma pasta para começar a ouvir suas músicas'}
+            </p>
           </div>
         ) : (
           <div className={styles.settingsFolderList}>
@@ -223,7 +233,7 @@ export const SettingsView: React.FC = () => {
 
         {/* Add folder actions */}
         <div className={styles.settingsFolderActions}>
-          {(window as any).showDirectoryPicker ? (
+          {!isAndroid() && (window as any).showDirectoryPicker ? (
             <button className={styles.settingsActionBtn} onClick={() => void scanLocalFolder()} disabled={libraryStatus.phase === 'selecting'}>
               <FolderPlus size={18} />
               <span>{libraryStatus.phase === 'selecting' ? 'Selecionando pasta...' : 'Adicionar Pasta (PC)'}</span>
@@ -231,7 +241,7 @@ export const SettingsView: React.FC = () => {
           ) : null}
           <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles}>
             <FolderUp size={18} />
-            <span>Importar Pasta (Celular)</span>
+            <span>{isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
           </button>
         </div>
 

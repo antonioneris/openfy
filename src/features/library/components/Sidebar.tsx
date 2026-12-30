@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { isAndroid } from '../../../services/platformService';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
   Home, Search, Library, Folder, Trash2, Plus,
@@ -77,6 +78,12 @@ export const Sidebar: React.FC = () => {
   }, []);
 
   const handleImportFilesClick = () => {
+    // Android has no folder mode; share the context's file picker.
+    if (isAndroid()) {
+      void scanLocalFolder();
+      setIsDropdownOpen(false);
+      return;
+    }
     if (fileInputRef.current) {
       fileInputRef.current.click();
     }
@@ -295,7 +302,7 @@ export const Sidebar: React.FC = () => {
               className={styles.deleteBtn} 
               style={{ opacity: 1, padding: '6px' }}
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              title="Criar playlist ou pasta"
+              title={isAndroid() ? 'Criar playlist ou importar músicas' : 'Criar playlist ou pasta'}
             >
               <Plus size={20} color="var(--text-subdued)" />
             </button>
@@ -307,7 +314,7 @@ export const Sidebar: React.FC = () => {
                   <Music size={14} />
                   Criar Playlist
                 </button>
-                {(window as any).showDirectoryPicker ? (
+                {!isAndroid() && (window as any).showDirectoryPicker ? (
                   <button onClick={handleScanFolderClick}>
                     <Folder size={14} />
                     Adicionar Pasta (PC)
@@ -315,7 +322,7 @@ export const Sidebar: React.FC = () => {
                 ) : (
                   <button onClick={handleImportFilesClick}>
                     <FolderUp size={14} />
-                    Importar Pasta (Celular)
+                    {isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
                   </button>
                 )}
               </div>

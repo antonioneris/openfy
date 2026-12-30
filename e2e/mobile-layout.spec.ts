@@ -20,8 +20,8 @@ const LIBRARY = path.join(process.cwd(), 'e2e', 'fixtures', 'test-library');
 
 const importLibrary = async (page: Page) => {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Adicionar pasta de música' }).click();
-  await (await chooser).setFiles(LIBRARY);
+  await page.getByRole('button', { name: 'Importar músicas', exact: true }).click();
+  await (await chooser).setFiles(['test-song-1.mp3', 'test-song-2.mp3'].map(name => path.join(LIBRARY, name)));
   await expect(page.getByText('test-song-1').locator('visible=true').first()).toBeVisible();
 };
 
@@ -30,7 +30,7 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 412, height: 915 }
     await page.setViewportSize(viewport);
     await page.goto('/');
 
-    await expect(page.getByRole('button', { name: 'Adicionar pasta de música' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Importar músicas', exact: true })).toBeInViewport({ ratio: 1 });
 
     const main = await box(page, '.main-view');
     const player = await box(page, PLAYER);
@@ -87,7 +87,9 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 412, height: 915 }
     await expect(page.getByRole('heading', { name: 'Configurações' })).toBeVisible();
     const container = await box(page, '[class*="settingsContainer"]');
     expect(container.x + container.width).toBeLessThanOrEqual(viewport.width);
-    await expect(page.getByRole('button', { name: /importar pasta/i })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Importar músicas', exact: true })).toBeInViewport({ ratio: 1 });
+    // Android has no folder picker, so nothing may offer one.
+    await expect(page.getByText(/(adicionar|importar) pasta/i)).toHaveCount(0);
   });
 }
 

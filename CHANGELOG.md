@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.2.2] - 2026-12-29
+
+- Android: as músicas importadas continuam tocando depois de fechar e reabrir o app. O áudio é copiado para dentro do app e ocupa espaço adicional.
+- Android: o seletor aceita vários arquivos de uma vez e pode ser cancelado sem travar a importação.
+- Android: importar mais músicas soma à biblioteca, sem duplicar nem sobrescrever arquivos de mesmo nome.
+- Músicas importadas nas versões 1.2.0 e 1.2.1 voltam a tocar ao importar o mesmo arquivo novamente.
+- Tocar em duas músicas em sequência rápida não faz mais a primeira substituir a segunda.
+
 ## [1.2.1] - 2026-12-29
 
 - Corrigida a tela preta no celular em pé: o player ocupava a grade e reduzia o conteúdo a 2px de largura.

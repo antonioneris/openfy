@@ -73,6 +73,8 @@ export function getYouTubeIdFromTrack(track: Track): string | null {
 
 const DIRECTORY_HANDLE_KEY = 'spotify_local_dir_handles';
 const OFFLINE_BLOBS_PREFIX = 'spotify_local_blob_';
+/** Virtual folder holding files picked one by one instead of through a folder. */
+export const LOOSE_IMPORT_FOLDER = 'Importado';
 let sqliteLibraryInitialization: Promise<boolean> | null = null;
 
 /**
@@ -372,10 +374,10 @@ export async function scanFileList(
 /**
  * Persists the current SQLite database binary to disk (Electron) or IndexedDB (Browser/Capacitor)
  */
-async function persistSQLiteDB() {
+async function persistSQLiteDB(): Promise<boolean> {
   try {
     const binary = await exportSQLiteDatabase();
-    if (!binary) return;
+    if (!binary) return true;
     if (window.electronAPI?.isElectron) {
       // Slice the buffer to get only the exported database bytes instead of the entire WASM heap (2MB)
       const slicedBuffer = binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength);
@@ -383,8 +385,10 @@ async function persistSQLiteDB() {
     } else {
       await set('spotify_local_sqlite_db', binary);
     }
+    return true;
   } catch (err) {
     console.error('Failed to persist SQLite database:', err);
+    return false;
   }
 }
 
@@ -432,37 +436,28 @@ export async function loadCachedLibrary(): Promise<Track[]> {
 
   const { tracks: cachedTracks } = await loadTracksFromSQLite();
 
-  // Electron tracks are read directly from their authorized file paths. Looking
-  // up an offline Blob for every cached track adds hundreds/thousands of
-  // sequential IndexedDB reads and delays the first paint for no benefit.
+  // Electron tracks are read directly from their authorized file paths.
   if (window.electronAPI?.isElectron) {
     return cachedTracks;
   }
-  
-  // Re-link offline blobs if they exist
-  const tracksWithBlobs = await Promise.all(cachedTracks.map(async track => {
-    const offlineBlob = await get<File>(`${OFFLINE_BLOBS_PREFIX}${track.id}`);
-    if (offlineBlob) {
-      return {
-        ...track,
-        fileBlob: offlineBlob,
-      };
-    }
-    return track;
-  }));
 
-  return tracksWithBlobs;
+  // Stored audio is read per track on playback (loadTrackOfflineBlob), not here.
+  // Up to v1.2.1 loosely picked files were saved with a bare file name, outside
+  // their "Importado" folder; move them in, keeping the id their audio uses.
+  return cachedTracks.map(track => track.filePath.includes('/')
+    ? track
+    : { ...track, filePath: `${LOOSE_IMPORT_FOLDER}/${track.filePath}` });
 }
 
 /**
  * Saves the library state to SQLite and persists the database.
  */
-export async function saveLibraryToCache(tracks: Track[], folders: string[]) {
+export async function saveLibraryToCache(tracks: Track[], folders: string[]): Promise<boolean> {
   // Save metadata to SQLite database
   await saveTracksToSQLite(tracks, folders);
 
   // Persist the binary DB file
-  await persistSQLiteDB();
+  return persistSQLiteDB();
 }
 
 export async function loadCachedFolders(): Promise<string[]> {
@@ -470,6 +465,14 @@ export async function loadCachedFolders(): Promise<string[]> {
   if (!dbOk) return [];
   const { folders } = await loadTracksFromSQLite();
   return folders;
+}
+
+export async function saveTrackOfflineBlob(trackId: string, audio: Blob) {
+  await set(`${OFFLINE_BLOBS_PREFIX}${trackId}`, audio);
+}
+
+export async function loadTrackOfflineBlob(trackId: string): Promise<Blob | undefined> {
+  return get<Blob>(`${OFFLINE_BLOBS_PREFIX}${trackId}`);
 }
 
 /**

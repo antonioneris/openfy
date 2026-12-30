@@ -5,6 +5,7 @@ import {
   Clock, Music, User, Download, Loader2, Check, Bell, RotateCw
 } from 'lucide-react';
 import type { Track } from '../../../shared/types';
+import { isAndroid } from '../../../services/platformService';
 import { getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import styles from '../styles/HomeView.module.css';
 
@@ -558,11 +559,12 @@ export const HomeView: React.FC = () => {
           <FolderPlus size={64} className={styles.folderIcon} />
           <h1 className={styles.emptyStateTitle}>Sua biblioteca está vazia</h1>
           <p className={styles.emptyStateDesc}>
-            Para começar a ouvir suas músicas, adicione uma pasta do seu computador (macOS, Windows, Linux) 
-            ou importe arquivos de áudio do seu celular.
+            {isAndroid()
+              ? 'Para começar a ouvir suas músicas, importe arquivos de áudio do seu celular.'
+              : 'Para começar a ouvir suas músicas, adicione uma pasta do seu computador (macOS, Windows, Linux) ou importe arquivos de áudio do seu celular.'}
           </p>
           <button className={styles.actionBtn} onClick={scanLocalFolder} style={{ marginTop: '12px' }}>
-            Adicionar pasta de música
+            {isAndroid() ? 'Importar músicas' : 'Adicionar pasta de música'}
           </button>
         </div>
       </div>
