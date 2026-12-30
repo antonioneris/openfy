@@ -1,4 +1,4 @@
-export type ActiveView = 'home' | 'search' | 'lyrics' | 'album' | 'artist' | 'folder' | 'playlist' | 'fullscreen' | 'settings' | 'queue' | 'library';
+export type ActiveView = 'home' | 'search' | 'lyrics' | 'album' | 'artist' | 'folder' | 'playlist' | 'fullscreen' | 'settings' | 'queue' | 'library' | 'downloads';
 
 export interface ViewParams {
   id?: string;

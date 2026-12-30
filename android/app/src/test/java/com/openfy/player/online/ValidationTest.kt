@@ -68,4 +68,54 @@ class ValidationTest {
         )
         for (url in refused) assertFalse(url, Validation.isAudioUrl(url))
     }
+
+    private fun json(change: (org.json.JSONObject) -> Unit = {}) = org.json.JSONObject()
+        .put("videoId", VIDEO_ID).put("title", "T").put("artist", "A").put("album", "")
+        .put("coverUrl", "https://lh3.googleusercontent.com/a").put("duration", 125.4).put("allowWebm", false)
+        .also(change)
+
+    @Test
+    fun readsADownloadRequest() {
+        val request = Validation.downloadRequest(json())
+        assertEquals(125L, request.duration)
+        assertEquals("https://lh3.googleusercontent.com/a", request.coverUrl)
+        assertEquals(null, Validation.downloadRequest(json { it.put("duration", org.json.JSONObject.NULL) }).duration)
+    }
+
+    @Test
+    fun refusesBadDownloadRequests() {
+        val changes: List<(org.json.JSONObject) -> Unit> = listOf(
+            { it.put("videoId", "../x") },
+            { it.put("title", " ") },
+            { it.put("title", 1) },
+            { it.put("artist", "a".repeat(1001)) },
+            { it.remove("album") },
+            { it.put("duration", -1) },
+            { it.put("allowWebm", "true") },
+            { it.remove("coverUrl") }
+        )
+        for (change in changes) {
+            expectError(ErrorCode.INVALID_INPUT) { Validation.downloadRequest(json(change)) }
+        }
+        expectError(ErrorCode.INVALID_INPUT) { Validation.downloadRequests(null) }
+        val many = org.json.JSONArray()
+        repeat(1001) { many.put(VIDEO_ID) }
+        expectError(ErrorCode.INVALID_INPUT) { Validation.videoIds(many) }
+    }
+
+    @Test
+    fun dropsACoverFromAnotherHost() {
+        for (url in listOf("https://evil.test/a.jpg", "file:///etc/passwd", "https://googleusercontent.com.evil.test/a")) {
+            assertEquals("", Validation.downloadRequest(json { it.put("coverUrl", url) }).coverUrl)
+        }
+    }
+
+    @Test
+    fun refusesBadFileAndArtistIds() {
+        for (value in listOf(null, "", "content://x", "0123abcd-../", "0123abcd")) {
+            expectError(ErrorCode.INVALID_INPUT) { Validation.fileId(value) }
+        }
+        assertEquals("0123abcd-7", Validation.fileId("0123abcd-7"))
+        expectError(ErrorCode.INVALID_INPUT) { Validation.artistId("UC123") }
+    }
 }

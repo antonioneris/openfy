@@ -40,8 +40,42 @@ data class Download(
     val duration: Long?
 )
 
+data class ArtistResult(val artistId: String, val name: String, val thumbnails: List<Thumbnail>)
+
+/** An album or a playlist of a search; both open from their playlist id. */
+data class CollectionResult(
+    val playlistId: String,
+    val name: String,
+    val artistId: String?,
+    val artistName: String,
+    val thumbnails: List<Thumbnail>
+)
+
+data class SearchResults(
+    val songs: List<SongResult>,
+    val artists: List<ArtistResult>,
+    val albums: List<CollectionResult>,
+    val playlists: List<CollectionResult>,
+    /** Names of the sections that failed while others worked. */
+    val failed: List<String>
+)
+
+data class ArtistPage(
+    val artistId: String,
+    val name: String,
+    val thumbnails: List<Thumbnail>,
+    val songs: List<SongResult>,
+    val albums: List<CollectionResult>
+)
+
+data class ArtistHeader(val name: String, val thumbnails: List<Thumbnail>)
+
 interface OnlineSource {
     fun searchSongs(query: String): List<SongResult>
+    fun searchArtists(query: String): List<ArtistResult>
+    fun searchAlbums(query: String): List<CollectionResult>
+    fun searchPlaylists(query: String): List<CollectionResult>
+    fun artistHeader(artistId: String): ArtistHeader
     fun resolveAudio(videoId: String): ResolvedAudio
     /** User-Agent that the resolved stream URLs expect. */
     fun streamUserAgent(): String

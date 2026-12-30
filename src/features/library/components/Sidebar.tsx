@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { isAndroid, isOnlineCapable } from '../../../services/platformService';
 import { getOnlineServices } from '../../../services/online';
+import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/Sidebar.module.css';
 
 type FilterType = 'all' | 'playlist' | 'album' | 'artist';
@@ -26,7 +27,7 @@ export const Sidebar: React.FC = () => {
     currentView, 
     viewParams,
     setView, 
-    scanLocalFolder, 
+    scanLocalFolder,  pickSongs,
     importLocalFiles, 
     deleteFolder,
     createPlaylist,
@@ -322,7 +323,13 @@ export const Sidebar: React.FC = () => {
                 ) : (
                   <button onClick={handleImportFilesClick}>
                     <FolderUp size={14} />
-                    {isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
+                    {canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
+                  </button>
+                )}
+                {canImportFolder() && (
+                  <button onClick={() => { setIsDropdownOpen(false); pickSongs(); }}>
+                    <Music size={14} />
+                    Escolher músicas
                   </button>
                 )}
               </div>

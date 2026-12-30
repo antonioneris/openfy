@@ -93,6 +93,11 @@ class AudioStore(private val directory: File) {
         return size
     }
 
+    /** Removes the partial files of one video, when nothing is writing them. */
+    fun removeParts(videoId: String) {
+        for (container in Container.values()) partFor(nameFor(videoId, container)).delete()
+    }
+
     /** Removes partial files left by a closed app, except those being written now. */
     fun removeStaleParts(activeVideoIds: Set<String>) {
         directory.listFiles()?.forEach { file ->

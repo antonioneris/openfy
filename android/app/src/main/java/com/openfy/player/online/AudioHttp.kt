@@ -16,16 +16,41 @@ class AudioResponse(
     override fun close() = onClose()
 }
 
+/** Cancels one piece of work, closing the connection it is blocked on. */
+class Abort {
+    @Volatile
+    var isAborted = false
+        private set
+
+    private var hook: (() -> Unit)? = null
+
+    /** The latest connection; runs at once if already aborted. */
+    fun onAbort(action: () -> Unit) {
+        val runNow = synchronized(this) {
+            hook = action
+            isAborted
+        }
+        if (runNow) action()
+    }
+
+    /** Marks as cancelled right away and returns what closes the connection, if anything. */
+    fun cancel(): (() -> Unit)? = synchronized(this) {
+        isAborted = true
+        hook
+    }
+}
+
 /** One GET without following redirects, so that every hop can be checked first. */
 fun interface AudioHttp {
-    fun get(url: String, headers: Map<String, String>): AudioResponse
+    fun get(url: String, headers: Map<String, String>, abort: Abort): AudioResponse
 }
 
 class UrlConnectionAudioHttp(
     private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
 ) : AudioHttp {
-    override fun get(url: String, headers: Map<String, String>): AudioResponse {
+    override fun get(url: String, headers: Map<String, String>, abort: Abort): AudioResponse {
         val connection = connect(URL(url))
+        abort.onAbort { connection.disconnect() }
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 20_000

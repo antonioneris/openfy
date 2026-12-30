@@ -12,7 +12,9 @@ const shot = (page: Page, name: string) => (process.env.OPENFY_SHOTS
 const nav = (page: Page, name: string) =>
   page.locator('.mobile-bottom-nav').getByRole('button', { name }).click();
 
-async function search(page: Page, term = 'canção') {
+/** With artists, the first songs sit in the block beside the artist instead of the table. */
+async function search(page: Page, term = 'canção', { artists = false } = {}) {
+  await page.evaluate(hide => { (window as unknown as NativeWindow).__native.noArtists = hide; }, !artists);
   await nav(page, 'Buscar');
   const online = page.getByRole('button', { name: 'Buscar na internet' });
   const input = page.getByPlaceholder(/pesquisar músicas/i);
@@ -58,20 +60,43 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
-test('search lists every song, with no artist, album, playlist or Spotify offer', async ({ page }) => {
-  await search(page);
-  for (const name of ['Primeira', 'Segunda', 'Terceira', 'Quarta']) await expect(row(page, name)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Músicas', exact: true })).toBeVisible();
-  for (const pill of ['Artistas', 'Álbuns', 'Playlists']) {
-    await expect(page.getByRole('button', { name: pill, exact: true })).toHaveCount(0);
-  }
+const native = <T>(page: Page, change: T) => page.evaluate(
+  value => { Object.assign((window as unknown as NativeWindow).__native, value); }, change,
+);
+
+test('search shows artists, but no album, playlist or Spotify offer', async ({ page }) => {
+  await search(page, 'canção', { artists: true });
+  await expect(page.getByRole('heading', { name: 'Dream Theater' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mix', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Álbum Escondido')).toHaveCount(0);
+  for (const name of ['Primeira', 'Segunda', 'Terceira', 'Quarta']) await expect(page.getByText(`${name} Canção`)).toBeVisible();
+  for (const pill of ['Álbuns', 'Playlists']) await expect(page.getByRole('button', { name: pill, exact: true })).toHaveCount(0);
   await expect(page.getByText(/spotify/i)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  await expect(row(page, 'Primeira').getByTitle('Baixar música')).toBeInViewport();
-  await shot(page, '1-resultados');
+  await shot(page, '1-busca-com-artista');
+
+  await page.getByRole('button', { name: 'Artistas', exact: true }).click();
+  await expect(page.getByText('Dream Evil')).toBeVisible();
+  await expect.poll(() => page.getByRole('img', { name: 'Dream Evil' }).evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await shot(page, '2-filtro-artistas');
+
+  await page.getByText('Dream Evil').click();
+  await expect(page.getByRole('heading', { name: 'Dream Evil' })).toBeVisible();
+  await expect(page.getByText('Primeira Canção')).toBeVisible();
+  await expect(page.getByText('Quarta Canção')).toHaveCount(0);
+  await expect(page.getByText('Álbum Escondido')).toHaveCount(0);
+  await shot(page, '3-artista');
+  expect((await nativeState(page)).calls).toContainEqual(['getArtist', { artistId: 'UCartist000000000000000002' }]);
 
   await search(page, 'https://open.spotify.com/playlist/abc');
   await expect(page.getByRole('alert')).toContainText('Links ainda não são aceitos');
+});
+
+test('without an artist every song is still listed, and a failed section is announced', async ({ page }) => {
+  await native(page, { searchFailed: ['artists'] });
+  await search(page);
+  await expect(page.getByText('Não foi possível carregar os artistas agora')).toBeVisible();
+  for (const name of ['Primeira', 'Segunda', 'Terceira', 'Quarta']) await expect(row(page, name)).toBeVisible();
 });
 
 test('a search failure is explained in Portuguese', async ({ page }) => {
@@ -80,22 +105,34 @@ test('a search failure is explained in Portuguese', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('O YouTube limitou os pedidos');
 });
 
-test('a download keeps going off screen, then plays, seeks and survives a reload', async ({ page }) => {
+test('a download keeps going off screen, then plays, seeks, shows lyrics and survives a reload', async ({ page }) => {
   await search(page);
-  await page.evaluate(() => { (window as unknown as NativeWindow).__native.hold = true; });
+  await native(page, { hold: true });
   await row(page, 'Primeira').getByTitle('Baixar música').click();
-  await expect(row(page, 'Primeira').getByRole('status', { name: 'Baixando' })).toBeVisible();
-  await shot(page, '2-baixando');
+  await expect(row(page, 'Primeira').getByRole('status')).toHaveText('Baixando 50%');
+  await row(page, 'Segunda').getByTitle('Baixar música').click();
+  await expect(row(page, 'Segunda').getByRole('status')).toHaveText('Na fila');
+  const cancel = row(page, 'Primeira').getByRole('button', { name: 'Cancelar download de Primeira Canção' });
+  const box = (await cancel.boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  await shot(page, '4-progresso');
 
   await nav(page, 'Início');
-  await nav(page, 'Buscar');
-  await expect(row(page, 'Primeira').getByRole('status', { name: 'Baixando' })).toBeVisible();
-  await nav(page, 'Início');
+  await page.getByRole('button', { name: /2 downloads/ }).click();
+  await expect(page.getByRole('listitem', { name: 'Primeira Canção' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+  await expect(page.getByRole('listitem', { name: 'Segunda Canção' })).toContainText('Na fila');
+  await shot(page, '5-fila');
+  await page.setViewportSize({ width: 800, height: 360 });
+  await expect(page.getByRole('button', { name: 'Cancelar download de Primeira Canção' })).toBeInViewport();
+  await shot(page, '6-fila-paisagem');
+  await page.setViewportSize({ width: 360, height: 800 });
   await page.evaluate(() => (window as unknown as NativeWindow).__native.release());
+  await expect(page.getByText(/Nenhum download em andamento/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /downloads?/ })).toHaveCount(0);
 
   await findInLibrary(page, 'Primeira');
   await expect(row(page, 'Primeira')).toContainText('Artista 1');
-  await expect(row(page, 'Primeira').locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/);
+  await expect(row(page, 'Primeira').locator('img')).toHaveAttribute('src', /^data:image\/gif;base64,/);
   const title = row(page, 'Primeira').getByText('Primeira Canção');
   expect((await title.boundingBox())!.width).toBeGreaterThan(100);
 
@@ -112,6 +149,11 @@ test('a download keeps going off screen, then plays, seeks and survives a reload
   await findInLibrary(page, 'Primeira');
   await row(page, 'Primeira').click();
   await expectPlaying(page, 'video000001');
+  await page.locator('footer, [class*="playerBar"]').getByText('Primeira Canção').click();
+  await expect(page.getByText('primeiro verso')).toBeVisible();
+  await expect(page.getByText('segundo verso')).toBeVisible();
+  await shot(page, '7-letra');
+  await findInLibrary(page, 'Primeira');
   await page.evaluate(() => {
     const audio = (window as unknown as NativeWindow).__players.at(-1)!;
     audio.pause();
@@ -120,44 +162,161 @@ test('a download keeps going off screen, then plays, seeks and survives a reload
   await expect.poll(async () => (await player(page)).time).toBeCloseTo(2.5, 1);
   expect(ranges.length).toBeGreaterThan(0);
 
-  const { calls } = await nativeState(page);
-  expect(calls.filter(([method]) => method === 'downloadSong')).toEqual([
-    ['downloadSong', { videoId: 'video000001', allowWebm: true }],
-  ]);
+  const { calls, jobs, acknowledged } = await nativeState(page);
+  const enqueued = calls.filter(([method]) => method === 'enqueueDownloads');
+  expect(enqueued).toHaveLength(2);
+  expect(enqueued[0][1]).toEqual({ requests: [expect.objectContaining({
+    videoId: 'video000001', title: 'Primeira Canção', artist: 'Artista 1', album: 'Singles', duration: 4, allowWebm: true,
+  })] });
+  expect(acknowledged).toEqual(['video000001', 'video000002']);
+  expect(jobs).toEqual([]);
+  // The event is subscribed before the queue is listed.
+  const methods = calls.map(([method]) => method);
+  expect(methods.indexOf('addListener')).toBeLessThan(methods.indexOf('listDownloads'));
 });
 
 test('a failed download shows the reason and details, and can be retried', async ({ page }) => {
   await search(page);
-  await page.evaluate(() => {
-    (window as unknown as NativeWindow).__native.fail = {
-      code: 'EXTRACTOR_OUTDATED', data: { httpStatus: 403, bytes: 1024, totalBytes: 4096, itag: 140, attempts: 3 },
-    };
-  });
+  await native(page, { fail: {
+    code: 'EXTRACTOR_OUTDATED', data: { httpStatus: 403, bytes: 1024, totalBytes: 4096, itag: 140, attempts: 3 },
+  } });
   await row(page, 'Segunda').getByTitle('Baixar música').click();
   await expect(row(page, 'Segunda').getByRole('alert')).toContainText('componente de download está desatualizado');
   await row(page, 'Segunda').getByText('detalhes').click();
   for (const line of ['código: EXTRACTOR_OUTDATED', 'HTTP: 403', 'bytes: 1024', 'total: 4096', 'itag: 140', 'tentativas: 3']) {
     await expect(row(page, 'Segunda').getByText(line, { exact: true })).toBeVisible();
   }
-  await shot(page, '3-erro-detalhes');
+  await shot(page, '8-erro-detalhes');
 
-  await row(page, 'Segunda').getByTitle('Tentar baixar novamente').click();
-  await expect(row(page, 'Segunda').getByText('Baixada')).toBeVisible();
-  await expect(row(page, 'Segunda').getByRole('alert')).toHaveCount(0);
+  // The failure is still there after closing the app.
+  await page.reload();
+  await expect(page.getByRole('button', { name: /1 com erro/ })).toBeVisible();
+  await page.getByRole('button', { name: /1 com erro/ }).click();
+  await expect(page.getByRole('alert')).toContainText('desatualizado');
+  await page.getByRole('button', { name: 'Tentar baixar novamente Segunda Canção' }).click();
+  await expect(page.getByText(/Nenhum download em andamento/)).toBeVisible();
+  await findInLibrary(page, 'Segunda');
+  await expect(row(page, 'Segunda')).toBeVisible();
 });
 
-test('when the library cannot be saved the file is deleted and the screen says so', async ({ page }) => {
+test('a download can be cancelled, from the search and from the queue', async ({ page }) => {
   await search(page);
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
-      if (key === 'spotify_local_sqlite_db') throw new DOMException('full', 'QuotaExceededError');
-      return put.call(this, value, key);
-    };
-  });
+  await native(page, { hold: true });
+  await row(page, 'Primeira').getByTitle('Baixar música').click();
+  await row(page, 'Segunda').getByTitle('Baixar música').click();
+  await row(page, 'Primeira').getByRole('button', { name: 'Cancelar download de Primeira Canção' }).click();
+  await expect(row(page, 'Primeira').getByTitle('Baixar música')).toBeVisible();
+  await page.getByRole('button', { name: /1 download/ }).click();
+  await page.getByRole('button', { name: 'Cancelar download de Segunda Canção' }).click();
+  await expect(page.getByText(/Nenhum download em andamento/)).toBeVisible();
+  const { jobs, files } = await nativeState(page);
+  expect({ jobs, files }).toEqual({ jobs: [], files: [] });
+});
+
+test('a song beside the artist downloads, shows progress and can be cancelled', async ({ page }) => {
+  await search(page, 'dream', { artists: true });
+  await native(page, { hold: true });
+  const item = page.locator('[class*="topTrackItem"]').filter({ hasText: 'Primeira Canção' });
+  await item.getByTitle('Baixar música').click();
+  await expect(item.getByRole('status')).toHaveText('Baixando 50%');
+  await item.getByRole('button', { name: 'Cancelar download de Primeira Canção' }).click();
+  await item.getByTitle('Baixar música').click();
+  await page.evaluate(() => (window as unknown as NativeWindow).__native.release());
+  await expect(item.getByTitle(/favoritos/)).toBeVisible();
+});
+
+/** Makes the library impossible to save, or slow to load. */
+const breakSaving = (page: Page) => page.evaluate(() => {
+  const put = IDBObjectStore.prototype.put;
+  (window as unknown as { __fixSaving: () => void }).__fixSaving = () => { IDBObjectStore.prototype.put = put; };
+  IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+    if (key === 'spotify_local_sqlite_db') throw new DOMException('full', 'QuotaExceededError');
+    return put.call(this, value, key);
+  };
+});
+
+test('when the library cannot be saved the file is kept and saving is retried without downloading', async ({ page }) => {
+  await search(page);
+  await breakSaving(page);
   await row(page, 'Primeira').getByTitle('Baixar música').click();
   await expect(row(page, 'Primeira').getByRole('alert')).toContainText('Não foi possível salvar a música');
-  expect((await nativeState(page)).files).toEqual([]);
+  let state = await nativeState(page);
+  expect(state.files).toEqual(['video000001.mp3']);
+  expect(state.acknowledged).toEqual([]);
+
+  await page.evaluate(() => (window as unknown as { __fixSaving: () => void }).__fixSaving());
+  await row(page, 'Primeira').getByTitle('Tentar baixar novamente').click();
+  await expect(row(page, 'Primeira').getByText('Baixada')).toBeVisible();
+  state = await nativeState(page);
+  expect(state.acknowledged).toEqual(['video000001']);
+  expect(state.calls.filter(([method]) => method === 'enqueueDownloads')).toHaveLength(1);
+});
+
+test('a download finished while the app was closed is saved once, without losing the library', async ({ page }) => {
+  await search(page);
+  await download(page, 'Segunda');
+  await native(page, { hold: true });
+  await row(page, 'Primeira').getByTitle('Baixar música').click();
+  await expect(row(page, 'Primeira').getByRole('status')).toHaveText('Baixando 50%');
+  await page.evaluate(() => (window as unknown as NativeWindow).__native.finishSilently());
+
+  // A slow database: the queue must not be saved before the library has loaded.
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      const request = get.call(this, key);
+      if (key === 'spotify_local_sqlite_db') {
+        Object.defineProperty(request, 'onsuccess', {
+          set: handler => request.addEventListener('success', event => setTimeout(() => handler.call(request, event), 1500)),
+        });
+      }
+      return request;
+    };
+  });
+  await page.reload();
+  await expect.poll(async () => (await nativeState(page)).acknowledged).toEqual(['video000002', 'video000001']);
+  for (let reopen = 0; reopen < 2; reopen++) {
+    await findInLibrary(page, 'Canção');
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await page.reload();
+  }
+});
+
+test('coming back to the app saves what finished meanwhile', async ({ page }) => {
+  await search(page);
+  await native(page, { hold: true });
+  await row(page, 'Primeira').getByTitle('Baixar música').click();
+  await expect(row(page, 'Primeira').getByRole('status')).toHaveText('Baixando 50%');
+  await page.evaluate(() => {
+    (window as unknown as NativeWindow).__native.finishSilently();
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(row(page, 'Primeira').getByText('Baixada')).toBeVisible();
+});
+
+test('plain lyrics are shown when there are no synced ones', async ({ page }) => {
+  await native(page, { lyrics: { synced: null, plain: 'verso sem tempo\noutro verso' } });
+  await search(page);
+  await download(page, 'Primeira');
+  await page.reload();
+  await findInLibrary(page, 'Primeira');
+  await row(page, 'Primeira').click();
+  await expectPlaying(page, 'video000001');
+  await page.locator('footer, [class*="playerBar"]').getByText('Primeira Canção').click();
+  await expect(page.getByText('outro verso')).toBeVisible();
+});
+
+test('a song already in the library is not downloaded again', async ({ page }) => {
+  await search(page);
+  await download(page, 'Primeira');
+  await page.reload();
+  await search(page);
+  await expect(row(page, 'Primeira').getByText('Baixada')).toBeVisible();
+  await expect(row(page, 'Primeira').getByTitle('Baixar música')).toHaveCount(0);
+  await row(page, 'Primeira').click();
+  await expectPlaying(page, 'video000001');
+  const { calls } = await nativeState(page);
+  expect(calls.filter(([method]) => method === 'enqueueDownloads')).toHaveLength(1);
 });
 
 test('deleting a track, or the downloads folder, deletes the audio files', async ({ page }) => {
@@ -198,7 +357,7 @@ test('a missing audio file is offered for download again', async ({ page }) => {
 
 test('a song downloaded while an import is running is kept', async ({ page }) => {
   await search(page);
-  await page.evaluate(() => { (window as unknown as NativeWindow).__native.hold = true; });
+  await native(page, { hold: true });
   await row(page, 'Primeira').getByTitle('Baixar música').click();
 
   // Hold the import inside its file read.
@@ -211,7 +370,7 @@ test('a song downloaded while an import is running is kept', async ({ page }) =>
   await nav(page, 'Sua biblioteca');
   await page.getByTitle('Adicionar').locator('visible=true').click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Importar músicas', exact: true }).locator('visible=true').click();
+  await page.getByRole('button', { name: 'Escolher músicas', exact: true }).locator('visible=true').click();
   await (await chooser).setFiles({
     name: 'importada.mp3', mimeType: 'audio/mpeg',
     buffer: fs.readFileSync(path.join(process.cwd(), 'e2e', 'fixtures', 'test-library', 'test-song-1.mp3')),

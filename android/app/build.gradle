@@ -81,11 +81,14 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.core:core:$androidxCoreVersion"
     implementation project(':capacitor-android')
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
     // GPL-3.0-or-later: see the notices in README.md.
     implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'
     testImplementation "junit:junit:$junitVersion"
+    // The org.json of Android is only a stub in JVM tests.
+    testImplementation 'org.json:json:20250517'
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

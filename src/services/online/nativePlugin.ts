@@ -5,7 +5,7 @@
  * Every value sent from here is validated again in Kotlin. The web side never
  * sends stream URLs, paths or file names it made up.
  */
-import { registerPlugin } from '@capacitor/core';
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export const NATIVE_PLUGIN_NAME = 'OpenFyOnline';
 
@@ -68,30 +68,137 @@ export interface NativeAudioFile {
   sizeBytes: number;
 }
 
-export interface NativeDownload extends NativeAudioFile {
+export interface NativeArtist {
+  type: 'ARTIST';
+  artistId: string;
+  name: string;
+  thumbnails: NativeThumbnail[];
+}
+
+/** Albums and playlists open from their playlistId; for albums, albumId equals playlistId. */
+export interface NativeAlbum {
+  type: 'ALBUM';
+  albumId: string;
+  playlistId: string;
+  name: string;
+  artist: { artistId: string | null; name: string };
+  thumbnails: NativeThumbnail[];
+}
+
+export interface NativePlaylist {
+  type: 'PLAYLIST';
+  playlistId: string;
+  name: string;
+  artist: { artistId: string | null; name: string };
+  thumbnails: NativeThumbnail[];
+}
+
+export interface NativeSearchResult {
+  songs: NativeSong[];
+  artists: NativeArtist[];
+  albums: NativeAlbum[];
+  playlists: NativePlaylist[];
+  /** Sections that failed while others worked. If all fail the call rejects. */
+  failed: ('songs' | 'artists' | 'albums' | 'playlists')[];
+}
+
+export interface NativeArtistPage {
+  artistId: string;
+  name: string;
+  thumbnails: NativeThumbnail[];
+  songs: NativeSong[];
+  albums: NativeAlbum[];
+}
+
+/** What the library row needs; echoed back by the job, so it survives the app closing. */
+export interface NativeDownloadRequest {
   videoId: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** https cover on a Google image host, or empty. */
+  coverUrl: string;
+  /** Seconds. */
+  duration: number | null;
+  /** Whether this WebView plays Opus in WebM; without it only M4A/AAC is used. */
+  allowWebm: boolean;
+}
+
+export interface NativeDownloadResult extends NativeAudioFile {
   itag: number;
   /** Seconds, from the extractor. */
   duration: number | null;
+  /** file:// URI of the cover, or null. Read it before acknowledging. */
+  coverUri: string | null;
+  /** From lrclib.net; null when not found. Never fails the download. */
+  lyrics: { synced: string | null; plain: string | null } | null;
 }
 
-/** Stage 1. Progress, queue, collections, cover and lyrics are added in stages 2 and 3. */
+export type NativeJobState = 'queued' | 'running' | 'done' | 'failed';
+
+/**
+ * The native side owns the queue and keeps it on disk. A finished job stays
+ * listed until the web side has saved it in the library and acknowledges it.
+ */
+export interface NativeJob {
+  request: NativeDownloadRequest;
+  state: NativeJobState;
+  bytes: number;
+  /** null until known. */
+  totalBytes: number | null;
+  /** Only when done. */
+  result: NativeDownloadResult | null;
+  /** Only when failed. */
+  error: { code: NativeErrorCode; data?: NativeErrorData } | null;
+}
+
+export interface NativePickedFile {
+  /** Opaque; valid until releaseFolder. */
+  fileId: string;
+  /** File name only. */
+  name: string;
+  /** Folder relative to the picked one, "" at its root, "/" separated. */
+  folder: string;
+  sizeBytes: number;
+  lastModified: number;
+}
+
+/** Stage 2. Album and playlist tracks and downloads are added in stage 3. */
 export interface OpenFyOnlinePlugin {
-  searchSongs(options: { query: string }): Promise<{ songs: NativeSong[] }>;
+  search(options: { query: string }): Promise<NativeSearchResult>;
+  getArtist(options: { artistId: string }): Promise<NativeArtistPage>;
 
   /**
-   * Downloads one song and resolves when the file is complete and renamed.
-   * Returns the existing file if it is already there. A second call for the
-   * same video while one is running joins it. `allowWebm` says whether this
-   * WebView can play Opus in WebM; without it only M4A/AAC is used.
+   * Adds songs to the queue, in order, and resolves once they are stored; the
+   * outcome comes through the jobs. A video already queued or running is left
+   * alone; a failed one restarts. Asks for the notification permission the
+   * first time and goes on if it is denied.
    */
-  downloadSong(options: { videoId: string; allowWebm: boolean }): Promise<NativeDownload>;
+  enqueueDownloads(options: { requests: NativeDownloadRequest[] }): Promise<void>;
+  /** Every job not yet acknowledged, in queue order. */
+  listDownloads(): Promise<{ jobs: NativeJob[] }>;
+  /** Stops and forgets queued, running or failed jobs, deleting partial files. */
+  cancelDownloads(options: { videoIds: string[] }): Promise<void>;
+  /** Forgets done jobs and their cover, keeping the audio. Unknown ids are ignored. */
+  acknowledgeDownloads(options: { videoIds: string[] }): Promise<void>;
+  /** The job as it is now, at most a few times a second; removed jobs are not sent. */
+  addListener(event: 'downloadChanged', listener: (job: NativeJob) => void): Promise<PluginListenerHandle>;
 
   /** Rejects with NOT_FOUND if the file is gone. */
   getAudioFile(options: { audioFile: string }): Promise<NativeAudioFile>;
 
   /** Idempotent: a missing file frees 0 bytes. */
   deleteAudioFile(options: { audioFile: string }): Promise<{ freedBytes: number }>;
+
+  /**
+   * System folder picker, subfolders included. Lists only audio and .lrc files.
+   * folder is null when the user cancels.
+   */
+  pickFolder(): Promise<{ folder: { name: string; files: NativePickedFile[] } | null }>;
+  /** Copies one picked file to the cache; the previous copy is deleted. */
+  readPickedFile(options: { fileId: string }): Promise<{ uri: string; mimeType: string }>;
+  /** Drops the copies and the access to the folder. */
+  releaseFolder(): Promise<void>;
 }
 
 export const OpenFyOnline = registerPlugin<OpenFyOnlinePlugin>(NATIVE_PLUGIN_NAME);

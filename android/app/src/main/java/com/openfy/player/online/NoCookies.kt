@@ -23,7 +23,10 @@ class NoYouTubeCookies(private val delegate: CookieHandler?) : CookieHandler() {
     }
 
     companion object {
-        private val DOMAINS = listOf("youtube.com", "googlevideo.com", "youtubei.googleapis.com", "google.com")
+        private val DOMAINS = listOf(
+            "youtube.com", "googlevideo.com", "youtubei.googleapis.com", "google.com",
+            "googleusercontent.com", "ytimg.com", "ggpht.com"
+        )
 
         @Synchronized
         fun install() {

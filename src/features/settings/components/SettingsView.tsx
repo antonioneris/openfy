@@ -6,6 +6,7 @@ import {
   Music, Disc, User, HardDrive, Download, Tv, Wifi,
   Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal
 } from 'lucide-react';
+import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
 import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
@@ -26,7 +27,7 @@ export const SettingsView: React.FC = () => {
     folders, 
     playlists,
     setView, 
-    scanLocalFolder, 
+    scanLocalFolder,  pickSongs,
     importLocalFiles, 
     deleteFolder,
     showConfirm,
@@ -241,8 +242,14 @@ export const SettingsView: React.FC = () => {
           ) : null}
           <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles}>
             <FolderUp size={18} />
-            <span>{isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
+            <span>{canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
           </button>
+          {canImportFolder() && (
+            <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={pickSongs} style={{ minHeight: '44px' }}>
+              <Music size={18} />
+              <span>Escolher músicas</span>
+            </button>
+          )}
         </div>
 
         <input

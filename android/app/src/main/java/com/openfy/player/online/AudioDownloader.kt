@@ -35,7 +35,7 @@ class AudioDownloader(
     private class SizeChanged : Exception()
 
     /** Progress of the current call. */
-    private class State {
+    private class State(val abort: Abort, val onProgress: (Long, Long) -> Unit) {
         var candidate: AudioCandidate? = null
         var part: File? = null
         var offset = 0L
@@ -63,21 +63,22 @@ class AudioDownloader(
         videoId: String,
         allowWebm: Boolean,
         resolve: () -> ResolvedAudio,
-        isCancelled: () -> Boolean
+        abort: Abort = Abort(),
+        onProgress: (bytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): Download {
-        val state = State()
+        val state = State(abort, onProgress)
         var finished = false
         try {
             store.ensureDirectory()
             while (true) {
-                checkCancelled(isCancelled, state)
+                checkCancelled(state)
                 state.attempts++
                 val resolved = resolve()
                 val candidate = StreamSelector.select(resolved.candidates, allowWebm)
                 val name = store.nameFor(videoId, candidate.container)
                 adopt(state, candidate, store.partFor(name))
                 try {
-                    transfer(state, isCancelled)
+                    transfer(state, candidate)
                 } catch (expired: ExpiredUrl) {
                     if (state.attempts >= MAX_ATTEMPTS) {
                         throw OnlineException(ErrorCode.EXTRACTOR_OUTDATED, state.data(expired.status, "audio URL refused"))
@@ -96,6 +97,8 @@ class AudioDownloader(
                 return Download(videoId, file, candidate.itag, resolved.duration)
             }
         } catch (error: Exception) {
+            // Closing the connection to cancel surfaces as a network failure.
+            checkCancelled(state)
             throw Errors.map(error, state.data())
         } finally {
             if (!finished) state.part?.delete()
@@ -114,22 +117,21 @@ class AudioDownloader(
         state.candidate = candidate
     }
 
-    private fun checkCancelled(isCancelled: () -> Boolean, state: State) {
-        if (isCancelled()) throw OnlineException(ErrorCode.CANCELLED, state.data())
+    private fun checkCancelled(state: State) {
+        if (state.abort.isAborted) throw OnlineException(ErrorCode.CANCELLED, state.data())
     }
 
-    private fun transfer(state: State, isCancelled: () -> Boolean) {
-        val candidate = state.candidate!!
+    private fun transfer(state: State, candidate: AudioCandidate) {
         var sink: AudioSink? = null
         try {
             while (state.total < 0 || state.offset < state.total) {
-                checkCancelled(isCancelled, state)
+                checkCancelled(state)
                 var end = state.offset + chunkSize - 1
                 if (state.total > 0) end = minOf(end, state.total - 1)
                 open(state, candidate.url, "bytes=${state.offset}-$end").use { response ->
                     val length = lengthOf(state, candidate, response, end)
-                    if (sink == null) sink = writing(state) { openSink(state.part!!) }
-                    copy(state, response, sink!!, length, isCancelled)
+                    val output = sink ?: writing(state) { openSink(state.part!!) }.also { sink = it }
+                    copy(state, response, output, length)
                 }
             }
             val output = sink
@@ -147,7 +149,7 @@ class AudioDownloader(
             if (!Validation.isAudioUrl(url)) {
                 throw OnlineException(ErrorCode.EXTRACTOR_OUTDATED, state.data(detail = "audio host not allowed"))
             }
-            val response = http.get(url, headers)
+            val response = http.get(url, headers, state.abort)
             if (response.status !in REDIRECTS) return response
             val location = response.use { it.header("Location") }
                 ?: throw OnlineException(ErrorCode.INTERRUPTED, state.data(response.status, "redirect without location"))
@@ -201,18 +203,18 @@ class AudioDownloader(
         state: State,
         response: AudioResponse,
         sink: AudioSink,
-        length: Long,
-        isCancelled: () -> Boolean
+        length: Long
     ) {
         val buffer = ByteArray(BUFFER_SIZE)
         var remaining = length
         while (remaining > 0) {
-            checkCancelled(isCancelled, state)
+            checkCancelled(state)
             val read = response.body.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
             if (read < 0) throw OnlineException(ErrorCode.INTERRUPTED, state.data(response.status, "response ended early"))
             writing(state) { sink.write(buffer, read) }
             remaining -= read
             state.offset += read
+            state.onProgress(state.offset, state.total)
         }
     }
 

@@ -50,3 +50,11 @@ export function parseLRC(lrcText: string): LyricLine[] {
   // Sort lyrics chronologically
   return result.sort((a, b) => a.time - b.time);
 }
+
+/** Lyrics with no timestamps, shown as plain text: no line is ever the current one. */
+export function untimedLyrics(text: string): LyricLine[] {
+  return text.split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => ({ time: Number.POSITIVE_INFINITY, text: line }));
+}

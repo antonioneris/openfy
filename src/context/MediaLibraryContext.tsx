@@ -29,8 +29,9 @@ import {
 } from '../utils/libraryEngine';
 import { getOnlineServices, toFailure, errorMessage } from '../services/online';
 import { saveDownloadedTrack } from '../services/online/saveDownload';
-import { parseLRC } from '../utils/lrcParser';
-import { importLooseFiles, mergeImportedTracks } from '../utils/looseImport';
+import { parseLRC, untimedLyrics } from '../utils/lrcParser';
+import { canImportFolder, pickMusicFolder, releaseMusicFolder } from '../utils/folderImport';
+import { importLooseFiles, mergeImportedTracks, type LooseSource } from '../utils/looseImport';
 import { Capacitor } from '@capacitor/core';
 import { pickAudioFiles } from '../utils/pickAudioFiles';
 import type { LyricLine } from '../utils/lrcParser';
@@ -106,6 +107,8 @@ interface MediaLibraryContextType {
   
   // Library Actions
   scanLocalFolder: () => Promise<void>;
+  /** Android: pick individual audio files. */
+  pickSongs: () => void;
   importLocalFiles: (files: FileList | File[], shouldSaveOffline?: boolean) => Promise<void>;
   deleteFolder: (folderName: string) => Promise<void>;
   checkPermissionsAndReload: () => Promise<void>;
@@ -229,19 +232,21 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   // Songs downloaded into app storage (Android) enter the library here, so they
-  // are saved even if the search screen is gone by then.
+  // are saved even if the search screen is gone by then. Never before the saved
+  // library is loaded: saving then would replace it with the download alone.
+  const [isLibraryLoaded, setIsLibraryLoaded] = useState(false);
+  const libraryLoadRef = useRef<Promise<[Track[], string[]]> | null>(null);
   useEffect(() => {
     const app = getOnlineServices().app;
-    if (!app) return;
-    app.setSaveHandler((download, request) => saveDownloadedTrack({
+    if (!app || !isLibraryLoaded) return;
+    void app.setSaveHandler(job => saveDownloadedTrack({
       getTracks: () => tracksRef.current,
       getFolders: () => foldersRef.current,
       commit: commitLibrary,
       save: saveLibraryToCache,
-      deleteAudioFile: app.deleteAudioFile,
-    }, download, request));
-    return () => app.setSaveHandler(null);
-  }, []);
+    }, job));
+    return () => { void app.setSaveHandler(null); };
+  }, [isLibraryLoaded]);
 
   const deleteAppAudio = async (removed: Track[]) => {
     const app = getOnlineServices().app;
@@ -426,13 +431,14 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     async function init() {
       setLibraryStatus({ phase: 'initializing' });
       try {
-        const [cachedTracks, cachedFolders] = await Promise.all([
-          loadCachedLibrary(),
-          loadCachedFolders(),
-        ]);
+        // Shared by the two runs of StrictMode, so neither can bring back an older library.
+        libraryLoadRef.current ??= Promise.all([loadCachedLibrary(), loadCachedFolders()]);
+        const [cachedTracks, cachedFolders] = await libraryLoadRef.current;
         tracksRef.current = cachedTracks;
+        foldersRef.current = cachedFolders;
         setTracks(cachedTracks);
         setFolders(cachedFolders);
+        setIsLibraryLoaded(true);
 
         const cachedPlaylists = await loadCachedPlaylists();
         setPlaylists(cachedPlaylists);
@@ -491,7 +497,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       // Parse lyrics
       if (currentTrack.lrcContent) {
-        setLyrics(parseLRC(currentTrack.lrcContent));
+        const lines = parseLRC(currentTrack.lrcContent);
+        // A download may only come with plain text.
+        setLyrics(lines.length > 0 || !currentTrack.audioFile ? lines : untimedLyrics(currentTrack.lrcContent));
       } else {
         setLyrics([]);
       }
@@ -962,6 +970,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       duration: track.duration || null,
     });
     if (!outcome.ok) {
+      if (outcome.error.code === 'CANCELLED') return;
       void showAlert('Erro no Download', errorMessage(outcome.error));
       return;
     }
@@ -1566,9 +1575,10 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
     const scanStartedAt = performance.now();
 
-    // Android has no folder picker: the user picks the audio files themselves.
+    // On Android a folder needs the plugin; without it the user picks the audio files.
     if (isAndroid()) {
-      pickAudioFiles(files => { void importLocalFiles(files); });
+      if (canImportFolder()) await importFolder();
+      else pickSongs();
       return;
     }
 
@@ -1785,8 +1795,46 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
-  // Adds individually picked files to the library (Android, where there are no folders)
-  const importPickedFiles = async (files: File[], persist: boolean, shouldCancel: () => boolean) => {
+  const pickSongs = () => pickAudioFiles(files => { void importLocalFiles(files); });
+
+  // Imports the music of a folder chosen on the phone (Android plugin).
+  const importFolder = async () => {
+    if (isScanningRef.current) return;
+    isScanningRef.current = true;
+    const scan = { cancelled: false };
+    const scanStartedAt = performance.now();
+    activeScanRef.current = scan;
+    setLibraryStatus({ phase: 'selecting' });
+    try {
+      const folder = await pickMusicFolder();
+      if (!folder || scan.cancelled) return;
+      if (folder.sources.every(source => /\.lrc$/i.test(source.name))) {
+        void showAlert('Importar pasta', `Nenhuma música encontrada na pasta "${folder.name}".`);
+        return;
+      }
+      const songCount = folder.sources.filter(source => !/\.lrc$/i.test(source.name)).length;
+      setLibraryStatus({ phase: 'scanning', folder: folder.name, processed: 0, total: songCount });
+      await importPickedFiles(folder.sources, true, () => scan.cancelled);
+    } catch (err) {
+      if (!isScanCancelledError(err)) {
+        console.error('Erro ao importar a pasta:', err);
+        void showAlert('Importar pasta', 'Não foi possível ler a pasta escolhida. Tente novamente.');
+      }
+    } finally {
+      await releaseMusicFolder();
+      recordPerformanceMetric('library-indexation', performance.now() - scanStartedAt, {
+        source: 'import-folder',
+        trackCount: tracksRef.current.length,
+        cancelled: scan.cancelled,
+      });
+      setLibraryStatus({ phase: 'idle' });
+      if (activeScanRef.current === scan) activeScanRef.current = null;
+      isScanningRef.current = false;
+    }
+  };
+
+  // Adds picked files to the library (Android)
+  const importPickedFiles = async (files: Array<File | LooseSource>, persist: boolean, shouldCancel: () => boolean) => {
     // Ask the system not to evict the stored audio; best effort.
     if (persist) void navigator.storage?.persist?.().catch(() => undefined);
 
@@ -1830,7 +1878,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         : `Não foi possível importar: ${result.failed.join(', ')}.`);
     }
     if (result.unmatchedLyrics.length > 0) {
-      problems.push(`Letras sem a música correspondente: ${result.unmatchedLyrics.join(', ')}. Selecione a música junto com o arquivo de letra, com o mesmo nome.`);
+      problems.push(`Letras sem a música correspondente: ${result.unmatchedLyrics.join(', ')}. ${files.every(file => file instanceof File)
+        ? 'Selecione a música junto com o arquivo de letra, com o mesmo nome.'
+        : 'A letra precisa ter o mesmo nome da música e estar na mesma pasta.'}`);
     }
     if (result.ignored.length > 0) {
       problems.push(`Ignorados por não serem áudio: ${result.ignored.join(', ')}.`);
@@ -2302,6 +2352,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       triggerNativeAirPlay,
       
       scanLocalFolder,
+      pickSongs,
       importLocalFiles,
       deleteFolder,
       checkPermissionsAndReload,
