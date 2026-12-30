@@ -360,6 +360,10 @@ for (const [width, height] of sizes) {
             });
             await take(screenshot);
           }
+          // The notice passes over the screen for a few seconds; it is measured on its own.
+          if (scope !== '.player-toast') {
+            await page.locator('.player-toast').evaluateAll(items => items.forEach(item => { (item as HTMLElement).style.visibility = 'hidden'; }));
+          }
           const result = await page.evaluate(inspect, { scope, android, player, nav });
           const endScreenshot = screenshot && result.scrolled ? screen + '-fim.png' : undefined;
           screens.push({ screen, screenshot, endScreenshot, controls: result.controls, lists: result.lists, bottomNav: result.bottomNav });

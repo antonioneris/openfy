@@ -100,7 +100,7 @@ test.describe('Biblioteca e player no celular', () => {
     await expect(player.getByRole('button', { name: 'Adicionar aos favoritos' })).toBeVisible();
     await swipe(150, 570);
     await page.getByTitle('Timer para dormir').locator('visible=true').click();
-    await page.getByRole('button', { name: '5 minutos' }).click();
+    await page.getByRole('button', { name: '5 minutos', exact: true }).click();
     await page.getByTitle('Timer para dormir').locator('visible=true').click();
     await page.getByRole('button', { name: 'Cancelar timer' }).click();
     await expect(page.getByTitle('Timer para dormir').locator('visible=true')).toHaveAttribute('aria-pressed', 'false');
@@ -131,7 +131,7 @@ test('a rádio local inicia pela música escolhida e preenche a fila', async ({ 
   await page.setViewportSize({ width: 1280, height: 800 });
   await seed(page, false);
   const main = page.locator('main');
-  await main.getByText(artist, { exact: true }).click();
+  await main.getByRole('strong').filter({ hasText: artist }).click();
   await main.getByTitle('Opções').first().click();
   await page.getByRole('button', { name: 'Ir para a rádio da música' }).click();
   const player = page.getByRole('region', { name: 'Reprodutor de áudio' });

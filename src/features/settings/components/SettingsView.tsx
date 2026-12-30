@@ -213,7 +213,7 @@ export const SettingsView: React.FC = () => {
         </p>
 
         {isAndroid() && canImportFolder() && (
-          <div>
+          <div style={{ display: 'grid', gap: '8px', justifyItems: 'start', marginBottom: '16px' }}>
             <h3>Pasta de músicas</h3>
             <p className={styles.settingsSectionDesc} style={{ overflowWrap: 'anywhere' }}>
               {musicFolder ? musicFolder.name : 'Nenhuma pasta escolhida'}

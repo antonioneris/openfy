@@ -1183,7 +1183,7 @@ export const SearchView: React.FC = () => {
                     {artistsToShow.map((artist: any) => (
                       <div key={artist.artistId} className={styles.card} onClick={() => { if (artist.artistId) { handleYtSelectArtist(artist.artistId, artist.name); } else { setQuery(artist.name); handleYtSearchDirect(artist.name); } }} style={{ cursor: 'pointer' }}>
                         <div className={styles.cardImgContainer} style={{ borderRadius: '50%' }}>
-                          <Cover src={artist.thumbnails?.at(-1)?.url} kind="artist" className={styles.cardImg} />
+                          <Cover src={artist.thumbnails?.at(-1)?.url} alt={artist.name} kind="artist" className={styles.cardImg} />
                         </div>
                         <div className={styles.cardTitle}>{artist.name}</div>
                         <div className={styles.cardDesc}>Artista</div>

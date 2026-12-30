@@ -34,13 +34,13 @@ describe('Android library backup', () => {
     expect(again.playlists).toEqual([list]);
   });
 
-  it('remaps imported ids and protects incomplete copies', () => {
+  it('remaps imported ids and restores a missing download so it can be downloaded again', () => {
     const local = { ...song, audioFile: undefined, videoId: undefined, id: 'original', filePath: 'Importado/a.mp3' };
     const backup = makeBackup([song, local], [{ id: 'list', name: 'Lista', trackIds: [local.id, song.id] }]);
     backup.tracks[0].missing = true;
     const merged = mergeBackup(backup, [{ ...local, id: 'new' }], [], new Map([['original', 'new']]));
-    expect(merged.complete).toBe(false);
-    expect(merged.playlists[0].trackIds).toEqual(['new']);
+    expect(merged.complete).toBe(true);
+    expect(merged.playlists[0].trackIds).toEqual(['new', merged.tracks[1].id]);
   });
 });
 

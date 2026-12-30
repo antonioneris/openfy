@@ -1921,3 +1921,9 @@ body:has(.openfy-sheet[open]) .player-toast {
     bottom: 74px;
   }
 }
+
+/* The controls sit at the bottom of the full screen player. */
+body:has([class*="fullscreenTvContainer"]) .player-toast {
+  top: 72px;
+  bottom: auto;
+}

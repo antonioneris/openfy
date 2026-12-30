@@ -504,6 +504,11 @@
   .controlBtn :global(.sleep-time) {
     top: calc(100% - 8px);
   }
+
+  /* No room for it beside the seek bar; phones have volume keys. */
+  .volumeContainer {
+    display: none;
+  }
 }
 
 @media (max-width: 768px) {
@@ -558,5 +563,12 @@
 
   .sliderFill {
     background-color: var(--spotify-green);
+  }
+}
+
+/* Phones: swiping the player skips, so the title gets the room. */
+@media (max-width: 480px) {
+  .controlBtn.skip {
+    display: none;
   }
 }

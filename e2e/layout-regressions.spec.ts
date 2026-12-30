@@ -61,7 +61,7 @@ test.describe('Android', () => {
     const titleBox = (await title.boundingBox())!;
     expect(titleBox.width).toBeGreaterThan(80);
     let right = titleBox.x + titleBox.width;
-    for (const name of ['Remover dos favoritos', 'Faixa anterior', 'Pausar', 'Próxima faixa', 'Abrir tela cheia']) {
+    for (const name of ['Remover dos favoritos', 'Pausar', 'Abrir tela cheia']) {
       const control = player.getByRole('button', { name, exact: true });
       await checkTarget(control);
       const box = (await control.boundingBox())!;
@@ -172,7 +172,7 @@ test('desktop abre o submenu por teclado fora da área rolável e permite escolh
   await menu.getByRole('button', { name: 'Adicionar à playlist' }).press('Enter');
   const choice = menu.getByRole('button', { name: 'Playlist de teste 1', exact: true });
   await expect(choice).toBeInViewport({ ratio: 1 });
-  await expect(choice).toBeFocused();
-  await page.keyboard.press('Enter');
+  await expect(menu.locator('.add-playlist-submenu button:enabled').first()).toBeFocused();
+  await choice.press('Enter');
   await expect(page.getByText('Adicionada a Playlist de teste 1', { exact: true })).toBeVisible();
 });

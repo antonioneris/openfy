@@ -137,8 +137,8 @@ test('a download keeps going off screen, then plays, seeks, shows lyrics and sur
   expect((await title.boundingBox())!.width).toBeGreaterThan(100);
 
   await nav(page, 'Sua biblioteca');
-  await page.getByText('Baixadas', { exact: true }).locator('visible=true').first().click();
-  await expect(row(page, 'Primeira')).toBeVisible();
+  // The downloads folder is managed in the settings only.
+  await expect(page.getByText('Baixadas', { exact: true })).toHaveCount(0);
   await shot(page, '4-biblioteca');
   await findInLibrary(page, 'Primeira');
   await shot(page, '5-busca-local');
