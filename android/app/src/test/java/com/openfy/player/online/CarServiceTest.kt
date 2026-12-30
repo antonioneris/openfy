@@ -124,7 +124,8 @@ class CarServiceTest {
     fun voicePlaysTheSongAsked() {
         browser.setMediaItem(MediaItem.Builder().setRequestMetadata(
             MediaItem.RequestMetadata.Builder().setSearchQuery("cancao 3").build()).build())
-        until { browser.mediaItemCount == 1 }
+        // The browser shows what it asked for, without a title, until the answer comes.
+        until { browser.mediaMetadata.title != null }
         assertEquals("Canção 3", browser.mediaMetadata.title.toString())
     }
 

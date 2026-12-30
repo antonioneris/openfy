@@ -208,6 +208,7 @@ test('reports a full storage and does not list unsaved tracks', async ({ page })
   await importFiles(page, [SONG_1]);
   await expect(page.getByText(/espaço/i)).toBeVisible();
   await page.getByRole('button', { name: /^(ok|entendi|fechar)$/i }).click();
+  await nav(page, 'Início');
   await expect(page.getByRole('button', { name: 'Importar músicas', exact: true })).toBeVisible();
 });
 
