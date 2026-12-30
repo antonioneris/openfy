@@ -94,9 +94,11 @@ No APK Android, a busca e o download do YouTube Music estão **em fase experimen
 - **Para descobrir:** o Início sugere músicas novas com até três buscas por dia. Só o nome de artistas da sua biblioteca é enviado ao YouTube; o histórico e as indicações ficam no aparelho.
 - **Notificações:** no Android 13 ou mais novo, o app pede a permissão no primeiro download. Se você negar, o download funciona do mesmo jeito, só sem o aviso na barra.
 - **Capa e letra:** a capa vem dos servidores de imagem do Google. A letra é procurada no [lrclib.net](https://lrclib.net), que recebe o título, o artista, o álbum e a duração da música. Se não houver capa ou letra, o download termina assim mesmo.
-- **Importar pasta:** o seletor do sistema pede a pasta, e o app lê apenas os arquivos de áudio e `.lrc` dela e das subpastas, sem pedir acesso ao armazenamento do aparelho.
-
-Os áudios ficam na área privada do app, fora do backup automático do Android: desinstalar o app os apaga.
+- **Importar pasta:** o seletor do sistema dá acesso à pasta e às subpastas. O app importa os arquivos de áudio e `.lrc` e lê a cópia de segurança, se houver.
+- **Pasta de músicas** — Ao importar uma pasta, o OpenFy guarda a permissão para ler e gravar nela. Se ainda não houver uma pasta escolhida, o app pergunta uma vez antes do primeiro download. Em **Configurações → Biblioteca**, você pode escolher outra pasta ou recuperar o acesso.
+- **Arquivos** — O app organiza os downloads em `Artista/Álbum/Título.m4a` e mantém a extensão `.webm` quando o áudio usa esse formato. Nomes repetidos recebem um número. Ao abrir o app ou escolher a pasta, os downloads antigos da área privada são copiados em segundo plano. A cópia privada só é removida depois da verificação. Se a pasta estiver indisponível ou a cópia falhar, o áudio continua no app. A desinstalação apaga os arquivos privados.
+- **Cópia de segurança** — O arquivo `openfy-backup.json` guarda as playlists, favoritas, contagens e os dados das músicas, sem capas em base64. A gravação ocorre cerca de dez segundos após alterações ou ao enviar o app para segundo plano. Depois de reinstalar, escolha a mesma pasta. O OpenFy identifica os downloads pelos arquivos da pasta e importa novamente as músicas locais disponíveis. Mantenha os áudios junto do arquivo JSON. As músicas escolhidas individualmente fora da pasta precisam ser importadas de novo.
+- **Reprodução** — Com a tela apagada, a notificação de mídia permite pausar, retomar, trocar de faixa e avançar na música. Desconectar o fone pausa a reprodução. O botão Voltar fecha menus e diálogos, depois retorna à tela anterior. No Início, ele minimiza o app e a música continua.
 
 Os APKs gerados por pull requests instalam como um app separado, **OpenFy Teste**, sem tocar na biblioteca do app principal. Como cada build é assinado com uma chave nova, desinstale o OpenFy Teste anterior antes de instalar outro.
 
@@ -211,8 +213,8 @@ Depois, em **Settings > Secrets and variables > Actions**, cadastre os quatro se
 
 - **Faça backup** da keystore e das senhas em local seguro. Se forem perdidas, não há como recuperá-las, e todos precisarão desinstalar o app para instalar uma versão nova. Apague o arquivo `.base64` depois de cadastrar.
 - Nunca adicione a keystore ou as senhas ao repositório.
-- A primeira versão assinada com a chave nova ainda exige desinstalar a anterior, o que apaga biblioteca, playlists e músicas salvas no app.
-- Os secrets são usados em pushes para `main` e em tags. Pull requests geram APK com chave de debug.
+- A primeira versão assinada com a chave nova ainda exige desinstalar a anterior. A desinstalação apaga os dados privados. Para recuperar a biblioteca, escolha a pasta com os áudios e o arquivo `openfy-backup.json` após reinstalar.
+- Os secrets são usados em pushes para `main`, em tags e em pull requests do próprio repositório. Pull requests de forks geram APK com chave de debug.
 - Com os quatro secrets ausentes, o build usa a chave de debug; com apenas alguns, ou com valores errados, o build falha.
 
 ## Arquitetura

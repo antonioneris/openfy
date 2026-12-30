@@ -1,6 +1,9 @@
+import { monthKey } from '../monthly';
+import { ArrowLeft } from 'lucide-react';
+import { Cover as Artwork } from '../../../components/ui/Cover';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { FolderPlus, Disc, Play, Settings, Folder, Heart, Clock, Music, User, Loader2, ListMusic } from 'lucide-react';
+import { FolderPlus, Play, Settings, Heart, Clock, Loader2, ListMusic } from 'lucide-react';
 import type { Track } from '../../../shared/types';
 import { buildRecommendations } from '../../../utils/recommendations';
 import { Cover, RecommendationShelf } from './HomeShelf';
@@ -13,8 +16,8 @@ import styles from '../styles/HomeView.module.css';
 
 export const HomeView: React.FC = () => {
   const { 
-    tracks, 
-    folders,
+    tracks,
+    listeningHistory, currentView, goBack,
     playlists,
     currentTrack,
     isPlaying,
@@ -28,6 +31,8 @@ export const HomeView: React.FC = () => {
     cancelLibraryScan
   } = useMediaLibrary();
 
+  const month = monthKey();
+  const plays = listeningHistory[month]?.reduce((sum, entry) => sum + entry.plays, 0) ?? 0;
   const categories = [
     "Tudo", "Playlists", "Álbuns", "Artistas", "Gêneros", "Mais tocadas", "Favoritas", "Recentes"
   ];
@@ -40,14 +45,14 @@ export const HomeView: React.FC = () => {
   const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof discoverDesktop>>>();
 
   useEffect(() => {
-    if (!isElectron() || !tracks.length || !navigator.onLine) return;
+    if (currentView === 'liked' || !isElectron() || !tracks.length || !navigator.onLine) return;
     // Reuse the initial search when switching categories or replaying effects in Strict Mode.
     desktopRequest.current ??= discoverDesktop(tracks);
     const request = desktopRequest.current;
     void request.then(result => {
       if (desktopRequest.current === request) setRecommendations(result);
     });
-  }, [tracks]);
+  }, [tracks, currentView]);
 
   const refreshDesktop = async () => {
     setRefresh(value => value + 1);
@@ -153,11 +158,6 @@ export const HomeView: React.FC = () => {
     }
   };
 
-  const folderCards = useMemo(() => folders.map(folder => {
-    const songs = tracks.filter(track => track.filePath.startsWith(folder + '/'));
-    return { folder, songs, cover: songs.find(track => track.coverArt)?.coverArt };
-  }), [folders, tracks]);
-
   const formatDuration = (secs: number) => {
     const minutes = Math.floor(secs / 60);
     const seconds = Math.floor(secs % 60);
@@ -168,7 +168,7 @@ export const HomeView: React.FC = () => {
     ? libraryStatus
     : null;
 
-  if (tracks.length === 0 && ['initializing', 'refreshing', 'selecting', 'scanning'].includes(libraryStatus.phase)) {
+  if (currentView !== 'liked' && tracks.length === 0 && ['initializing', 'refreshing', 'selecting', 'scanning'].includes(libraryStatus.phase)) {
     const progress = activeScanStatus?.total
       ? Math.round((activeScanStatus.processed || 0) / activeScanStatus.total * 100)
       : null;
@@ -206,7 +206,7 @@ export const HomeView: React.FC = () => {
     );
   }
 
-  if (tracks.length === 0 && libraryStatus.phase === 'permission-required') {
+  if (currentView !== 'liked' && tracks.length === 0 && libraryStatus.phase === 'permission-required') {
     return (
       <div className={styles.emptyStateContainer} role="alert">
         <FolderPlus size={64} className={styles.folderIcon} />
@@ -219,7 +219,7 @@ export const HomeView: React.FC = () => {
     );
   }
 
-  if (tracks.length === 0 && libraryStatus.phase === 'error') {
+  if (currentView !== 'liked' && tracks.length === 0 && libraryStatus.phase === 'error') {
     return (
       <div className={styles.emptyStateContainer} role="alert">
         <FolderPlus size={64} className={styles.folderIcon} />
@@ -232,7 +232,7 @@ export const HomeView: React.FC = () => {
     );
   }
 
-  if (tracks.length === 0) {
+  if (tracks.length === 0 && currentView !== 'liked') {
     return (
       <div>
         <div className={styles.homeHeaderContainer}>
@@ -273,7 +273,8 @@ export const HomeView: React.FC = () => {
     if (list.length === 0) {
       return (
         <div style={{ padding: '24px 0', color: 'var(--text-subdued)', textAlign: 'center' }}>
-          Nenhuma música encontrada nesta categoria. Toque algumas músicas na biblioteca primeiro!
+          <p>Nenhuma música nesta categoria.</p>
+          <button className={styles.shelfAction} onClick={() => setView('search')}>Buscar músicas</button>
         </div>
       );
     }
@@ -310,16 +311,10 @@ export const HomeView: React.FC = () => {
                   </td>
                   <td>
                     <div className={styles.trackRowTitleCol}>
-                      {track.coverArt ? (
-                        <img src={track.coverArt} className={styles.trackRowArt} alt="" />
-                      ) : (
-                        <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                          <Disc size={18} color="#727272" />
-                        </div>
-                      )}
+                      <Artwork src={track.coverArt} className={styles.trackRowArt} />
                       <div className={styles.trackRowDetails}>
                         <span className={styles.trackRowTitle}>{track.title}</span>
-                        <span className={styles.trackRowArtist} style={{ color: isActive ? '#c4a0ff' : 'inherit' }}>
+                        <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                           {track.artist}
                         </span>
                       </div>
@@ -341,7 +336,7 @@ export const HomeView: React.FC = () => {
                       className={styles.addToPlaylistBtn} 
                       onClick={() => toggleTrackFavorite(track.id)}
                       title={track.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"}
-                      style={{ color: track.isFavorite ? '#c4a0ff' : 'var(--text-subdued)' }}
+                      style={{ color: track.isFavorite ? 'var(--spotify-green)' : 'var(--text-subdued)' }}
                     >
                       <Heart size={16} fill={track.isFavorite ? "currentColor" : "none"} />
                     </button>
@@ -356,11 +351,26 @@ export const HomeView: React.FC = () => {
     );
   };
 
+  if (currentView === 'liked') {
+    return (
+      <div className={styles.home}>
+        <button onClick={goBack} className={styles.shelfAction}><ArrowLeft size={18} /> Voltar</button>
+        {favoritesTracks.length ? renderTracksTable('Músicas curtidas', favoritesTracks) : (
+          <div className={styles.emptyStateContainer}>
+            <h1 className={styles.emptyStateTitle}>Músicas curtidas</h1>
+            <p className={styles.emptyStateDesc}>Toque no coração de uma música para guardá-la aqui.</p>
+            <button className={styles.actionBtn} onClick={() => setView('search')}>Buscar músicas</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const renderPlaylists = () => playlistCards.slice(0, visibleCount).map(({ playlist, songs, cover }) => (
     <div key={playlist.id} className={styles.card}
       onClick={() => setView('playlist', { id: playlist.id, name: playlist.name })}>
       <div className={styles.cardImgContainer}>
-        <Cover src={cover} />
+        <Cover kind="playlist" src={cover} />
         <button className={styles.cardPlayBtn} onClick={event => handlePlayCollection(event, songs)}
           title={`Tocar playlist ${playlist.name}`} disabled={!songs.length}>
           <Play size={20} fill="currentColor" />
@@ -427,11 +437,17 @@ export const HomeView: React.FC = () => {
             {playlistCards.slice(0, 2).map(({ playlist, cover }) => (
               <button key={playlist.id} onClick={() => setView('playlist', { id: playlist.id, name: playlist.name })}
                 aria-label={`Abrir playlist ${playlist.name}`}>
-                <Cover src={cover} />
+                <Cover kind="playlist" src={cover} />
                 <strong>{playlist.name}</strong>
               </button>
             ))}
           </div>
+          {plays >= 5 && (
+            <button className={styles.monthCard} onClick={() => setView('month', { id: month })}>
+              <strong>Seu mês em música</strong>
+              <span>{plays} reproduções · Ver resumo</span>
+            </button>
+          )}
           {sections.map(section => (
             <RecommendationShelf key={section.id} section={section} playTrack={playTrack} />
           ))}
@@ -453,13 +469,7 @@ export const HomeView: React.FC = () => {
                     onClick={() => setView('album', { name: album.title })}
                   >
                     <div className={styles.cardImgContainer}>
-                      {album.coverArt ? (
-                        <img src={album.coverArt} alt={album.title} className={styles.cardImg} />
-                      ) : (
-                        <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                          <Disc size={64} color="#727272" />
-                        </div>
-                      )}
+                      <Artwork src={album.coverArt} kind="album" className={styles.cardImg} />
                       <button 
                         className={styles.cardPlayBtn}
                         onClick={(e) => handlePlayCollection(e, album.tracks)}
@@ -476,51 +486,26 @@ export const HomeView: React.FC = () => {
             </div>
           )}
 
-          {/* Da sua biblioteca Section */}
-          <div className={styles.homeSection}>
-            <div className={styles.homeSectionHeader}>
-              <h2 className={styles.homeSectionTitle}>Da sua biblioteca</h2>
+          {playlistCards.length > 0 && (
+            <div className={styles.homeSection}>
+              <div className={styles.homeSectionHeader}>
+                <h2 className={styles.homeSectionTitle}>Da sua biblioteca</h2>
+              </div>
+              <div className={styles.gridCards}>
+                {renderPlaylists()}
+              </div>
+              {showMore(playlistCards.length)}
             </div>
-            <div className={styles.gridCards}>
-              {folderCards.map(({ folder, songs: folderTracks, cover: firstCover }, idx) => {
-                return (
-                  <div 
-                    key={`folder_${idx}`} 
-                    className={styles.card}
-                    onClick={() => setView('folder', { name: folder })}
-                  >
-                    <div className={styles.cardImgContainer}>
-                      {firstCover ? (
-                        <img src={firstCover} className={styles.cardImg} alt={folder} />
-                      ) : (
-                        <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                          <Folder size={64} color="#727272" />
-                        </div>
-                      )}
-                      <button 
-                        className={styles.cardPlayBtn}
-                        onClick={(e) => handlePlayCollection(e, folderTracks)}
-                        title={`Tocar pasta ${folder}`}
-                      >
-                        <Play size={20} fill="currentColor" />
-                      </button>
-                    </div>
-                    <div className={styles.cardTitle} title={folder}>{folder}</div>
-                    <div className={styles.cardDesc}>Pasta Local • {folderTracks.length} {folderTracks.length === 1 ? 'música' : 'músicas'}</div>
-                  </div>
-                );
-              })}
-
-              {renderPlaylists()}
-            </div>
-            {showMore(playlistCards.length)}
-          </div>
+          )}
         </>
       )}
 
       {activeCategory === "Playlists" && (
         <div className={styles.homeSection}>
           <h2 className={styles.homeSectionTitle}>Suas playlists</h2>
+          {playlistCards.length === 0 && (
+            <button className={styles.shelfAction} onClick={() => setView('library')}>Criar playlist na biblioteca</button>
+          )}
           <div className={styles.gridCards}>
             {renderPlaylists()}
           </div>
@@ -539,13 +524,7 @@ export const HomeView: React.FC = () => {
                 onClick={() => setView('album', { name: album.title })}
               >
                 <div className={styles.cardImgContainer}>
-                  {album.coverArt ? (
-                    <img src={album.coverArt} alt={album.title} className={styles.cardImg} />
-                  ) : (
-                    <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                      <Disc size={64} color="#727272" />
-                    </div>
-                  )}
+                  <Artwork src={album.coverArt} kind="album" className={styles.cardImg} />
                   <button 
                     className={styles.cardPlayBtn}
                     onClick={(e) => handlePlayCollection(e, album.tracks)}
@@ -574,13 +553,7 @@ export const HomeView: React.FC = () => {
                 onClick={() => setView('artist', { name: artist.name })}
               >
                 <div className={styles.cardImgContainer} style={{ borderRadius: '50%' }}>
-                  {artist.coverArt ? (
-                    <img src={artist.coverArt} alt={artist.name} className={styles.cardImg} />
-                  ) : (
-                    <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                      <User size={64} color="#727272" />
-                    </div>
-                  )}
+                  <Artwork src={artist.coverArt} kind="artist" className={styles.cardImg} />
                   <button 
                     className={styles.cardPlayBtn}
                     onClick={(e) => handlePlayCollection(e, artist.tracks)}
@@ -609,9 +582,7 @@ export const HomeView: React.FC = () => {
                 onClick={(e) => handlePlayCollection(e, genre.tracks)}
               >
                 <div className={styles.cardImgContainer}>
-                  <div className={`${styles.cardImg} ${styles.mixtapeFallbackGradient}`} style={{ background: 'linear-gradient(135deg, #7842c4, #191414)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <Music size={40} color="#ffffff" />
-                  </div>
+                  <Artwork className={styles.cardImg} kind="album" />
                   <button 
                     className={styles.cardPlayBtn}
                     title={`Tocar gênero ${genre.name}`}

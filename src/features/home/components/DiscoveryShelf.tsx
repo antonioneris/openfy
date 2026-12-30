@@ -127,7 +127,7 @@ export function DiscoveryShelf({ day, recommendations, onRefresh }: {
                 onClick={() => setView('playlist', {
                   id: playlist.playlistId, name: playlist.name, artist, coverUrl, source: 'youtube',
                 })}>
-                <Cover src={coverUrl} />
+                <Cover src={coverUrl} kind="playlist" />
                 <strong>{playlist.name}</strong>
                 <span>{artist}</span>
               </button>

@@ -8,7 +8,7 @@ import java.util.Properties
  * The private audio folder. Final files are "<videoId>.<ext>", partial ones add
  * ".part", and "<videoId>.<ext>.meta" keeps the itag and duration.
  */
-class AudioStore(private val directory: File) {
+class AudioStore(private val directory: File, private val folder: MusicFolder? = null) {
 
     fun nameFor(videoId: String, container: Container): String =
         "${Validation.videoId(videoId)}.${container.extension}"
@@ -38,7 +38,16 @@ class AudioStore(private val directory: File) {
     fun find(name: String): AudioFile? {
         val file = resolve(name)
         val size = if (file.isFile) file.length() else 0L
-        return if (size > 0L) AudioFile(name, containerOf(name).mimeType, size) else null
+        val bytes = if (size > 0L) size else folder?.find(name)?.second ?: return null
+        return AudioFile(name, containerOf(name).mimeType, bytes)
+    }
+
+    fun move(item: MoveItem) {
+        try {
+            folder?.move(item, resolve(item.audioFile), containerOf(item.audioFile).mimeType)
+        } catch (_: Exception) {
+            // The private file is already complete.
+        }
     }
 
     fun get(name: String): AudioFile =
@@ -90,7 +99,7 @@ class AudioStore(private val directory: File) {
             throw OnlineException(ErrorCode.UNKNOWN, ErrorData(detail = "cannot delete the file"))
         }
         metaFor(name).delete()
-        return size
+        return size + (folder?.delete(name) ?: 0L)
     }
 
     /** Removes the partial files of one video, when nothing is writing them. */

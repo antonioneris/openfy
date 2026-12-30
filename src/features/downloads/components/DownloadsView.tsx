@@ -1,5 +1,6 @@
+import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Disc, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, RotateCcw, X } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
   downloadLabel, downloadPercent, errorDetails, getOnlineServices, ONLINE_ERROR_MESSAGES,
@@ -42,9 +43,7 @@ const Item = React.memo(function Item({ videoId, item }: { videoId: string; item
     || (failure !== null && failure.code !== 'SAVE_FAILED');
   return (
     <li className={styles.item} aria-label={item.title}>
-      {item.coverUrl
-        ? <img src={item.coverUrl} alt="" className={styles.cover} loading="lazy" />
-        : <div className={styles.cover}><Disc size={18} color="#727272" /></div>}
+      <Cover src={item.coverUrl} className={styles.cover} />
       <div className={styles.details}>
         <span className={styles.title}>{item.title}</span>
         <span className={styles.sub}>{item.artist}</span>

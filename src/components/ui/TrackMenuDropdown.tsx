@@ -1,3 +1,5 @@
+import { buildRadio } from '../../utils/recommendations';
+import { Radio } from 'lucide-react';
 import { useRef, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMediaLibrary } from '../../context/MediaLibraryContext';
@@ -51,7 +53,8 @@ function TrackMenuDropdown({ trackId, anchor, onRemove, onClose }: TrackMenuButt
     toggleTrackFavorite,
     updateTrackMetadata,
     setView,
-    showAlert,
+    playTrack,
+    showConfirm,
     deleteTrack
   } = useMediaLibrary();
 
@@ -144,10 +147,10 @@ function TrackMenuDropdown({ trackId, anchor, onRemove, onClose }: TrackMenuButt
     onClose();
   };
 
-  const handlePlaylistSelect = async (playlistId: string, playlistName: string) => {
+  const handlePlaylistSelect = async (playlistId: string, repeated: boolean) => {
     onClose();
-    await addTrackToPlaylist(playlistId, trackId);
-    await showAlert('Música Adicionada', `Música adicionada à playlist "${playlistName}"!`);
+    if (repeated && !await showConfirm('Música repetida', 'Esta música já está na playlist. Adicionar mesmo assim?')) return;
+    await addTrackToPlaylist(playlistId, trackId, repeated);
   };
 
   const handleToggleFavorite = async () => {
@@ -219,8 +222,7 @@ function TrackMenuDropdown({ trackId, anchor, onRemove, onClose }: TrackMenuButt
           <button
             key={playlist.id}
             className="add-playlist-item"
-            onClick={() => handlePlaylistSelect(playlist.id, playlist.name)}
-            disabled={added}
+            onClick={() => handlePlaylistSelect(playlist.id, added)}
             title={added ? 'Já adicionada' : 'Adicionar a ' + playlist.name}
           >
             <Music size={14} className="icon" />
@@ -271,6 +273,15 @@ function TrackMenuDropdown({ trackId, anchor, onRemove, onClose }: TrackMenuButt
           <button className="add-playlist-item" onClick={handleToggleFavorite} aria-pressed={!!track.isFavorite}>
             <Heart size={16} className={`icon ${track.isFavorite ? 'favorite-active' : ''}`} fill={track.isFavorite ? 'var(--spotify-green)' : 'none'} />
             <span className="name">{track.isFavorite ? 'Curtida' : 'Curtir'}</span>
+          </button>
+
+          <button className="add-playlist-item" onClick={() => {
+            const radio = buildRadio(tracks, track);
+            void playTrack(radio[0], radio);
+            onClose();
+          }}>
+            <Radio size={16} className="icon" />
+            <span className="name">Ir para a rádio da música</span>
           </button>
 
           <button className="add-playlist-item" onClick={handleViewArtist}>

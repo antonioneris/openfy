@@ -90,63 +90,19 @@
   padding-right: 8px;
 }
 
-.folderItem {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color var(--transition-speed);
-}
-
-.folderItem:hover {
-  background-color: var(--bg-surface-hover);
-}
-
-.folderInfo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.folderIcon {
-  color: var(--spotify-green);
-  flex-shrink: 0;
-}
-
-.folderName {
-  font-weight: 500;
-  font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.folderCount {
-  font-size: 12px;
-  color: var(--text-subdued);
-}
-
-.deleteBtn {
+.createBtn {
   background: none;
   border: none;
   color: var(--text-subdued);
   cursor: pointer;
-  padding: 4px;
+  padding: 6px;
   border-radius: 4px;
-  opacity: 0;
-  transition: opacity var(--transition-speed), color var(--transition-speed);
+  transition: color var(--transition-speed);
 }
 
-.folderItem:hover .deleteBtn {
-  opacity: 1;
-}
-
-.deleteBtn:hover {
-  color: #ff5555;
-  background-color: rgba(255, 85, 85, 0.1);
+.createBtn:hover {
+  color: var(--spotify-green);
+  background-color: #1db95422;
 }
 
 /* Sidebar Create Dropdown */
@@ -297,30 +253,6 @@
 }
 
 /* Library Sidebar Avatars */
-.libraryAvatar {
-  width: 48px;
-  height: 48px;
-  object-fit: cover;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: #282828;
-  color: var(--text-subdued);
-}
-
-.libraryAvatar.artist {
-  border-radius: 50%;
-}
-
-.libraryAvatar.album, .libraryAvatar.folder, .libraryAvatar.playlist {
-  border-radius: 4px;
-}
-
-.folderItem.folderActive {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
 /* Landscape collapsed sidebar styles */
 @media (min-width: 768.02px) and (max-width: 960px) {
   .sidebar {
@@ -390,7 +322,7 @@
     height: 24px;
   }
 
-  .deleteBtn {
+  .createBtn {
     display: none;
   }
 
@@ -429,14 +361,4 @@
 
 .librarySearchInput {
   min-width: 0;
-}
-
-.folderItem:focus-within .deleteBtn {
-  opacity: 1;
-}
-
-@media (any-pointer: coarse) {
-  .deleteBtn {
-    opacity: 1;
-  }
 }

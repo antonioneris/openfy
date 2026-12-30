@@ -66,7 +66,7 @@ class FolderAccess(private val resolver: ContentResolver, private val cache: Fil
         cache.listFiles()?.forEach { it.delete() }
     }
 
-    private fun children(treeUri: Uri, folderId: String): List<DocumentEntry> {
+    internal fun children(treeUri: Uri, folderId: String): List<DocumentEntry> {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
         val columns = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
@@ -76,7 +76,7 @@ class FolderAccess(private val resolver: ContentResolver, private val cache: Fil
             Document.COLUMN_LAST_MODIFIED
         )
         val entries = mutableListOf<DocumentEntry>()
-        resolver.query(uri, columns, null, null, null)?.use { cursor ->
+        checkNotNull(resolver.query(uri, columns, null, null, null)).use { cursor ->
             while (cursor.moveToNext()) {
                 val documentId = cursor.getString(0) ?: continue
                 val name = cursor.getString(1) ?: continue

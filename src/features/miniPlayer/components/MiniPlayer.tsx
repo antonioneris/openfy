@@ -1,6 +1,7 @@
+import { Cover } from '../../../components/ui/Cover';
 import React from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Play, Pause, Rewind, FastForward, PictureInPicture2, Disc } from 'lucide-react';
+import { Play, Pause, Rewind, FastForward, PictureInPicture2 } from 'lucide-react';
 import styles from '../styles/MiniPlayer.module.css';
 
 export const MiniPlayer: React.FC = () => {
@@ -45,14 +46,8 @@ export const MiniPlayer: React.FC = () => {
     >
       {/* Cover Art */}
       <div className={styles.coverWrapper}>
-        {currentTrack?.coverArt ? (
-          <img src={currentTrack.coverArt} alt={currentTrack.title} className={styles.coverArt} />
-        ) : (
-          <div className={styles.coverArtPlaceholder}>
-            <Disc size={28} color="rgba(255,255,255,0.3)" />
-          </div>
-        )}
-        
+        <Cover src={currentTrack?.coverArt} className={styles.coverArt} />
+
         {/* Restore Button overlay on hover */}
         <button
           type="button"

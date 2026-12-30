@@ -1,38 +1,34 @@
 import React from 'react';
 import { useMediaLibrary } from '../../context/MediaLibraryContext';
 import { Home, Search, Library } from 'lucide-react';
-import { isAndroid } from '../../services/platformService';
-import { getOnlineServices } from '../../services/online';
 
 export const BottomNav: React.FC = () => {
   const { currentView, setView } = useMediaLibrary();
 
   // Helper to determine if a view belongs to Library tab
-  const isLibraryActive = ['library', 'playlist', 'album', 'artist', 'folder'].includes(currentView);
+  const isLibraryActive = ['library', 'playlist', 'album', 'artist', 'liked'].includes(currentView);
 
   return (
     <nav className="mobile-bottom-nav">
       <button
-        className={`bottom-nav-item ${currentView === 'home' ? 'active' : ''}`}
+        className={`bottom-nav-item ${['home', 'month'].includes(currentView) ? 'active' : ''}`}
         onClick={() => setView('home')}
         aria-label="Início"
-        aria-current={currentView === 'home' ? 'page' : undefined}
+        aria-current={['home', 'month'].includes(currentView) ? 'page' : undefined}
       >
         <Home size={20} />
         <span>Início</span>
       </button>
 
-      {(!isAndroid() || getOnlineServices().capabilities.search.songs) && (
-        <button
-          className={`bottom-nav-item ${currentView === 'search' ? 'active' : ''}`}
-          onClick={() => setView('search')}
-          aria-label="Buscar"
-          aria-current={currentView === 'search' ? 'page' : undefined}
-        >
-          <Search size={20} />
-          <span>Buscar</span>
-        </button>
-      )}
+      <button
+        className={`bottom-nav-item ${currentView === 'search' ? 'active' : ''}`}
+        onClick={() => setView('search')}
+        aria-label="Buscar"
+        aria-current={currentView === 'search' ? 'page' : undefined}
+      >
+        <Search size={20} />
+        <span>Buscar</span>
+      </button>
 
       <button
         className={`bottom-nav-item ${isLibraryActive ? 'active' : ''}`}

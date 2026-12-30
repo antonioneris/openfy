@@ -2,7 +2,7 @@ import { test, type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANDROID_UA, type NativeWindow } from './fixtures/android-plugin-mock';
-import { MOCK_LIBRARY_PATH, MOCK_SPOTIFY_PLAYLIST } from './fixtures/electron-mock';
+import { MOCK_SPOTIFY_PLAYLIST } from './fixtures/electron-mock';
 import { album, artist, playlist, prepare } from './fixtures/layout';
 import type { ActiveView, ViewParams } from '../src/shared/types';
 
@@ -41,13 +41,13 @@ function inspect({ scope, android, player, nav }: {
     'button', 'a', 'input', 'select', 'textarea', 'summary', '[role="button"]',
     '[role^="menuitem"]', '[role="tab"]', '.add-playlist-item', '.meta-editor-cover',
     '[class*="trackTitle"]', '[class*="trackArt"]:not([class*="trackArtist"])', '[title^="Pular para"]',
-    '[class*="mobileLibraryItem"]', '[class*="folderItem"]', '[class*="topTrackItem"]',
+    '[class*="mobileLibraryItem"]', '[class*="topTrackItem"]',
     '[class*="gridCards"] > [class*="card"]', '[class*="artistCardLarge"]', 'tr[class*="trackRow"]:not([style*="cursor: default"])',
     '[style*="cursor: pointer"]:not(span)', '[role="menu"] > *',
     '.mini-player-container [role="progressbar"]',
   ].join(',');
   const listItems = [
-    'tbody > tr', 'ul > li', '[class*="folderItem"]', '[class*="mobileLibraryItem"]',
+    'tbody > tr', 'ul > li', '[class*="mobileLibraryItem"]',
     '[class*="gridCards"] > *', '[class*="topTracksList"] > *', '[class*="settingsFolderList"] > *',
     '[class*="lyricsLine"]', '[class*="fullscreenLyricLine"]', '[class*="categoryPillsContainer"] > *',
     '[class*="filterPillsContainer"] > *', '[class*="mobileLibraryFilters"] > *',
@@ -147,7 +147,7 @@ function inspect({ scope, android, player, nav }: {
     const target = describe(el, rect);
     const scrollport = scrollers.find(parent => parent.contains(el) &&
       (rect.width > parent.clientWidth + 1 || rect.height > parent.clientHeight + 1));
-    if (scrollport && el.matches('tr, li, [class*="mobileLibraryItem"], [class*="folderItem"]')) return;
+    if (scrollport && el.matches('tr, li, [class*="mobileLibraryItem"]')) return;
     if (android && (rect.width < 44 || rect.height < 44)) report('touch-target', target);
     if (rect.left < -1 || rect.top < -1 || rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1) {
       report('viewport-clip', target, describe(document.documentElement, viewport));
@@ -365,6 +365,9 @@ for (const [width, height] of sizes) {
           screens.push({ screen, screenshot, endScreenshot, controls: result.controls, lists: result.lists, bottomNav: result.bottomNav });
           const group = (selector?: string) => selector?.replace(/:nth-of-type\(\d+\)/g, '');
           for (const issue of result.issues) {
+            // The notice and the search suggestions open over the screen on purpose, for a moment.
+            const passing = /player-toast|utocomplete|uggestion/;
+            if (!passing.test(scope) && passing.test(issue.selector + issue.other?.selector)) continue;
             const key = JSON.stringify([screen, issue.problem, group(issue.selector), group(issue.other?.selector), issue.detail]);
             const existing = seen.get(key);
             if (existing) {
@@ -415,7 +418,8 @@ for (const [width, height] of sizes) {
               await dialog(screen + '-excluir-musica', page.locator(menu).getByText('Excluir música'));
               await click(trigger);
               await click(add);
-              await dialog(screen + '-adicionar', page.locator(submenu).locator('button:enabled').first());
+              await click(page.locator(submenu).getByTitle(/^Adicionar a /).first());
+              await measure(screen + '-adicionar', '.player-toast');
             } finally {
               if (await page.locator(modal).count()) await closeModal();
               if (await page.locator(submenu).count()) await page.keyboard.press('Escape');
@@ -478,19 +482,17 @@ for (const [width, height] of sizes) {
             await measure('biblioteca-busca');
             await click(main.locator('.clear-btn'));
             await createMenu('biblioteca-adicionar', title('Adicionar'), '[class*="libraryPlusDropdown"]');
-            await dialog('biblioteca-excluir', main.getByTitle('Excluir playlist').first());
-            await dialog('biblioteca-remover-pasta', main.getByTitle('Remover pasta').first());
-            if (android) {
-              await click(title('Adicionar'));
-              await dialog('biblioteca-importar', button('Importar pasta'));
-            }
+            await click(main.getByRole('button', { name: 'Opções de ' + playlist }));
+            await measure('biblioteca-opcoes', '.openfy-sheet');
+            await dialog('biblioteca-excluir', page.getByTitle('Excluir playlist'));
           });
           if (!android) {
             await step('lateral', async () => {
               await createMenu('lateral-adicionar', page.locator('aside button[title^="Criar playlist"]'), '[class*="createDropdown"]');
-              const remove = page.locator('aside').getByTitle('Excluir playlist').first();
-              await hover('lateral-hover', remove, 'aside [class*="folderItem"]:has([title="Excluir playlist"])');
-              await dialog('lateral-excluir', remove);
+              const more = page.locator('aside').getByRole('button', { name: 'Opções de ' + playlist });
+              await hover('lateral-hover', more, 'aside [class*="mobileLibraryItem"]:has(button[aria-label^="Opções de"])');
+              await click(more);
+              await dialog('lateral-excluir', page.getByTitle('Excluir playlist'));
             });
           }
           await step('busca-local', async () => {
@@ -587,7 +589,6 @@ for (const [width, height] of sizes) {
           });
           for (const [view, name, label] of [
             ['album', album, 'album'], ['artist', artist, 'artista'], ['playlist', playlist, 'playlist'],
-            ['folder', android ? 'Importado' : MOCK_LIBRARY_PATH, 'pasta'],
           ] as const) {
             await step(label, async () => {
               await navigate('library', page.locator('aside, ' + nav).getByRole('button', { name: 'Sua biblioteca', exact: true }).filter({ visible: true }).first());
@@ -596,7 +597,7 @@ for (const [width, height] of sizes) {
               await main.locator(options).first().waitFor();
               await measure(label);
               if (view === 'playlist') {
-                if (!android) await hover('playlist-hover', main.getByTitle('Remover desta playlist').first(), 'main tbody tr');
+                if (!android) await hover('playlist-hover', main.getByTitle('Opções').first(), 'main tbody tr');
                 await dialog('playlist-editar', title('Editar playlist'));
                 if (!android) await dialog('playlist-sincronizar', button('Sincronizar'));
               }

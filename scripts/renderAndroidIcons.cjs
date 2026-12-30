@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
 const RES = path.join(ROOT, 'android', 'app', 'src', 'main', 'res');
-const PURPLE = '#863bff';
+const GREEN = '#1ed760';
 const ICON_BACKGROUND = '#121212';
 const SPLASH_BACKGROUND = '#000000';
 /** Farthest point of the bolt from the centre of the 108dp canvas; the safe zone ends at 33. */
@@ -68,7 +68,7 @@ const vector = (size, color, at) => `<?xml version="1.0" encoding="utf-8"?>
 </vector>
 `;
 
-const bolt = (at) => `<path fill="${PURPLE}" transform="translate(${at.x} ${at.y}) scale(${at.scale})" d="${BOLT}"/>`;
+const bolt = (at) => `<path fill="${GREEN}" transform="translate(${at.x} ${at.y}) scale(${at.scale})" d="${BOLT}"/>`;
 
 /** The launcher shows the central 72 of the 108 canvas; legacy icons mimic that. */
 function legacy(at, round) {
@@ -99,7 +99,7 @@ async function main() {
   const at = { ...(await placement(page)), viewport: 108 };
   const write = (name, text) => fs.writeFileSync(path.join(RES, name), text);
 
-  write('drawable/ic_launcher_foreground.xml', vector(108, PURPLE, at));
+  write('drawable/ic_launcher_foreground.xml', vector(108, GREEN, at));
   write('drawable/ic_launcher_monochrome.xml', vector(108, '#FFFFFF', at));
   // The status bar icon fills its 24dp: the bolt's 108 placement, cropped to the bolt.
   const crop = RADIUS * 2 - 8;

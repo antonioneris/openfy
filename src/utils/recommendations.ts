@@ -270,3 +270,20 @@ export function filterDiscoveryResults<T extends DiscoveryResult>(
   return results.filter(result => !videos.has(result.videoId?.trim() ?? '')
     && !songs.has(songKey(result.name, label(result.artist?.name))));
 }
+
+export function buildRadio(tracks: Track[], seed: Track, artistRadio = false) {
+  const options = { now: Date.now(), seed: 0 };
+  const first = artistRadio ? getUpNext(tracks, seed, [], options, 1)[0] ?? seed : seed;
+  return [first, ...getUpNext(tracks, first, [], options, 29)];
+}
+
+export function playlistSuggestions(tracks: Track[], playlist: Track[]) {
+  const options = { now: Date.now(), seed: 0 };
+  const { entries, seen } = prepare(tracks, options);
+  const excluded = new Set(playlist.map(track => seen.get('id:' + track.id)));
+  const artists = new Set(playlist.map(track => label(track.artist)).filter(Boolean));
+  const styles = new Set(playlist.flatMap(genres));
+  return rank(entries.filter(entry => !excluded.has(entry.track)), entry =>
+    (artists.has(entry.artist) ? 2 : 0) + (entry.genres.some(style => styles.has(style)) ? 1 : 0)
+    + entry.affinity / (1 + entry.affinity)).slice(0, 30).map(entry => entry.track);
+}

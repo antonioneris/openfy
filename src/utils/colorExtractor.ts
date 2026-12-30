@@ -24,7 +24,10 @@ export function getDominantColor(imgUrl?: string): Promise<string> {
         const g = imgData[1];
         const b = imgData[2];
         
-        // Return rgb string
+        if (b > g && r > g) {
+          resolve('rgb(21, 93, 49)');
+          return;
+        }
         resolve(`rgb(${r}, ${g}, ${b})`);
       } catch (err) {
         console.warn('Falha ao extrair cor dominante (CORS ou Canvas):', err);

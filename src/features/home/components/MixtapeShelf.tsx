@@ -107,7 +107,7 @@ export function MixtapeShelf({ tracks, refresh, playTrack }: {
                     <img key={cover} src={cover} className={styles.mixtapeCoverGridItem} alt="" />
                   ))}
                 </span>
-              ) : <Cover src={covers[0]} />}
+              ) : <Cover kind="playlist" src={covers[0]} />}
               <span className={styles.cardPlayBtn}><Play size={20} fill="currentColor" /></span>
             </span>
             <strong>{mix.name}</strong>

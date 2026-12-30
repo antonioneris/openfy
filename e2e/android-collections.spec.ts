@@ -204,7 +204,8 @@ test('a playlist deleted during the download stays deleted', async ({ page }) =>
   await page.getByRole('button', { name: 'Baixar tudo (3)' }).click();
   await expect(song(page, 'Segunda Canção').getByRole('status')).toHaveText('Baixando 50%');
   expect(await libraryPlaylists(page, PLAYLIST.name)).toBe(1);
-  await page.getByTitle('Excluir playlist').locator('visible=true').click();
+  await page.getByRole('button', { name: 'Opções de ' + PLAYLIST.name }).click();
+  await page.getByTitle('Excluir playlist').click();
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await release(page);
   await expect.poll(async () => (await nativeState(page)).acknowledged).toHaveLength(4);

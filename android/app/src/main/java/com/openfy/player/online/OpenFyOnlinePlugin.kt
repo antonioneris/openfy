@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -43,7 +44,23 @@ class OpenFyOnlinePlugin : Plugin() {
 
     private val onJob: (Job) -> Unit = { notifyListeners("downloadChanged", JSObject(graph.toWire(it).toString())) }
 
+    private val back = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            if (hasListeners("backPressed")) {
+                notifyListeners("backPressed", JSObject())
+            } else {
+                isEnabled = false
+                try {
+                    activity.onBackPressedDispatcher.onBackPressed()
+                } finally {
+                    isEnabled = true
+                }
+            }
+        }
+    }
+
     override fun load() {
+        activity.onBackPressedDispatcher.addCallback(activity, back)
         // Runs after Capacitor's own plugins, which install the cookie jar.
         NoYouTubeCookies.install()
         executor.execute {
@@ -63,8 +80,13 @@ class OpenFyOnlinePlugin : Plugin() {
 
     override fun handleOnDestroy() {
         destroyed = true
+        back.remove()
+        PlaybackService.stop(context)
         // Downloads go on in the service; only this screen stops listening.
-        executor.execute { graph.jobListeners.remove(onJob) }
+        executor.execute {
+            graph.jobListeners.remove(onJob)
+            graph.folder.unpin()
+        }
         executor.shutdown()
         super.handleOnDestroy()
     }
@@ -171,7 +193,9 @@ class OpenFyOnlinePlugin : Plugin() {
 
     @PluginMethod
     fun getAudioFile(call: PluginCall) = answer(call) {
-        val file = graph.store.get(Validation.audioFile(call.getString("audioFile")))
+        val name = Validation.audioFile(call.data.opt("audioFile") as? String)
+        if (Validation.playingFile(call.data)) graph.folder.pin(name)
+        val file = graph.store.get(name)
         JSObject()
             .put("audioFile", file.audioFile)
             .put("uri", graph.audioUri(file.audioFile))
@@ -181,13 +205,17 @@ class OpenFyOnlinePlugin : Plugin() {
 
     @PluginMethod
     fun deleteAudioFile(call: PluginCall) = answer(call) {
-        val name = Validation.audioFile(call.getString("audioFile"))
+        val name = Validation.audioFile(call.data.opt("audioFile") as? String)
         JSObject().put("freedBytes", graph.store.delete(name))
     }
 
     @PluginMethod
     fun pickFolder(call: PluginCall) {
-        startActivityForResult(call, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), "onFolderPicked")
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        )
+        startActivityForResult(call, intent, "onFolderPicked")
     }
 
     @ActivityCallback
@@ -199,7 +227,7 @@ class OpenFyOnlinePlugin : Plugin() {
             return
         }
         answer(call) {
-            val picked = folders.open(tree)
+            val (picked, backup) = graph.folder.select(tree, folders)
             val files = array(picked.files) { (fileId, file) ->
                 JSObject()
                     .put("fileId", fileId)
@@ -208,13 +236,72 @@ class OpenFyOnlinePlugin : Plugin() {
                     .put("sizeBytes", file.sizeBytes)
                     .put("lastModified", file.lastModified)
             }
-            JSObject().put("folder", JSObject().put("name", picked.name).put("files", files))
+            JSObject(backup.toString()).put("folder", JSObject().put("name", picked.name).put("files", files))
+        }
+    }
+
+    @PluginMethod
+    fun getMusicFolder(call: PluginCall) = answer(call) {
+        JSObject(graph.folder.status().toString())
+    }
+
+    @PluginMethod
+    fun moveDownloads(call: PluginCall) = answer(call) {
+        val items = Validation.moveItems(call.data.optJSONArray("items"))
+        for (item in items) {
+            if (destroyed) break
+            graph.store.move(item)
+        }
+        JSObject()
+    }
+
+    @PluginMethod
+    fun readBackup(call: PluginCall) = answer(call) {
+        JSObject(graph.folder.readBackup().toString())
+    }
+
+    @PluginMethod
+    fun writeBackup(call: PluginCall) = answer(call) {
+        val (data, revision) = Validation.backup(call.data)
+        JSObject().put("revision", graph.folder.writeBackup(data, revision))
+    }
+
+    @PluginMethod
+    fun updatePlayback(call: PluginCall) {
+        activity.runOnUiThread {
+            try {
+                val state = Validation.playback(call.data)
+                if (!destroyed) PlaybackService.update(context, state) { action, position ->
+                    val event = JSObject().put("action", action)
+                    position?.let { event.put("position", it) }
+                    notifyListeners("mediaAction", event)
+                }
+                call.resolve()
+            } catch (error: Exception) {
+                reject(call, Errors.map(error))
+            }
+        }
+    }
+
+    @PluginMethod
+    fun stopPlayback(call: PluginCall) {
+        activity.runOnUiThread {
+            PlaybackService.stop(context)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun minimizeApp(call: PluginCall) {
+        activity.runOnUiThread {
+            activity.moveTaskToBack(true)
+            call.resolve()
         }
     }
 
     @PluginMethod
     fun readPickedFile(call: PluginCall) = answer(call) {
-        val (file, mimeType) = folders.read(Validation.fileId(call.getString("fileId")))
+        val (file, mimeType) = folders.read(Validation.fileId(call.data.opt("fileId") as? String))
         JSObject().put("uri", Uri.fromFile(file).toString()).put("mimeType", mimeType)
     }
 

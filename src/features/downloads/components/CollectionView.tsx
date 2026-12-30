@@ -1,5 +1,6 @@
+import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Disc, Download, Loader2, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, Check, Download, Loader2, RotateCcw, X } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
   downloadLabel,
@@ -227,9 +228,7 @@ export const CollectionView: React.FC = () => {
     <div>
       {back}
       <header className={styles.header}>
-        {cover
-          ? <img src={cover} alt="" className={styles.headerCover} />
-          : <div className={styles.headerCover}><Disc size={48} color="#727272" /></div>}
+        <Cover src={cover} className={styles.headerCover} kind={isAlbum ? "album" : "playlist"} />
         <div className={styles.details}>
           <span className={styles.sub}>{isAlbum ? 'Álbum' : 'Playlist'} · {page.artist.name}</span>
           <h1 className={styles.headerTitle}>{page.name}</h1>

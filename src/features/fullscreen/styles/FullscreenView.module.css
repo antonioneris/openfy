@@ -72,12 +72,6 @@
   object-fit: cover;
 }
 
-.fullscreenCoverPlaceholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .fullscreenTrackDetails {
   text-align: center;
   max-width: 100%;
@@ -581,5 +575,22 @@
   .fullscreenControlsLeft {
     justify-content: space-around;
     width: 100%;
+  }
+}
+
+.fullscreenTopActions .fullscreenIconBtn {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.fullscreenTopActions :global(.sleep-time) {
+  position: absolute;
+  bottom: 0;
+  font-size: 11px;
+}
+
+@media (max-width: 480px) {
+  .fullscreenTopActions {
+    gap: 4px;
   }
 }

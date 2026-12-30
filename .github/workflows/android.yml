@@ -96,8 +96,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           args=""
-          # A pull request APK is signed with a throwaway key: install it as a separate app
-          # instead of asking to replace the one that holds the library.
+          # A pull request APK is a separate app, so testing never touches the released one.
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then args="-PopenfyPreview=true"; fi
           ./gradlew --no-daemon --stacktrace :app:assembleDebug $args
       - name: Remove signing key

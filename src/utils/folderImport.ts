@@ -3,7 +3,7 @@
  * at a time, so a large folder is never held in memory.
  */
 import { Capacitor } from '@capacitor/core';
-import { OpenFyOnline, type NativePickedFile } from '../services/online/nativePlugin';
+import { OpenFyOnline, type NativePickedFile, type BackupRead } from '../services/online/nativePlugin';
 import { hasNativePlugin } from '../services/online/android';
 import type { LooseSource } from './looseImport';
 
@@ -24,9 +24,17 @@ function toSource({ fileId, name, folder, lastModified }: NativePickedFile): Loo
   };
 }
 
-export async function pickMusicFolder(): Promise<{ name: string; sources: LooseSource[] } | null> {
-  const { folder } = await OpenFyOnline.pickFolder();
-  return folder && { name: folder.name, sources: folder.files.map(toSource) };
+export async function pickMusicFolder(): Promise<({ name: string; sources: LooseSource[] } & BackupRead) | null> {
+  const { folder, backup, revision, backupError } = await OpenFyOnline.pickFolder();
+  if (!folder) return null;
+  const imports = new Map(backup?.tracks.filter(track => !track.audioFile).map(track => [track.path, track]));
+  const sources = folder.files.map(file => {
+    const source = toSource(file);
+    const path = file.folder ? file.folder + '/' + file.name : file.name;
+    source.restore = imports.get(path);
+    return source;
+  });
+  return { name: folder.name, sources, backup: backup ?? null, revision: revision ?? '', backupError };
 }
 
 export async function releaseMusicFolder(): Promise<void> {

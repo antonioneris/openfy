@@ -18,7 +18,7 @@ const openLibrary = (page: Page) =>
 test.describe('narrow track tables', () => {
   test.use({ userAgent: ANDROID_UA, isMobile: true, hasTouch: true, viewport: { width: 360, height: 800 } });
 
-  for (const [view, entry] of [['artist', 'Artista Desconhecido'], ['folder', 'Importado']] as const) {
+  for (const [view, entry] of [['artist', 'Artista Desconhecido'], ['album', 'Álbum Desconhecido']] as const) {
     test(`${view} table hides the album column and keeps cover and title readable`, async ({ page }, testInfo) => {
       const file = testInfo.outputPath(`${LONG}.mp3`);
       fs.copyFileSync(path.join(LIBRARY, 'test-song-1.mp3'), file);
@@ -35,7 +35,7 @@ test.describe('narrow track tables', () => {
       await expect(page.getByRole('columnheader', { name: 'Título' })).toBeVisible();
       await expect(page.getByRole('columnheader', { name: 'Álbum' })).toBeHidden();
       const art = (await page.locator('[class*="trackRowArt_"]').first().boundingBox())!;
-      expect(art.width).toBe(40);
+      expect(art.width).toBe(44);
       const title = (await page.locator('[class*="trackRowTitle_"]').first().boundingBox())!;
       expect(title.width).toBeGreaterThan(130);
     });

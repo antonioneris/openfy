@@ -34,6 +34,7 @@ object FolderScanner {
         "opus" to "audio/ogg",
         "flac" to "audio/flac",
         "wav" to "audio/wav",
+        "webm" to "audio/webm",
         "lrc" to "text/plain"
     )
 

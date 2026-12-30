@@ -1,10 +1,12 @@
+import { useAppSetting } from '../../../hooks/useAppSetting';
+import { recentSearches, matchesTrack, libraryGenres } from '../localSearch';
+import { Cover } from '../../../components/ui/Cover';
 import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, Play, User, Heart, MonitorSmartphone, X } from 'lucide-react';
+import { Search, Clock, Download, Loader2, Check, AlertCircle, Play, Heart, X } from 'lucide-react';
 import type { Track } from '../../../shared/types';
 import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
-import { isAndroid } from '../../../services/platformService';
 import { getOnlineServices, downloadLabel, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
 import type { DownloadState } from '../../../services/online';
 import { parseSharedLink } from '../../../utils/youtubeLink';
@@ -224,15 +226,24 @@ export const SearchView: React.FC = () => {
     return () => clearTimeout(delayDebounceFn);
   }, [query, searchMode, capabilities.search.autocomplete]);
 
+  const [recent, updateRecent] = useAppSetting<string[]>('search.recent', []);
   const normalizedQuery = query.trim();
-  const filteredTracks = tracks.filter(track => {
-    const q = normalizedQuery.toLowerCase();
-    return (
-      track.title.toLowerCase().includes(q) ||
-      track.artist.toLowerCase().includes(q) ||
-      track.album.toLowerCase().includes(q)
-    );
-  });
+  const genres = React.useMemo(() => libraryGenres(tracks), [tracks]);
+  const [genre, setGenre] = useState('');
+
+  const remember = React.useCallback((term: string) => {
+    updateRecent(previous => recentSearches(previous, term));
+  }, [updateRecent]);
+
+  useEffect(() => {
+    if (!normalizedQuery || searchMode !== 'local') return;
+    const timer = window.setTimeout(() => remember(normalizedQuery), 700);
+    return () => window.clearTimeout(timer);
+  }, [normalizedQuery, searchMode, remember]);
+
+  const filteredTracks = React.useMemo(() => normalizedQuery ? tracks.filter(track => genre && genre === normalizedQuery
+    ? track.genre?.split(',').some(name => name.trim().toLowerCase() === genre.toLowerCase())
+    : matchesTrack(track, normalizedQuery)) : [], [tracks, normalizedQuery, genre]);
 
   const formatDuration = (secs: number) => {
     const minutes = Math.floor(secs / 60);
@@ -241,6 +252,7 @@ export const SearchView: React.FC = () => {
   };
 
   const handleRowClick = (track: Track) => {
+    remember(normalizedQuery);
     if (currentTrack && currentTrack.id === track.id) {
       togglePlay();
     } else {
@@ -258,6 +270,7 @@ export const SearchView: React.FC = () => {
     if (!capabilities.search.songs) return;
     searchQuery = searchQuery.trim();
     if (!searchQuery) return;
+    remember(searchQuery);
 
     // The phone app opens album and playlist links, pasted with any text around them.
     const link = inAppDownloads ? parseSharedLink(searchQuery) : null;
@@ -562,17 +575,20 @@ export const SearchView: React.FC = () => {
     </button>
   );
 
-  if (isAndroid() && !capabilities.search.songs) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh', gap: '16px' }}>
-        <MonitorSmartphone size={64} color="#727272" />
-        <h2 style={{ color: '#b3b3b3', fontSize: '1.2rem' }}>Busca indisponível</h2>
-        <p style={{ color: '#727272', textAlign: 'center', maxWidth: 300 }}>
-          A busca online está disponível apenas na versão desktop. Use a biblioteca local para ouvir suas músicas.
-        </p>
-      </div>
-    );
+  function clearSearch() {
+    setQuery('');
+    setGenre('');
+    setYtResults(null);
+    setSearchError(null);
+    setIsSearchingYt(false);
+    searchRequestIdRef.current++;
   }
+
+  const clearButton = normalizedQuery && (
+    <button className={styles.clearSearch} type="button" aria-label="Limpar busca" onClick={clearSearch}>
+      <X size={18} />
+    </button>
+  );
 
   return (
     <div>
@@ -580,7 +596,7 @@ export const SearchView: React.FC = () => {
 
       {!capabilities.search.songs && (
         <p role="note" style={{ color: 'var(--text-subdued)', fontSize: '13px', marginBottom: '16px' }}>
-          A busca na internet e os downloads estão disponíveis apenas na versão desktop. Aqui a busca cobre a sua biblioteca local.
+          A busca na internet e os downloads estão disponíveis apenas na versão desktop. Aqui você pode buscar na sua biblioteca.
         </p>
       )}
 
@@ -590,7 +606,7 @@ export const SearchView: React.FC = () => {
           <button 
             onClick={() => {
               setSearchMode('local');
-              setQuery('');
+              clearSearch();
             }}
             className={`${styles.filterPill} ${searchMode === 'local' ? styles.active : ''}`}
           >
@@ -599,8 +615,7 @@ export const SearchView: React.FC = () => {
           <button 
             onClick={() => {
               setSearchMode('youtube');
-              setQuery('');
-              setYtResults(null);
+              clearSearch();
             }}
             className={`${styles.filterPill} ${searchMode === 'youtube' ? styles.active : ''}`}
           >
@@ -617,10 +632,11 @@ export const SearchView: React.FC = () => {
             type="text" 
             placeholder="O que você quer ouvir na sua biblioteca?" 
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={event => { setGenre(''); setQuery(event.target.value); }}
+            onKeyDown={event => { if (event.key === 'Enter') remember(normalizedQuery); }}
             className={styles.searchInput}
-            autoFocus
           />
+          {clearButton}
         </div>
       ) : (
         <div style={{ position: 'relative' }}>
@@ -630,12 +646,13 @@ export const SearchView: React.FC = () => {
               type="text" 
               placeholder={inAppDownloads ? 'Pesquisar ou colar link de playlist' : 'Pesquisar músicas e baixar da internet...'} 
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={event => { if (!event.target.value) clearSearch(); else setQuery(event.target.value); }}
               onFocus={() => setShowAutocomplete(true)}
               onBlur={() => setTimeout(() => setShowAutocomplete(false), 250)}
               className={styles.searchInput}
               autoFocus
             />
+            {clearButton}
             <button type="submit" style={{ display: 'none' }} />
           </form>
           {isSearchingYt && (
@@ -693,31 +710,7 @@ export const SearchView: React.FC = () => {
                     onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'}
                     onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                   >
-                    {autocompleteData.playlist.coverUrl ? (
-                      <img 
-                        src={autocompleteData.playlist.coverUrl} 
-                        alt={autocompleteData.playlist.name} 
-                        style={{
-                          width: '40px',
-                          height: '40px',
-                          borderRadius: '4px',
-                          objectFit: 'cover',
-                          backgroundColor: '#282828'
-                        }} 
-                      />
-                    ) : (
-                      <div style={{
-                        width: '40px',
-                        height: '40px',
-                        borderRadius: '4px',
-                        backgroundColor: '#282828',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                      }}>
-                        <Disc size={18} color="var(--text-subdued)" />
-                      </div>
-                    )}
+                    <Cover kind="playlist" src={autocompleteData.playlist.coverUrl} className={styles.suggestionCover} />
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <span style={{ fontWeight: 600 }}>{autocompleteData.playlist.name}</span>
                       <span style={{ fontSize: '12px', color: 'var(--text-subdued)' }}>{autocompleteData.playlist.artist} • Clique para carregar</span>
@@ -805,31 +798,7 @@ export const SearchView: React.FC = () => {
                       onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)'}
                       onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
-                      {artist.thumbnails && artist.thumbnails.length > 0 ? (
-                        <img 
-                          src={artist.thumbnails[0].url} 
-                          alt={artist.name} 
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '50%',
-                            objectFit: 'cover',
-                            backgroundColor: '#282828'
-                          }} 
-                        />
-                      ) : (
-                        <div style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '50%',
-                          backgroundColor: '#282828',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center'
-                        }}>
-                          <User size={16} color="var(--text-subdued)" />
-                        </div>
-                      )}
+                      <Cover kind="artist" src={artist.thumbnails?.[0]?.url} className={styles.suggestionArtist} />
                       <span>{artist.name}</span>
                     </div>
                   ))}
@@ -840,14 +809,50 @@ export const SearchView: React.FC = () => {
         </div>
       )}
 
+      {!normalizedQuery && (
+        <section className={styles.explore}>
+          {recent.length > 0 && (
+            <>
+              <div className={styles.recentHeader}>
+                <h2>Buscas recentes</h2>
+                <button onClick={() => updateRecent(() => [])}>Limpar tudo</button>
+              </div>
+              {recent.map(term => (
+                <div key={term} className={styles.recentRow}>
+                  <button onClick={() => {
+                    setQuery(term);
+                    if (searchMode === 'youtube') void handleYtSearchDirect(term);
+                    else remember(term);
+                  }}><Search size={16} /><span>{term}</span></button>
+                  <button aria-label={`Apagar busca ${term}`}
+                    onClick={() => updateRecent(previous => previous.filter(item => item !== term))}>
+                    <X size={18} />
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+          <h2>Gêneros da sua biblioteca</h2>
+          {genres.length > 0 ? (
+            <div className={styles.genres}>
+              {genres.map(name => (
+                <button key={name} onClick={() => {
+                  setSearchMode('local');
+                  setGenre(name);
+                  setQuery(name);
+                }}>{name}</button>
+              ))}
+            </div>
+          ) : (
+            <p>{tracks.length ? 'Busque por música, artista ou álbum.' : 'Importe músicas para explorar sua biblioteca.'}</p>
+          )}
+          {!tracks.length && <button onClick={() => setView('settings')}>Abrir configurações</button>}
+        </section>
+      )}
       {searchMode === 'local' ? (
         // Local Library View
-        query.trim() === '' ? (
-          <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
-            Busque por músicas, artistas ou álbuns na sua biblioteca local.
-          </div>
-        ) : filteredTracks.length === 0 ? (
-          <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
+        !normalizedQuery ? null : filteredTracks.length === 0 ? (
+          <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px', overflowWrap: 'anywhere' }}>
             Nenhum resultado encontrado para “{normalizedQuery}”.
           </div>
         ) : (
@@ -881,13 +886,7 @@ export const SearchView: React.FC = () => {
                     </td>
                     <td>
                       <div className={`track-info ${styles.trackRowTitleCol}`}>
-                        {track.coverArt ? (
-                          <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
-                        ) : (
-                          <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                            <Disc size={18} color="#727272" />
-                          </div>
-                        )}
+                        <Cover src={track.coverArt} kind="track" className={`track-cover ${styles.trackRowArt}`} />
                         <div className={`track-details ${styles.trackRowDetails}`}>
                           <span className={styles.trackRowTitle}>{track.title}</span>
                           <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
@@ -952,7 +951,7 @@ export const SearchView: React.FC = () => {
             <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
               Aguarde enquanto consultamos músicas, artistas, álbuns e playlists.
             </div>
-          ) : !ytResults ? (
+          ) : !ytResults && !normalizedQuery ? null : !ytResults ? (
             <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
               Digite algo acima e pressione Enter para buscar músicas no YouTube Music.
             </div>
@@ -968,13 +967,7 @@ export const SearchView: React.FC = () => {
                   <div className={styles.topResultLeft}>
                     <h3>Resultado principal</h3>
                     <div className={styles.artistCardLarge} onClick={() => { if (topArtist.artistId) { handleYtSelectArtist(topArtist.artistId, topArtist.name); } else { setQuery(topArtist.name); handleYtSearchDirect(topArtist.name); } }} style={{ cursor: 'pointer' }}>
-                      {topArtist.thumbnails && topArtist.thumbnails.length > 0 ? (
-                        <img src={topArtist.thumbnails[topArtist.thumbnails.length - 1].url} alt={topArtist.name} className={styles.artistArtLarge} />
-                      ) : (
-                        <div className={styles.artistArtLarge} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                          <User size={48} color="#727272" />
-                        </div>
-                      )}
+                      <Cover src={topArtist.thumbnails?.at(-1)?.url} kind="artist" className={styles.artistArtLarge} />
                       <h2>{topArtist.name}</h2>
                       <p>Artista</p>
                       {!inAppDownloads && <div className={styles.artistCardActions} onClick={(e) => e.stopPropagation()}>
@@ -1008,13 +1001,7 @@ export const SearchView: React.FC = () => {
                             onClick={() => handleYtRowClick(item)}
                           >
                             <div className={styles.topTrackLeft}>
-                              {item.thumbnails && item.thumbnails.length > 0 ? (
-                                <img src={item.thumbnails[0].url} alt={item.name} className={styles.topTrackArt} />
-                              ) : (
-                                <div className={styles.topTrackArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                                  <Disc size={18} color="#727272" />
-                                </div>
-                              )}
+                              <Cover src={item.thumbnails?.[0]?.url} kind="track" className={styles.topTrackArt} />
                               <div className={styles.topTrackMeta}>
                                 <span className={styles.topTrackTitle} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
                                   {item.name}
@@ -1103,13 +1090,7 @@ export const SearchView: React.FC = () => {
                             </td>
                             <td>
                               <div className={`track-info ${styles.trackRowTitleCol}`}>
-                                {item.thumbnails && item.thumbnails.length > 0 ? (
-                                  <img src={item.thumbnails[0].url} alt={item.name} className={`track-cover ${styles.trackRowArt}`} />
-                                ) : (
-                                  <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                                    <Disc size={18} color="#727272" />
-                                  </div>
-                                )}
+                                <Cover src={item.thumbnails?.[0]?.url} kind="track" className={`track-cover ${styles.trackRowArt}`} />
                                 <div className={`track-details ${styles.trackRowDetails}`}>
                                   <span className={styles.trackRowTitle} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
                                     {item.name}
@@ -1202,13 +1183,7 @@ export const SearchView: React.FC = () => {
                     {artistsToShow.map((artist: any) => (
                       <div key={artist.artistId} className={styles.card} onClick={() => { if (artist.artistId) { handleYtSelectArtist(artist.artistId, artist.name); } else { setQuery(artist.name); handleYtSearchDirect(artist.name); } }} style={{ cursor: 'pointer' }}>
                         <div className={styles.cardImgContainer} style={{ borderRadius: '50%' }}>
-                          {artist.thumbnails && artist.thumbnails.length > 0 ? (
-                            <img src={artist.thumbnails[artist.thumbnails.length - 1].url} alt={artist.name} className={styles.cardImg} />
-                          ) : (
-                            <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                              <User size={48} color="#727272" />
-                            </div>
-                          )}
+                          <Cover src={artist.thumbnails?.at(-1)?.url} alt={artist.name} kind="artist" className={styles.cardImg} />
                         </div>
                         <div className={styles.cardTitle}>{artist.name}</div>
                         <div className={styles.cardDesc}>Artista</div>
@@ -1237,13 +1212,7 @@ export const SearchView: React.FC = () => {
                         style={{ cursor: 'pointer' }}
                       >
                         <div className={styles.cardImgContainer}>
-                          {album.thumbnails && album.thumbnails.length > 0 ? (
-                            <img src={album.thumbnails[album.thumbnails.length - 1].url} alt={album.name} className={styles.cardImg} />
-                          ) : (
-                            <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                              <Disc size={48} color="#727272" />
-                            </div>
-                          )}
+                          <Cover src={album.thumbnails?.at(-1)?.url} kind="album" className={styles.cardImg} />
                         </div>
                         <div className={styles.cardTitle}>{album.name}</div>
                         <div className={styles.cardDesc}>{inAppDownloads ? `Álbum • ${album.artist?.name || ''}` : <>Álbum • {album.artist?.name} • {album.year || ''}</>}</div>
@@ -1272,13 +1241,7 @@ export const SearchView: React.FC = () => {
                         style={{ cursor: 'pointer' }}
                       >
                         <div className={styles.cardImgContainer}>
-                          {playlist.thumbnails && playlist.thumbnails.length > 0 ? (
-                            <img src={playlist.thumbnails[playlist.thumbnails.length - 1].url} alt={playlist.name} className={styles.cardImg} />
-                          ) : (
-                            <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                              <Disc size={48} color="#727272" />
-                            </div>
-                          )}
+                          <Cover src={playlist.thumbnails?.at(-1)?.url} kind="playlist" className={styles.cardImg} />
                         </div>
                         <div className={styles.cardTitle}>{playlist.name}</div>
                         <div className={styles.cardDesc}>Playlist • {playlist.artist?.name || 'YouTube Music'}</div>

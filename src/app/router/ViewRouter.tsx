@@ -1,9 +1,9 @@
 import React from 'react';
 import { useMediaLibrary } from '../../context/MediaLibraryContext';
+import { MonthView } from '../../features/home/components/MonthView';
 import { HomeView } from '../../features/home/components/HomeView';
 import { AlbumView } from '../../features/albums/components/AlbumView';
 import { ArtistView } from '../../features/artists/components/ArtistView';
-import { FolderView } from '../../features/library/components/FolderView';
 import { SearchView } from '../../features/search/components/SearchView';
 import { LyricsView } from '../../features/lyrics/components/LyricsView';
 import { PlaylistView } from '../../features/playlists/components/PlaylistView';
@@ -30,20 +30,21 @@ export const MainContent: React.FC = () => {
       return <CollectionView key={viewParams.id} />;
     }
     switch (currentView) {
+      case 'month':
+        return <MonthView />;
+      case 'liked':
       case 'home':
         return <HomeView />;
       case 'album':
         return <AlbumView />;
       case 'artist':
         return <ArtistView />;
-      case 'folder':
-        return <FolderView />;
       case 'search':
         return <SearchView />;
       case 'lyrics':
         return <LyricsView />;
       case 'playlist':
-        return <PlaylistView />;
+        return <PlaylistView key={viewParams.id} />;
       case 'settings':
         return <SettingsView />;
       case 'queue':
