@@ -2,7 +2,7 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
-## [Não lançado]
+## [1.4.2] - 2026-12-30
 
 ### Android e iPhone
 
