@@ -321,6 +321,87 @@ final class PlayerTests: TemporaryTests {
         XCTAssertEqual(output.pitch, 3)
     }
 
+    private func fill() throws {
+        func track(_ id: Int, _ favorite: Bool) -> JSON {
+            ["trackId": "t\(id)", "audioFile": "\(videoId(id)).m4a", "title": "Song \(id)", "artist": "Band", "album": "",
+             "duration": 200, "favorite": favorite, "playCount": 0, "lastPlayed": 0, "coverKey": ""]
+        }
+        _ = try library.save(["tracks": [track(1, false), track(2, true), track(3, true)], "autoplay": false,
+                              "playlists": [["id": "empty", "name": "Vazia", "trackIds": [String]()],
+                                            ["id": "p1", "name": "Treino", "trackIds": ["t3", "t1", "gone"]]]] as JSON)
+    }
+
+    func testWidgetButtonsStartMusicWithoutThePage() throws {
+        // Nothing to play, nothing happens.
+        player.perform(.toggle)
+        XCTAssertNil(track)
+        XCTAssertFalse(player.widget.hasSongs)
+        try fill()
+        var changes = 0
+        player.onChange = { changes += 1 }
+        player.perform(.favorites)
+        XCTAssertEqual(player.items.map(\.trackId), ["t2", "t3"])
+        XCTAssertTrue(output.playing)
+        XCTAssertGreaterThan(changes, 0)
+        player.perform(.next)
+        XCTAssertEqual(player.widget.title, "Song 3")
+        XCTAssertTrue(player.widget.playing)
+        player.perform(.toggle)
+        XCTAssertFalse(player.widget.playing)
+        // Only playlists with songs, and only the songs still there.
+        XCTAssertEqual(player.widget.playlists, [.init(id: "p1", name: "Treino")])
+        player.perform(.playlist("p1"))
+        XCTAssertEqual(player.items.map(\.trackId), ["t3", "t1"])
+        player.perform(.playlist("none"))
+        XCTAssertEqual(track, "t3")
+        player.perform(.shuffle)
+        XCTAssertEqual(player.items.map(\.trackId), ["t3", "t2", "t1"])
+        // The app was closed: the last queue goes on from the widget.
+        player.perform(.next)
+        open()
+        XCTAssertFalse(playing)
+        player.perform(.toggle)
+        XCTAssertEqual(track, "t2")
+        XCTAssertTrue(output.playing)
+    }
+
+    func testWidgetButtonsOfTheGuitarMode() throws {
+        start()
+        player.perform(.mark)
+        player.perform(.pitchUp)
+        XCTAssertEqual(player.widget.loop, .none)
+        XCTAssertEqual(player.widget.pitch, 0)
+        try set(["guitar": true, "pitch": 11])
+        player.perform(.pitchUp)
+        player.perform(.pitchUp)
+        XCTAssertEqual(player.widget.pitch, 12)
+        player.perform(.pitchDown)
+        XCTAssertEqual(output.pitch, 11)
+        player.perform(.mark)
+        XCTAssertEqual(player.widget.loop, .a)
+        output.position = 9
+        player.perform(.mark)
+        XCTAssertEqual(player.widget.loop, .ab)
+        XCTAssertEqual(output.loop, 0...9)
+    }
+
+    func testTheWidgetReadsWhatTheAppWrote() throws {
+        for action in [WidgetAction.toggle, .next, .previous, .mark, .pitchUp, .pitchDown, .favorites, .shuffle, .playlist("a:b")] {
+            XCTAssertEqual(WidgetAction(action.text), action)
+        }
+        XCTAssertNil(WidgetAction("delete"))
+        XCTAssertEqual(WidgetSnapshot.read(nil), WidgetSnapshot())
+        var shown = WidgetSnapshot()
+        shown.title = "Canção"
+        shown.loop = .ab
+        try Disk.makeFolder(path("widget"))
+        try shown.write(path("widget"), cover: Data([1]))
+        XCTAssertEqual(WidgetSnapshot.read(path("widget")), shown)
+        XCTAssertEqual(WidgetSnapshot.cover(path("widget")), Data([1]))
+        try shown.write(path("widget"), cover: nil)
+        XCTAssertNil(WidgetSnapshot.cover(path("widget")))
+    }
+
     func testReadsTheSettingsOfAnOlderVersion() throws {
         try write(#"{"volume":0.5,"equalizer":[1,0,0,0,0,0,0,0],"verse":true}"#, "player/player.json")
         open()

@@ -461,6 +461,47 @@ public final class NativePlayer {
         replace([], index: -1, position: 0, play: false)
     }
 
+    // MARK: Widgets
+
+    public var widget: WidgetSnapshot {
+        var shown = WidgetSnapshot()
+        shown.title = current?.title
+        shown.artist = current?.artist ?? ""
+        shown.playing = playing
+        shown.guitar = guitar
+        shown.pitch = pitch
+        shown.loop = loop.map { $0.b == nil ? .a : .ab } ?? .none
+        shown.playlists = library.playlists.prefix(4).map { WidgetSnapshot.Playlist(id: $0.id, name: $0.name) }
+        shown.hasSongs = !library.songs.isEmpty
+        return shown
+    }
+
+    public var cover: Data? { current.flatMap { covers[$0.trackId] ?? library.cover($0.trackId) } }
+
+    public func perform(_ action: WidgetAction) {
+        switch action {
+        case .toggle:
+            if current == nil { start(shuffled(library.songs)) } else if playing { pause() } else { play() }
+        case .next: skip()
+        case .previous: back()
+        case .mark: mark()
+        case .pitchUp, .pitchDown:
+            guard guitar else { return }
+            var options = PlayerOptions()
+            let limit = Int(Validation.maxPitch)
+            options.pitch = min(limit, max(-limit, pitch + (action == .pitchUp ? 1 : -1)))
+            set(options)
+        case .favorites: start(library.favorites)
+        case .shuffle: start(shuffled(library.songs))
+        case .playlist(let id): start(library.playlist(id))
+        }
+    }
+
+    private func start(_ songs: [QueueItem]) {
+        guard !songs.isEmpty else { return }
+        replace(songs, index: 0, position: 0, play: true, force: true)
+    }
+
     // MARK: The verse
 
     /// The library changed: the lyrics or the cover may only be known now.
@@ -468,6 +509,7 @@ public final class NativePlayer {
         readLyrics()
         follow()
         show()
+        onChange()
     }
 
     private func readLyrics() { verses = current.flatMap(library.lyrics).map(Lrc.parse) ?? [] }

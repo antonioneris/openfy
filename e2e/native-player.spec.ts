@@ -154,7 +154,7 @@ test.describe('Player nativo', () => {
     await expect(controls).toHaveCount(0);
     await button(page, 'Fechar player').click();
 
-    await button(page, 'Configurações').first().click();
+    await page.getByRole('button', { name: /Abrir configurações/ }).first().click();
     await page.getByRole('tab', { name: 'Integrações' }).click();
     const mode = page.getByRole('switch', { name: 'Ativar modo guitarrista' });
     await expect(mode).toHaveAttribute('aria-checked', 'false');

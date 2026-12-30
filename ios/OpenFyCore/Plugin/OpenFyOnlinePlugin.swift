@@ -1,6 +1,7 @@
 import Capacitor
 import UIKit
 import UniformTypeIdentifiers
+import WidgetKit
 
 /// Everything that outlives the page. One for the whole app.
 private final class Online {
@@ -15,6 +16,7 @@ private final class Online {
     let listening: ListeningLog
     let player: NativePlayer
     private var background = UIBackgroundTaskIdentifier.invalid
+    private var shown: (WidgetSnapshot, Data?)?
 
     private init() {
         let files = FileManager.default
@@ -38,7 +40,18 @@ private final class Online {
         listening = ListeningLog(root.appendingPathComponent("listening.json"))
         player = NativePlayer(store: store, library: library, listening: listening, directory: root.appendingPathComponent("player"))
         library.onChange = { [weak self] in DispatchQueue.main.async { self?.player.libraryChanged() } }
+        player.onChange = { [weak self] in self?.updateWidgets() }
+        updateWidgets()
         engine.onActive = { [weak self] active in DispatchQueue.main.async { self?.keepAwake(active) } }
+    }
+
+    /// Only when something they show changed: the system limits how often they are drawn.
+    private func updateWidgets() {
+        let next = (player.widget, player.cover)
+        if let shown, shown == next { return }
+        guard let folder = WidgetSnapshot.folder, (try? next.0.write(folder, cover: next.1)) != nil else { return }
+        shown = next
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The system gives an app that was left a little time. With music playing it goes on for as long as it plays.
@@ -59,6 +72,13 @@ private final class Online {
         guard background != .invalid else { return }
         UIApplication.shared.endBackgroundTask(background)
         background = .invalid
+    }
+}
+
+/// The buttons of the widgets, also with the page never opened. Main thread only.
+public enum OpenFyWidgets {
+    public static func perform(_ action: String) {
+        if let action = WidgetAction(action) { Online.shared.player.perform(action) }
     }
 }
 

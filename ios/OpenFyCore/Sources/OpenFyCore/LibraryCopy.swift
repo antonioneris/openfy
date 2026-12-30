@@ -16,7 +16,18 @@ public final class LibraryCopy {
         var lyricsKey: String
     }
 
-    private struct Saved: Codable { var tracks: [Track] = []; var autoplay = true }
+    struct Playlist: Codable, Equatable {
+        var id: String
+        var name: String
+        var trackIds: [String]
+    }
+
+    private struct Saved: Codable {
+        var tracks: [Track] = []
+        var autoplay = true
+        // Optional: files saved by older versions do not have it.
+        var playlists: [Playlist]?
+    }
 
     private let directory: URL
     private let jobs: () -> [Job]
@@ -55,7 +66,11 @@ public final class LibraryCopy {
                          playCount: try Validation.number(row, "playCount", max: Validation.maxInteger),
                          coverKey: try key("coverKey"), lyricsKey: try key("lyricsKey"))
         }
-        let next = Saved(tracks: tracks, autoplay: try Validation.flag(row, "autoplay"))
+        let playlists = try Validation.rows(row["playlists"] ?? [JSON](), "playlists").map { row -> Playlist in
+            guard let songs = row["trackIds"] as? [String], songs.count <= Validation.maxFiles else { throw OnlineError.invalid("trackIds") }
+            return Playlist(id: try Validation.id(row, "id"), name: try Validation.text(row, "name"), trackIds: songs.filter(ids.contains))
+        }
+        let next = Saved(tracks: tracks, autoplay: try Validation.flag(row, "autoplay"), playlists: playlists)
         let answer = try lock.withLock { () -> JSON in
             try Disk.save(next, to: directory.appendingPathComponent("library.json"))
             saved = next
@@ -112,6 +127,19 @@ public final class LibraryCopy {
         }
     }
 
+    private func item(_ track: Track) -> QueueItem {
+        QueueItem(itemId: UUID().uuidString, trackId: track.trackId, audioFile: track.audioFile, title: track.title,
+                  artist: track.artist, album: track.album, duration: track.duration)
+    }
+
+    var songs: [QueueItem] { lock.withLock { saved.tracks.map(item) } }
+    var favorites: [QueueItem] { lock.withLock { saved.tracks.filter(\.favorite).map(item) } }
+    /// The ones with songs, as the page orders them.
+    var playlists: [Playlist] { lock.withLock { (saved.playlists ?? []).filter { !$0.trackIds.isEmpty } } }
+    func playlist(_ id: String) -> [QueueItem] {
+        lock.withLock { playlists.first { $0.id == id }?.trackIds.compactMap { byId[$0] }.map(item) ?? [] }
+    }
+
     /// What follows when the page left nothing: the same artist first, then favorites.
     func suggest(after current: QueueItem?, recent: [String]) -> [QueueItem] {
         lock.withLock {
@@ -122,10 +150,7 @@ public final class LibraryCopy {
                 (!artist.isEmpty && plain(track.artist) == artist ? 1 : 0, track.favorite ? 1 : 0, track.playCount)
             }
             return saved.tracks.filter { !skip.contains($0.trackId) }.map { (rank($0), $0) }
-                .sorted { $0.0 > $1.0 }.prefix(10).map { _, track in
-                    QueueItem(itemId: UUID().uuidString, trackId: track.trackId, audioFile: track.audioFile, title: track.title,
-                              artist: track.artist, album: track.album, duration: track.duration)
-                }
+                .sorted { $0.0 > $1.0 }.prefix(10).map { item($0.1) }
         }
     }
 }

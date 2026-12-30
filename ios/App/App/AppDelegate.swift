@@ -5,6 +5,7 @@ import OpenFyCore
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        if #available(iOS 17.0, *) { PlayerIntent.run = OpenFyWidgets.perform }
         return true
     }
 }
