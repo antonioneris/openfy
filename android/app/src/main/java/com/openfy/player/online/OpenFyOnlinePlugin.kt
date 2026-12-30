@@ -2,10 +2,16 @@ package com.openfy.player.online
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSArray
@@ -19,6 +25,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import java.io.File
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import org.json.JSONObject
@@ -29,6 +36,46 @@ import org.json.JSONObject
     permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")]
 )
 class OpenFyOnlinePlugin : Plugin() {
+
+    private val main = Handler(Looper.getMainLooper())
+    private var player: NativePlayer? = null
+    private var bound = false
+    private val pending = mutableListOf<(NativePlayer?) -> Unit>()
+    private val onPlayer: (String, JSONObject) -> Unit = { event, data ->
+        notifyListeners(event, JSObject(data.toString()))
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            if (destroyed || !bound) return
+            player = (service as PlaybackService.LocalBinder).player
+            player?.listeners?.add(onPlayer)
+            completePending()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            player?.listeners?.remove(onPlayer)
+            player = null
+            completePending()
+        }
+
+        override fun onBindingDied(name: ComponentName) = disconnect()
+        override fun onNullBinding(name: ComponentName) = disconnect()
+    }
+
+    private fun completePending() {
+        val calls = pending.toList()
+        pending.clear()
+        calls.forEach { it(player) }
+    }
+
+    private fun disconnect() {
+        player?.listeners?.remove(onPlayer)
+        player = null
+        if (bound) context.unbindService(connection)
+        bound = false
+        completePending()
+    }
 
     private val executor = Executors.newCachedThreadPool()
 
@@ -81,11 +128,10 @@ class OpenFyOnlinePlugin : Plugin() {
     override fun handleOnDestroy() {
         destroyed = true
         back.remove()
-        PlaybackService.stop(context)
+        if (Looper.myLooper() == main.looper) disconnect() else main.post { disconnect() }
         // Downloads go on in the service; only this screen stops listening.
         executor.execute {
             graph.jobListeners.remove(onJob)
-            graph.folder.unpin()
         }
         executor.shutdown()
         super.handleOnDestroy()
@@ -194,14 +240,15 @@ class OpenFyOnlinePlugin : Plugin() {
     @PluginMethod
     fun getAudioFile(call: PluginCall) = answer(call) {
         val name = Validation.audioFile(call.data.opt("audioFile") as? String)
-        if (Validation.playingFile(call.data)) graph.folder.pin(name)
-        val file = graph.store.get(name)
-        JSObject()
-            .put("audioFile", file.audioFile)
-            .put("uri", graph.audioUri(file.audioFile))
-            .put("mimeType", file.mimeType)
-            .put("sizeBytes", file.sizeBytes)
+        if (call.data.has("playing")) Validation.flag(call.data, "playing")
+        audioJson(graph.store.get(name))
     }
+
+    private fun audioJson(file: AudioFile): JSObject = JSObject()
+        .put("audioFile", file.audioFile)
+        .put("uri", graph.audioUri(file.audioFile))
+        .put("mimeType", file.mimeType)
+        .put("sizeBytes", file.sizeBytes)
 
     @PluginMethod
     fun deleteAudioFile(call: PluginCall) = answer(call) {
@@ -266,29 +313,121 @@ class OpenFyOnlinePlugin : Plugin() {
         JSObject().put("revision", graph.folder.writeBackup(data, revision))
     }
 
-    @PluginMethod
-    fun updatePlayback(call: PluginCall) {
-        activity.runOnUiThread {
-            try {
-                val state = Validation.playback(call.data)
-                if (!destroyed) PlaybackService.update(context, state) { action, position ->
-                    val event = JSObject().put("action", action)
-                    position?.let { event.put("position", it) }
-                    notifyListeners("mediaAction", event)
+    private fun withPlayer(call: PluginCall, action: (NativePlayer) -> JSONObject) {
+        main.post {
+            val run: (NativePlayer?) -> Unit = { current ->
+                val result = try {
+                    if (current == null) throw OnlineException(ErrorCode.CANCELLED)
+                    JSObject(action(current).toString())
+                } catch (error: Exception) {
+                    reject(call, Errors.map(error))
+                    null
                 }
-                call.resolve()
-            } catch (error: Exception) {
-                reject(call, Errors.map(error))
+                if (result != null) call.resolve(result)
+            }
+            if (destroyed || player != null) {
+                run(if (destroyed) null else player)
+                return@post
+            }
+            pending.add(run)
+            if (!bound) {
+                val intent = Intent(context, PlaybackService::class.java).setAction(PlaybackService.LOCAL)
+                bound = try {
+                    context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                } catch (_: RuntimeException) {
+                    false
+                }
+                if (!bound) completePending()
             }
         }
     }
 
     @PluginMethod
-    fun stopPlayback(call: PluginCall) {
-        activity.runOnUiThread {
-            PlaybackService.stop(context)
-            call.resolve()
+    fun setQueue(call: PluginCall) = withPlayer(call) { current ->
+        val data = call.data
+        val items = Validation.items(data)
+        val index = Validation.index(data, items.size)
+        val position = Validation.position(data)
+        val play = Validation.flag(data, "play")
+        current.queue.replace(items, index, position, play)
+        current.state()
+    }
+
+    @PluginMethod
+    fun setUpNext(call: PluginCall) = withPlayer(call) {
+        it.queue.upNext = Validation.items(call.data)
+        JSONObject()
+    }
+
+    @PluginMethod
+    fun playerCommand(call: PluginCall) = withPlayer(call) {
+        it.command(call.data)
+        it.state()
+    }
+
+    @PluginMethod
+    fun setPlayerOptions(call: PluginCall) = withPlayer(call) {
+        it.options(Validation.options(call.data))
+        JSONObject()
+    }
+
+    @PluginMethod
+    fun getPlayerState(call: PluginCall) = withPlayer(call) { it.state(includeItems = true) }
+
+    @PluginMethod
+    fun setTrackCover(call: PluginCall) = withPlayer(call) {
+        val track = Validation.id(call.data, "trackId")
+        val cover = Validation.base64(call.data, "cover", 150_000)
+        if (cover.isNotEmpty()) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(cover, 0, cover.size, bounds)
+            if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..320 ||
+                bounds.outHeight !in 1..320 || BitmapFactory.decodeByteArray(cover, 0, cover.size) == null) {
+                Validation.invalid("cover")
+            }
         }
+        it.queue.setCover(track, cover.takeIf { bytes -> bytes.isNotEmpty() })
+        JSONObject()
+    }
+
+    @PluginMethod
+    fun stopPlayback(call: PluginCall) = withPlayer(call) {
+        it.stop()
+        JSONObject()
+    }
+
+    @PluginMethod
+    fun listListening(call: PluginCall) = answer(call, graph.listeningWorker) {
+        JSObject().put("entries", graph.listening.list())
+    }
+
+    @PluginMethod
+    fun acknowledgeListening(call: PluginCall) = answer(call, graph.listeningWorker) {
+        graph.listening.acknowledge(Validation.entryIds(call.data))
+        JSObject()
+    }
+
+    @PluginMethod
+    fun beginAudioCopy(call: PluginCall) = answer(call, graph.copyWorker) {
+        val data = call.data
+        graph.copies.begin(Validation.id(data, "trackId"), data.opt("fileName") as? String
+            ?: Validation.invalid("fileName"), Validation.integer(data, "sizeBytes", AudioCopies.MAX_SIZE))
+        JSObject()
+    }
+
+    @PluginMethod
+    fun appendAudioCopy(call: PluginCall) = answer(call, graph.copyWorker) {
+        val data = call.data
+        graph.copies.append(Validation.id(data, "trackId"), Validation.integer(data, "offset", AudioCopies.MAX_SIZE),
+            Validation.base64(data, "data", AudioCopies.MAX_CHUNK))
+        JSObject()
+    }
+
+    @PluginMethod
+    fun finishAudioCopy(call: PluginCall) = answer(call, graph.copyWorker) {
+        val data = call.data
+        audioJson(graph.copies.finish(Validation.id(data, "trackId"),
+            data.opt("sha256") as? String ?: Validation.invalid("sha256")))
     }
 
     @PluginMethod
@@ -312,9 +451,9 @@ class OpenFyOnlinePlugin : Plugin() {
     }
 
     /** Runs off the main thread and answers the call exactly once. */
-    private fun answer(call: PluginCall, block: () -> JSObject) {
+    private fun answer(call: PluginCall, worker: Executor = executor, block: () -> JSObject) {
         try {
-            executor.execute {
+            worker.execute {
                 val result = try {
                     NoYouTubeCookies.install()
                     block()

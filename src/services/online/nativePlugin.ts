@@ -281,7 +281,7 @@ export interface NativePlayerOptions {
   repeat?: NativeRepeat;
   /** Only changes what happens when the queue starts over: a new order is drawn. */
   shuffle?: boolean;
-  /** Ten gains in dB, -12 to 12, for EQUALIZER_BANDS. */
+  /** Eight gains in dB, -12 to 12, for EQUALIZER_BANDS. */
   equalizer?: number[];
   sleep?: number | 'end' | null;
 }

@@ -13,6 +13,10 @@ class OnlineGraph private constructor(context: Context) {
     val source = NewPipeSource(OpenFyDownloader())
     val folder = MusicFolder(context)
     val store = AudioStore(audioDirectory, folder)
+    val copyWorker = Executors.newSingleThreadExecutor()
+    val copies = AudioCopies(store)
+    val listeningWorker = Executors.newSingleThreadExecutor()
+    val listening by lazy { ListeningFile(File(context.noBackupFilesDir, "listening.json")) }
     val covers = CoverStore(File(context.noBackupFilesDir, "covers"), UrlConnectionAudioHttp())
     val catalog = Catalog(source, Executors.newCachedThreadPool())
 
@@ -43,7 +47,7 @@ class OnlineGraph private constructor(context: Context) {
 
     fun audioUri(name: String): String {
         val file = store.resolve(name)
-        return if (file.isFile) Uri.fromFile(file).toString()
+        return if (file.isFile || Validation.imported(name)) Uri.fromFile(file).toString()
         else folder.uri(name)?.toString() ?: Uri.fromFile(file).toString()
     }
 

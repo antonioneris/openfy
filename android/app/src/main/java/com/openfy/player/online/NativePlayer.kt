@@ -1,0 +1,236 @@
+package com.openfy.player.online
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import java.io.FileNotFoundException
+import org.json.JSONArray
+import org.json.JSONObject
+
+@OptIn(UnstableApi::class)
+class NativePlayer(
+    private val engine: ExoPlayer,
+    private val equalizer: EqualizerProcessor,
+    private val graph: OnlineGraph
+) : Player.Listener {
+    val queue = PlayerQueue(engine)
+    val listeners = mutableSetOf<(String, JSONObject) -> Unit>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val timer = SleepTimer()
+    private val listening = Listening { track, millis, play, at ->
+        graph.listeningWorker.execute {
+            try {
+                graph.listening.record(track, millis, play, at)
+            } catch (error: java.io.IOException) {
+                android.util.Log.w("OpenFy", "Listening write failed", error)
+            }
+        }
+    }
+    private var pinned: String? = null
+    private var lastItem: String? = null
+
+    val active get() = engine.playWhenReady && engine.playbackState != Player.STATE_ENDED &&
+        engine.playbackState != Player.STATE_IDLE
+
+    val controls: Player = object : ForwardingPlayer(engine) {
+        override fun seekToPrevious() = queue.previous()
+        override fun seekToPreviousMediaItem() = queue.previous()
+        override fun seekToNext() = queue.next()
+        override fun seekToNextMediaItem() = queue.next()
+        override fun play() = resume()
+        override fun setVolume(volume: Float) {
+            timer.volume = volume
+            tick()
+        }
+    }
+
+    private val pulse = Runnable { tick() }
+
+    init {
+        engine.addListener(this)
+    }
+
+    fun state(includeItems: Boolean = false): JSONObject {
+        val item = queue.current
+        val repeat = when (engine.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "one"
+            Player.REPEAT_MODE_ALL -> "all"
+            else -> "none"
+        }
+        val state = JSONObject().put("revision", queue.revision)
+            .put("index", if (item == null) -1 else engine.currentMediaItemIndex)
+            .put("itemId", item?.itemId ?: JSONObject.NULL)
+            .put("trackId", item?.trackId ?: JSONObject.NULL)
+            .put("playing", engine.isPlaying)
+            .put("position", if (item == null) 0.0 else engine.currentPosition / 1000.0)
+            .put("at", System.currentTimeMillis())
+            .put("duration", queue.duration() / 1000.0)
+            .put("repeat", repeat).put("shuffle", queue.shuffle)
+            .put("sleep", timer.target ?: JSONObject.NULL)
+        if (includeItems) state.put("items", JSONArray(queue.items.map { it.json() }))
+        return state
+    }
+
+    private fun changed() {
+        if (listeners.isEmpty()) return
+        val state = state()
+        listeners.forEach { it("playerChanged", state) }
+    }
+
+    fun options(options: PlayerOptions) {
+        options.volume?.let { timer.volume = it }
+        options.equalizer?.let { equalizer.gains = it }
+        options.shuffle?.let { queue.shuffle = it }
+        options.repeat?.let {
+            engine.repeatMode = when (it) {
+                "one" -> Player.REPEAT_MODE_ONE
+                "all" -> Player.REPEAT_MODE_ALL
+                else -> Player.REPEAT_MODE_OFF
+            }
+        }
+        if (options.changeSleep) {
+            timer.target = options.sleep
+        }
+        holdAtEnd()
+        tick()
+        changed()
+    }
+
+    private fun resume() {
+        if (queue.current == null) return
+        if (engine.playbackState == Player.STATE_ENDED) engine.seekTo(0)
+        if (engine.playbackState == Player.STATE_IDLE) engine.prepare()
+        engine.play()
+    }
+
+    fun command(value: JSONObject) {
+        when (value.opt("action")) {
+            "play" -> resume()
+            "pause" -> engine.pause()
+            "next" -> queue.next()
+            "previous" -> queue.previous()
+            "seek" -> {
+                val position = Validation.position(value)
+                if (queue.current != null) engine.seekTo(position)
+            }
+            "select" -> {
+                val id = Validation.id(value, "itemId")
+                val index = queue.items.indexOfFirst { it.itemId == id }
+                if (index < 0) Validation.invalid("itemId")
+                engine.seekTo(index, 0)
+                resume()
+            }
+            else -> Validation.invalid("action")
+        }
+    }
+
+    private fun measure(restart: Boolean = false) {
+        val current = queue.current
+        listening.update(SystemClock.elapsedRealtime(), System.currentTimeMillis(),
+            engine.isPlaying, current?.trackId, restart || lastItem != current?.itemId)
+        lastItem = current?.itemId
+    }
+
+    private fun tick() {
+        handler.removeCallbacks(pulse)
+        measure()
+        val remaining = timer.remaining(System.currentTimeMillis(), queue.duration(), engine.currentPosition)
+        if (remaining <= 0 && (timer.target != "end" || engine.isPlaying)) {
+            expire()
+            return
+        }
+        engine.volume = if (engine.isPlaying) timer.gain(remaining) else timer.volume
+        if (engine.isPlaying || timer.target is Long) {
+            handler.postDelayed(pulse, if (remaining <= 5100) 50 else 500)
+        }
+    }
+
+    /** The last song of a shuffled round stops the player, so a new order starts without the old first song. */
+    private val endsRound get() = queue.shuffle && engine.repeatMode == Player.REPEAT_MODE_ALL &&
+        engine.mediaItemCount > 0 && engine.currentMediaItemIndex == engine.mediaItemCount - 1
+
+    private fun holdAtEnd() {
+        val hold = timer.target == "end" || endsRound
+        if (engine.pauseAtEndOfMediaItems != hold) engine.setPauseAtEndOfMediaItems(hold)
+    }
+
+    private fun expire() {
+        timer.target = null
+        holdAtEnd()
+        engine.pause()
+        engine.volume = timer.volume
+        changed()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return
+        if (timer.target == "end") {
+            expire()
+        } else if (endsRound) {
+            queue.restartShuffled()
+            engine.play()
+        }
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        measure(reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState != Player.STATE_ENDED || queue.current == null) return
+        if (timer.target == "end") expire()
+        else if (!queue.advance()) engine.pause()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        val item = queue.current ?: return
+        engine.pause()
+        val code = if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+            Errors.chain(error).any { it is FileNotFoundException }) ErrorCode.NOT_FOUND else ErrorCode.UNKNOWN
+        val event = JSONObject().put("itemId", item.itemId).put("trackId", item.trackId).put("code", code.name)
+        listeners.forEach { it("playerError", event) }
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        holdAtEnd()
+        val name = queue.current?.audioFile
+        if (pinned != name) {
+            pinned = name
+            graph.folder.pinCurrent(name)
+        }
+        val timingChanged = events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+            events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+            events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+            events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+        if (timingChanged) tick()
+        if (timingChanged || events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+            events.contains(Player.EVENT_REPEAT_MODE_CHANGED) ||
+            events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+            events.contains(Player.EVENT_PLAYER_ERROR)) changed()
+    }
+
+    fun stop() {
+        timer.target = null
+        holdAtEnd()
+        engine.volume = timer.volume
+        queue.replace(emptyList(), -1, 0, false)
+        handler.removeCallbacks(pulse)
+        changed()
+    }
+
+    fun release() {
+        handler.removeCallbacks(pulse)
+        engine.removeListener(this)
+        listening.update(SystemClock.elapsedRealtime(), System.currentTimeMillis(), false, null)
+        engine.release()
+        graph.folder.pinCurrent(null)
+        listeners.clear()
+    }
+}

@@ -133,8 +133,9 @@ class MusicFolder(context: Context) {
         privateReads.add(name)
     }
 
-    fun unpin() = synchronized(privateReads) {
+    fun pinCurrent(name: String?) = synchronized(privateReads) {
         privateReads.clear()
+        if (name != null) privateReads.add(name)
     }
 
     @Synchronized

@@ -86,6 +86,10 @@ dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
     // GPL-3.0-or-later: see the notices in README.md.
     implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'
+    implementation 'androidx.media3:media3-exoplayer:1.11.2'
+    implementation 'androidx.media3:media3-session:1.11.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+    testImplementation 'androidx.media3:media3-test-utils-robolectric:1.11.2'
     testImplementation "junit:junit:$junitVersion"
     // The org.json of Android is only a stub in JVM tests.
     testImplementation 'org.json:json:20250517'

@@ -22,7 +22,7 @@ object Validation {
     private val AUDIO_HOSTS = listOf(".googlevideo.com")
     private val IMAGE_HOSTS = listOf(".googleusercontent.com", ".ytimg.com", ".ggpht.com")
 
-    private fun invalid(detail: String): Nothing =
+    internal fun invalid(detail: String): Nothing =
         throw OnlineException(ErrorCode.INVALID_INPUT, ErrorData(detail = detail))
 
     private fun text(value: JSONObject, name: String): String {
@@ -31,8 +31,15 @@ object Validation {
         return raw.filterNot { it.isISOControl() }
     }
 
-    fun playingFile(value: JSONObject): Boolean =
-        if (value.has("playing")) value.opt("playing") as? Boolean ?: invalid("playing") else false
+    fun entryIds(value: JSONObject): List<String> {
+        val ids = value.optJSONArray("entryIds") ?: invalid("entryIds")
+        if (ids.length() > FolderScanner.MAX_FILES) invalid("entryIds")
+        return List(ids.length()) {
+            val id = ids.opt(it) as? String ?: invalid("entryIds")
+            if (!Regex("[a-f0-9-]{36}").matches(id)) invalid("entryIds")
+            id
+        }
+    }
 
     fun moveItems(values: JSONArray?): List<MoveItem> {
         if (values == null || values.length() > MAX_ITEMS) invalid("items")
@@ -51,22 +58,90 @@ object Validation {
         return LibraryBackup.validate(data, false) to revision
     }
 
-    fun playback(value: JSONObject): Playback {
-        fun seconds(name: String): Long {
-            val number = (value.opt(name) as? Number)?.toDouble() ?: invalid(name)
-            if (number !in 0.0..MAX_DURATION) invalid(name)
-            return (number * 1000).toLong()
+    fun id(value: JSONObject, name: String): String {
+        val id = value.opt(name) as? String ?: invalid(name)
+        if (id.isBlank() || id.length > 4096 || id.any { it.isISOControl() } ||
+            id in setOf("__proto__", "constructor", "prototype")) invalid(name)
+        return id
+    }
+
+    fun number(value: JSONObject, name: String, max: Double, min: Double = 0.0): Double {
+        val number = (value.opt(name) as? Number)?.toDouble() ?: invalid(name)
+        if (number !in min..max) invalid(name)
+        return number
+    }
+
+    fun integer(value: JSONObject, name: String, max: Long): Long {
+        val n = number(value, name, max.toDouble())
+        if (n != n.toLong().toDouble()) invalid(name)
+        return n.toLong()
+    }
+
+    fun flag(value: JSONObject, name: String): Boolean =
+        value.opt(name) as? Boolean ?: invalid(name)
+
+    fun items(value: JSONObject): List<QueueItem> {
+        val items = value.optJSONArray("items") ?: invalid("items")
+        if (items.length() > FolderScanner.MAX_FILES) invalid("items")
+        val ids = hashSetOf<String>()
+        return (0 until items.length()).map {
+            val row = items.optJSONObject(it) ?: invalid("items")
+            val itemId = id(row, "itemId")
+            if (!ids.add(itemId)) invalid("itemId")
+            QueueItem(itemId, id(row, "trackId"), audioFile(row.opt("audioFile") as? String),
+                text(row, "title"), text(row, "artist"), text(row, "album"),
+                number(row, "duration", MAX_DURATION))
         }
-        fun flag(name: String) = value.opt(name) as? Boolean ?: invalid(name)
-        val cover = if (value.has("cover")) {
-            val data = value.opt("cover") as? String ?: invalid("cover")
-            if (data.length > 200000 || data.any { it !in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" }) {
-                invalid("cover")
+    }
+
+    fun index(value: JSONObject, size: Int): Int {
+        val index = number(value, "index", size.toDouble(), -1.0)
+        if (size == 0 && index == -1.0) return -1
+        if (index.toInt() !in 0 until size || index != index.toInt().toDouble()) invalid("index")
+        return index.toInt()
+    }
+
+    fun position(value: JSONObject): Long = (number(value, "position", MAX_DURATION) * 1000).toLong()
+
+    fun options(value: JSONObject): PlayerOptions {
+        val gains = if (value.has("equalizer")) {
+            val array = value.optJSONArray("equalizer") ?: invalid("equalizer")
+            if (array.length() != 8) invalid("equalizer")
+            List(array.length()) {
+                val gain = (array.opt(it) as? Number)?.toDouble() ?: invalid("equalizer")
+                if (gain !in -12.0..12.0) invalid("equalizer")
+                gain
             }
-            data
         } else null
-        return Playback(text(value, "title"), text(value, "artist"), text(value, "album"),
-            flag("playing"), seconds("position"), seconds("duration"), flag("hasPrevious"), flag("hasNext"), cover)
+        val sleep = when {
+            !value.has("sleep") || value.isNull("sleep") -> null
+            value.opt("sleep") == "end" -> "end"
+            else -> integer(value, "sleep", 9_007_199_254_740_991L)
+        }
+        return PlayerOptions(
+            if (value.has("volume")) number(value, "volume", 1.0).toFloat() else null,
+            if (value.has("repeat")) when (val mode = value.opt("repeat")) {
+                "none", "one", "all" -> mode as String
+                else -> invalid("repeat")
+            } else null,
+            if (value.has("shuffle")) flag(value, "shuffle") else null,
+            gains, value.has("sleep"), sleep
+        )
+    }
+
+    fun base64(value: JSONObject, name: String, limit: Int): ByteArray {
+        val raw = value.opt(name) as? String ?: invalid(name)
+        if (raw.length > (limit + 2) / 3 * 4 || raw.length % 4 != 0 ||
+            raw.any { it !in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" }) invalid(name)
+        val bytes = try {
+            android.util.Base64.decode(raw, android.util.Base64.NO_WRAP)
+        } catch (_: IllegalArgumentException) {
+            invalid(name)
+        }
+        if (bytes.size > limit || android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP) != raw) {
+            invalid(name)
+        }
+        return bytes
     }
 
     fun videoId(value: String?): String {
@@ -82,8 +157,14 @@ object Validation {
         return query
     }
 
+    private val IMPORT = Regex("[a-f0-9]{64}\\.[a-z0-9]{2,4}")
+
+    fun imported(name: String): Boolean = IMPORT.matches(name) && FolderScanner.isAudio(name)
+
     fun audioFile(value: String?): String {
-        if (value == null || !AUDIO_FILE.matches(value)) invalid("audioFile")
+        if (value == null || value.length > 69 || (!AUDIO_FILE.matches(value) && !imported(value))) {
+            invalid("audioFile")
+        }
         return value
     }
 
