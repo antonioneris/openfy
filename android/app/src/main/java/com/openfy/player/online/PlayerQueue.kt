@@ -45,6 +45,15 @@ class PlayerQueue(private val player: Player, private val random: Random = Rando
         return builder.setTag(item).setMediaMetadata(metadata.build()).build()
     }
 
+    /** The cover may only be known after the queue was made. */
+    fun updateArtwork() {
+        val item = player.currentMediaItem ?: return
+        val wanted = artwork(entry(item))
+        if (wanted != null && wanted != item.mediaMetadata.artworkUri) {
+            player.replaceMediaItem(player.currentMediaItemIndex, media(entry(item)))
+        }
+    }
+
     fun setCover(track: String, bytes: ByteArray?) {
         coverTrack = track
         cover = bytes

@@ -162,6 +162,17 @@ class PlayerQueueTest {
     }
 
     @Test
+    fun aCoverFoundLaterReachesTheCurrentSong() {
+        queue.replace(items, 1, 3000, false)
+        val cover = android.net.Uri.parse("content://covers/1")
+        queue.artwork = { if (it == items[1]) cover else null }
+        queue.updateArtwork()
+        assertEquals(cover, player.currentMediaItem!!.mediaMetadata.artworkUri)
+        assertEquals(3000L, player.currentPosition)
+        assertEquals(1L, queue.revision)
+    }
+
+    @Test
     fun aRestoredQueueIsNotReadBeforePlaying() {
         queue.restore(SavedPlayback(items, 1, 7000, false, "none", emptyList()))
         assertEquals(Player.STATE_IDLE, player.playbackState)

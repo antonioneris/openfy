@@ -34,6 +34,8 @@ class OnlineGraph private constructor(context: Context) {
     val saved = SavedQueue(File(context.noBackupFilesDir, SavedQueue.FILE))
     val online = CarOnline(catalog, queue, store, library, carWorker, { DownloadService.start(context) })
 
+    val settings = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+
     /** True while a player lives, which can then run downloads the system refuses a service for. */
     @Volatile
     var playerAlive = false

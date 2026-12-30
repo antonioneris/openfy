@@ -76,6 +76,17 @@ class NativePlayer(
 
     /** What was playing the last time, stopped. */
     fun restore() {
+        val settings = JSONObject().put("volume", graph.settings.getFloat("volume", 1f).toDouble())
+        try {
+            graph.settings.getString("equalizer", null)?.let { settings.put("equalizer", JSONArray(it)) }
+            Validation.options(settings).let { options ->
+                options.volume?.let { timer.volume = it }
+                options.equalizer?.let { equalizer.gains = it }
+            }
+        } catch (error: Exception) {
+            android.util.Log.w("OpenFy", "Unreadable player settings", error)
+        }
+        engine.volume = timer.volume
         graph.saved.load()?.let {
             it.items.forEach(graph.online::remember)
             queue.restore(it)
@@ -146,7 +157,17 @@ class NativePlayer(
         listeners.forEach { it("playerChanged", state) }
     }
 
+    /** The page sets these when it opens; the car also plays without it. */
+    private fun keep(options: PlayerOptions) {
+        if (options.volume == null && options.equalizer == null) return
+        graph.settings.edit().apply {
+            options.volume?.let { putFloat("volume", it) }
+            options.equalizer?.let { putString("equalizer", JSONArray(it).toString()) }
+        }.apply()
+    }
+
     fun options(options: PlayerOptions) {
+        keep(options)
         options.volume?.let { timer.volume = it }
         options.equalizer?.let { equalizer.gains = it }
         options.shuffle?.let { queue.shuffle = it }

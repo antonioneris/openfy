@@ -93,6 +93,7 @@ class CarSession(
 
     /** The buttons of the player follow the song and its options. */
     fun showButtons() {
+        playback.queue.updateArtwork()
         val track = playback.queue.current?.trackId?.let { library.latest.byId[it] }
         val next = listOfNotNull(
             track?.let { if (it.favorite) Command.UNLIKE else Command.LIKE },
