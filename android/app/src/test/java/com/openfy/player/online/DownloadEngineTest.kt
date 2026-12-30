@@ -63,7 +63,7 @@ class DownloadEngineTest {
         val direct = Executor { it.run() }
         val store = AudioStore(audio)
         val http = AudioHttp { url, _, _ -> extras(url) }
-        queue = DownloadQueue(queueFile, { now }, { 0.0 }) { changes.add(it) }
+        queue = DownloadQueue(queueFile, { now }, { 0.0 }, parallel = 2) { changes.add(it) }
         engine = DownloadEngine(
             queue, source, store,
             AudioDownloader(cdn, store, { Long.MAX_VALUE }, { "test" }, chunkSize = 1000),

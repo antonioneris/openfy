@@ -269,7 +269,8 @@ object Validation {
             // A cover from anywhere else is never fetched, and does not stop the download.
             coverUrl = if (isImageUrl(cover)) cover else "",
             duration = duration,
-            allowWebm = value.opt("allowWebm") as? Boolean ?: invalid("allowWebm")
+            allowWebm = value.opt("allowWebm") as? Boolean ?: invalid("allowWebm"),
+            albumArtist = if (value.has("albumArtist")) text("albumArtist") else ""
         )
     }
 }

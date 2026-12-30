@@ -109,11 +109,21 @@ class LyricsClient(private val http: AudioHttp) {
         getSmall(http, url, headers, abort, MAX_BYTES, Validation::isLyricsUrl)?.let { (_, bytes) ->
             val json = JSONObject(String(bytes, Charsets.UTF_8))
             fun text(name: String) = (json.opt(name) as? String)?.takeIf { it.isNotBlank() }
+            // The words of another recording would be wrong or out of time.
+            val seconds = json.optDouble("duration")
+            if (!same(json, "trackName", track) || !same(json, "artistName", artist) ||
+                (duration != null && !seconds.isNaN() && Math.abs(seconds - duration) > 3)) return@let null
             val lyrics = Lyrics(text("syncedLyrics"), text("plainLyrics"))
             lyrics.takeIf { it.synced != null || it.plain != null }
         }
     } catch (error: Exception) {
         null
+    }
+
+    private fun same(json: JSONObject, name: String, wanted: String): Boolean {
+        val found = plain(json.opt(name) as? String ?: return true)
+        val expected = plain(wanted)
+        return found.isEmpty() || expected.isEmpty() || found in expected || expected in found
     }
 
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")

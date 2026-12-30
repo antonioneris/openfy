@@ -37,6 +37,7 @@ export async function buildCarLibrary(tracks: Track[], playlists: Playlist[], au
     sent.push({
       trackId: track.id, audioFile: track.audioFile, ...(videoId && { videoId }),
       title: track.title, artist: track.artist, album: track.album,
+      ...(track.albumArtist && { albumArtist: track.albumArtist }),
       duration: positive(track.duration),
       ...(track.trackNumber !== undefined && { trackNumber: track.trackNumber }),
       favorite: !!track.isFavorite, playCount: positive(track.playCount), lastPlayed: positive(track.lastPlayed),

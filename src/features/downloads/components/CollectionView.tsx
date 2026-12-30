@@ -41,6 +41,7 @@ function toRequest(page: NativeCollectionPage, song: NativeSong): DownloadReques
     name: song.name,
     artist: song.artist.name || page.artist.name || 'Artista Desconhecido',
     album: album ? page.name : song.album?.name || 'Singles',
+    ...(album && { albumArtist: page.artist.name || song.artist.name }),
     coverUrl: album ? lastThumbnail(page) || lastThumbnail(song) : lastThumbnail(song) || lastThumbnail(page),
     duration: song.duration,
   };
@@ -249,6 +250,12 @@ export const CollectionView: React.FC = () => {
         {action}
       </button>
 
+      {!isAlbum && (
+        <p className={styles.empty} role="note">
+          Playlist criada por {page.artist.name || 'outra pessoa'}: pode ter músicas de vários artistas. Para baixar só o
+          disco original, escolha o resultado em Álbuns.
+        </p>
+      )}
       {page.skipped > 0 && (
         <p className={styles.empty} role="note">
           {page.skipped} {page.skipped === 1 ? 'item ficou de fora' : 'itens ficaram de fora'} (removido, privado ou repetido).

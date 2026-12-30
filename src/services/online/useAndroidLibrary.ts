@@ -61,7 +61,7 @@ export function useAndroidLibrary(
       const { current, library } = latest.current;
       const active = library.getTracks().find(track => track.id === current?.id)?.audioFile ?? current?.audioFile;
       const items = downloads.slice(i, i + 50).filter(track => track.audioFile !== active)
-        .map(({ audioFile, title, artist, album }) => ({ audioFile: audioFile!, title, artist, album }));
+        .map(({ audioFile, title, artist, album, albumArtist }) => ({ audioFile: audioFile!, title, artist: albumArtist || artist, album }));
       if (items.length) await OpenFyOnline.moveDownloads({ items });
     }
     if (generation === session.current.generation) schedule();

@@ -12,7 +12,9 @@ data class DownloadRequest(
     val album: String,
     val coverUrl: String,
     val duration: Long?,
-    val allowWebm: Boolean
+    val allowWebm: Boolean,
+    /** Who the album belongs to; empty for a loose song. */
+    val albumArtist: String = ""
 )
 
 /** A finished download. Only file names are kept; URIs are built when sent. */
@@ -74,9 +76,14 @@ class DownloadQueue(
     file: File,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val jitter: () -> Double = { Math.random() },
-    private val parallel: Int = MAX_PARALLEL,
+    parallel: Int = DEFAULT_PARALLEL,
     private val onChange: (Job) -> Unit = {}
 ) {
+    /** How many jobs run at once; lowering it lets the running ones finish. */
+    @Volatile
+    var parallel = parallel.coerceIn(1, MAX_PARALLEL)
+        set(value) { field = value.coerceIn(1, MAX_PARALLEL) }
+
     private val disk = QueueFile(file)
     private val jobs = LinkedHashMap<String, Job>()
     private val collections = LinkedHashMap<String, DownloadCollection>()
@@ -504,8 +511,9 @@ class DownloadQueue(
     }
 
     companion object {
-        /** Two keeps a slow song from holding the rest without looking like abuse. */
-        const val MAX_PARALLEL = 2
+        const val DEFAULT_PARALLEL = 4
+        /** The most the settings offer: more only brings YouTube's limits sooner. */
+        const val MAX_PARALLEL = 8
         const val MAX_ATTEMPTS = 4
         const val MAX_JOBS = 10_000
         const val MAX_COLLECTIONS = 200
@@ -534,6 +542,7 @@ object JobJson {
         .put("coverUrl", value.coverUrl)
         .put("duration", orNull(value.duration))
         .put("allowWebm", value.allowWebm)
+        .put("albumArtist", value.albumArtist)
 
     private fun errorData(value: ErrorData) = JSONObject().apply {
         value.detail?.let { put("detail", it) }

@@ -21,13 +21,16 @@ export const isOutsideLibrary = (track: Track) => !track.filePath;
 
 const isDownloading = (track: Track) => !track.audioFile && !!track.videoId && isOutsideLibrary(track);
 
+const text = (value: string | undefined) => String(value ?? '').slice(0, 1000);
+
 function toItem({ itemId, track }: Entry): NativeQueueItem[] {
   if (!track.audioFile && !isDownloading(track)) return [];
   return [{
     itemId, trackId: track.id, audioFile: track.audioFile ?? '',
     ...(!track.audioFile && { videoId: track.videoId }),
-    title: track.title, artist: track.artist, album: track.album,
-    duration: Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0,
+    // Validated natively, where one bad row refuses the whole queue.
+    title: text(track.title), artist: text(track.artist), album: text(track.album),
+    duration: Number.isFinite(track.duration) ? Math.min(86_400, Math.max(0, track.duration)) : 0,
   }];
 }
 
@@ -47,6 +50,8 @@ interface PlayerAccess {
   copy(id: string): Promise<void>;
   missing(track: Track): void;
   failed(error: unknown): void;
+  /** A song was chosen and the native side refused to play it. */
+  refused(error: unknown): void;
 }
 
 export function createNativePlayer(access: PlayerAccess) {
@@ -185,6 +190,9 @@ export function createNativePlayer(access: PlayerAccess) {
       let result: NativePlayerState;
       try {
         result = await OpenFyOnline.setQueue({ items, index, position: 0, play });
+      } catch (error) {
+        if (play) access.refused(error);
+        throw error;
       } finally {
         writes--;
       }

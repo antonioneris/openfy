@@ -32,6 +32,7 @@ const toNative = (request: DownloadRequest, allowWebm: boolean): NativeDownloadR
   title: request.name,
   artist: request.artist,
   album: request.album,
+  ...(request.albumArtist && { albumArtist: request.albumArtist }),
   coverUrl: request.coverUrl,
   duration: request.duration,
   allowWebm,

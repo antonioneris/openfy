@@ -3,6 +3,8 @@ export interface Track {
   title: string;
   artist: string;
   album: string;
+  /** Who the album belongs to, when known; `artist` is who sings this track. */
+  albumArtist?: string;
   duration: number; // in seconds
   trackNumber?: number;
   year?: number;

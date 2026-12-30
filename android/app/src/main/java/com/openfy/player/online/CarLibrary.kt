@@ -23,9 +23,11 @@ data class CarTrack(
     val lastPlayed: Long,
     val coverKey: String,
     /** Address of the cover, for a download the page has not saved yet. */
-    val coverUrl: String = ""
+    val coverUrl: String = "",
+    /** Who the album belongs to, when known. */
+    val albumArtist: String = ""
 ) {
-    val searchText: String by lazy { plain("$title $artist $album") }
+    val searchText: String by lazy { plain("$title $artist $album $albumArtist") }
 }
 
 data class CarPlaylist(val id: String, val name: String, val trackIds: List<String>)
@@ -126,7 +128,7 @@ class CarLibrary(
             CarTrack(
                 downloadId(result.file.audioFile), result.file.audioFile, job.videoId, request.title,
                 request.artist, request.album, (result.duration ?: request.duration ?: 0L).toDouble(),
-                0, false, 0, 0, "", request.coverUrl
+                0, false, 0, 0, "", request.coverUrl, request.albumArtist
             )
         }
         val tracks = (saved.tracks + downloads).map { track ->
@@ -241,7 +243,7 @@ class CarLibrary(
                     Validation.flag(row, "favorite"),
                     Validation.number(row, "playCount", max.toDouble()).toLong(),
                     Validation.number(row, "lastPlayed", max.toDouble()).toLong(),
-                    key
+                    key, "", if (row.isNull("albumArtist")) "" else Validation.text(row, "albumArtist")
                 )
             }
             val playlists = List(lists.length()) { i ->
@@ -263,6 +265,7 @@ class CarLibrary(
                     .put("artist", it.artist).put("album", it.album).put("duration", it.duration)
                     .put("trackNumber", it.trackNumber).put("favorite", it.favorite)
                     .put("playCount", it.playCount).put("lastPlayed", it.lastPlayed).put("coverKey", it.coverKey)
+                    .put("albumArtist", it.albumArtist)
             }))
             .put("playlists", JSONArray(value.playlists.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("trackIds", JSONArray(it.trackIds))

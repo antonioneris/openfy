@@ -28,6 +28,8 @@ export interface DownloadRequest {
   name: string;
   artist: string;
   album: string;
+  /** Who the album belongs to; absent for a loose song. */
+  albumArtist?: string;
   coverUrl: string;
   /** Seconds. */
   duration: number | null;

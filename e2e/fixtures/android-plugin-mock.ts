@@ -126,6 +126,7 @@ export interface NativeState {
   calls: [string, Record<string, unknown>][];
   files: string[];
   musicFolder?: MusicFolder;
+  downloadLimit?: number;
   paths?: Record<string, string>;
   backup?: LibraryBackup;
   revision?: string;
@@ -186,7 +187,7 @@ export async function installPlugin(page: Page, {
     type State = {
       player?: Player; listening: NativeListening[]; sizes: Record<string, number>;
       calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[];
-      musicFolder?: MusicFolder; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
+      musicFolder?: MusicFolder; downloadLimit?: number; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
       collections: Collection[]; forgottenCollections: string[];
       carLibrary?: CarLibrary; carCovers: string[]; libraryChanges: NativeLibraryChange[];
     };
@@ -700,6 +701,11 @@ export async function installPlugin(page: Page, {
           ));
           return { folder: { name: state.musicFolder.name, files }, backup: state.backup ?? null, revision: state.revision };
         });
+      },
+      async getDownloadLimit() { return { limit: load().downloadLimit ?? 4 }; },
+      async setDownloadLimit({ limit }) {
+        update(state => { state.downloadLimit = limit as number; });
+        return { limit };
       },
       async minimizeApp() {},
       async removeListener({ callbackId }) { callbacks.delete(String(callbackId)); },

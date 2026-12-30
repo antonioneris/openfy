@@ -153,7 +153,7 @@ interface MediaLibraryContextType {
   removeTrackFromPlaylist: (playlistId: string, trackId: string, index?: number) => Promise<void>;
   toggleTrackFavorite: (trackId: string) => Promise<void>;
   deleteTrack: (trackId: string) => Promise<void>;
-  deleteAlbum: (albumName: string) => Promise<void>;
+  deleteAlbum: (albumTracks: Track[]) => Promise<void>;
   updateTrackMetadata: (trackId: string, metadata: Partial<Track>) => Promise<boolean>;
   updatePlaylistMetadata: (playlistId: string, metadata: Partial<Playlist>) => Promise<boolean>;
 
@@ -308,6 +308,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     },
     noSpace: () => { void showAlert('Sem espaço', errorMessage({ code: 'NO_SPACE' })); },
     missing: track => { void showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo. Importe o arquivo novamente.`); },
+    refused: error => { void showAlert('Erro de Reprodução', errorMessage(error)); },
     error: (track, error) => {
       if (error.code === 'NOT_FOUND' && track.videoId) void offerDownloadAgain(track, playRequestRef.current);
       else if (error.code === 'NOT_FOUND') void showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo. Importe o arquivo novamente.`);
@@ -1457,8 +1458,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     await showAlert('Música Excluída', `A música "${track.title}" foi excluída com sucesso.`);
   };
 
-  const deleteAlbum = async (albumName: string) => {
-    const albumTracks = tracks.filter(t => t.album.toLowerCase() === albumName.toLowerCase());
+  const deleteAlbum = async (albumTracks: Track[]) => {
     if (albumTracks.length === 0) return;
 
     // Check if any of these tracks belong to any playlist
@@ -1605,6 +1605,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (!track) return false;
 
       const updatedTrack = { ...track, ...metadata };
+      // Renamed by hand: the album it was downloaded with no longer applies.
+      if (updatedTrack.artist !== track.artist || updatedTrack.album !== track.album) updatedTrack.albumArtist = undefined;
       const updatedTracks = tracks.map(t => (t.id === trackId ? updatedTrack : t));
       setTracks(updatedTracks);
       await saveLibraryToCache(updatedTracks, folders);

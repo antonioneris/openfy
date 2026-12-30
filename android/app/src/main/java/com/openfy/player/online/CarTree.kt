@@ -109,7 +109,7 @@ class CarTree(private val library: CarSnapshot, private val random: Random = Ran
             return hit?.let { play(listOf(it)) }
         }
         if (!album.isNullOrBlank()) {
-            return play(songs(part(ALBUM, plain(album)))?.filter { singer in plain(it.artist) })
+            return play(named(plain(album), singer))
         }
         if (singer.isNotEmpty()) return play(songs(part(ARTIST, singer)))
         library.playlists.find { plain(it.name) == wanted }?.let { list ->
@@ -118,7 +118,7 @@ class CarTree(private val library: CarSnapshot, private val random: Random = Ran
         if (wanted == "musicas curtidas" || wanted == "curtidas") play(songs(LIKED))?.let { return it }
         library.tracks.filter { plain(it.title) == wanted }.maxByOrNull { it.playCount }?.let { return play(listOf(it)) }
         play(songs(part(ARTIST, wanted)))?.let { return it }
-        play(songs(part(ALBUM, wanted)))?.let { return it }
+        play(named(wanted))?.let { return it }
         return play(found(query).take(1))
     }
 
@@ -132,8 +132,24 @@ class CarTree(private val library: CarSnapshot, private val random: Random = Ran
             .take(10).map(::item).toList()
     }
 
+    /** Same rule as groupAlbums in albums.ts: a download never joins another artist's album of the same name. */
+    private fun owner(track: CarTrack, local: Map<String, String>) = when {
+        track.albumArtist.isNotBlank() -> plain(track.albumArtist)
+        track.videoId != null -> plain(track.artist)
+        else -> local[plain(track.album)].orEmpty()
+    }
+
+    /** The biggest album of that name, of this singer when one is given. */
+    private fun named(name: String, singer: String = ""): List<CarTrack>? =
+        albums.filterKeys { it.substringBefore('|') == name }.values
+            .filter { tracks -> singer.isEmpty() || tracks.any { singer in plain(it.artist) || singer in plain(it.albumArtist) } }
+            .maxByOrNull { it.size }
+
     private val albums: Map<String, List<CarTrack>> by lazy {
-        library.tracks.filter { it.album.isNotBlank() }.groupBy { plain(it.album) }
+        val local = library.tracks.filter { it.albumArtist.isBlank() && it.videoId == null }
+            .groupBy({ plain(it.album) }, { plain(it.artist) })
+            .mapValues { (_, singers) -> singers.distinct().singleOrNull().orEmpty() }
+        library.tracks.filter { it.album.isNotBlank() }.groupBy { plain(it.album) + "|" + owner(it, local) }
             .mapValues { (_, tracks) -> tracks.sortedWith(compareBy({ it.trackNumber }, { plain(it.title) })) }
     }
 
@@ -185,7 +201,7 @@ class CarTree(private val library: CarSnapshot, private val random: Random = Ran
 
     private fun album(key: String, tracks: List<CarTrack>): CarNode {
         val names = tracks.map { it.artist }.distinctBy(::plain)
-        return CarNode(part(ALBUM, key), tracks.first().album, names.singleOrNull() ?: "Vários artistas",
+        return CarNode(part(ALBUM, key), tracks.first().album, tracks.first().albumArtist.ifBlank { null } ?: names.singleOrNull() ?: "Vários artistas",
             browsable = true, coverKey = cover(tracks))
     }
 

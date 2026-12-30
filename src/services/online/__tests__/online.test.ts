@@ -125,6 +125,17 @@ describe('saveDownloads', () => {
     ]);
   });
 
+  it('moves a song downloaded alone into its album when the album is downloaded', async () => {
+    const alone = track('Baixadas/[otherothero].m4a', { videoId: 'otherothero', audioFile: 'otherothero.m4a', album: 'Singles' });
+    const { state, access } = library([alone]);
+    await saveDownloads(access, [{ ...job, request: { ...request, artist: 'Guest', album: 'Disc', albumArtist: 'Band' } }],
+      [{ ...list, type: 'ALBUM', name: 'Disc', artist: 'Band' }]);
+    expect(state.tracks).toMatchObject([
+      { album: 'Disc', albumArtist: 'Band', trackNumber: 1 },
+      { artist: 'Guest', album: 'Disc', albumArtist: 'Band', trackNumber: 2 },
+    ]);
+  });
+
   it('numbers the tracks of an album and creates no playlist', async () => {
     const { state, access } = library([]);
     await saveDownloads(access, [{ ...job, request: { ...request, album: 'Disc' } }],

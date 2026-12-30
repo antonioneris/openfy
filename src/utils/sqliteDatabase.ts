@@ -81,7 +81,8 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
         genre TEXT,
         videoId TEXT,
         audioFile TEXT,
-        audioHash TEXT
+        audioHash TEXT,
+        albumArtist TEXT
       );
       CREATE TABLE IF NOT EXISTS folders (
         name TEXT PRIMARY KEY
@@ -107,6 +108,7 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
     try { db.run("ALTER TABLE tracks ADD COLUMN videoId TEXT;"); } catch { /* column may already exist */ }
     try { db.run("ALTER TABLE tracks ADD COLUMN audioFile TEXT;"); } catch { /* column may already exist */ }
     try { db.run("ALTER TABLE tracks ADD COLUMN audioHash TEXT;"); } catch { /* column may already exist */ }
+    try { db.run("ALTER TABLE tracks ADD COLUMN albumArtist TEXT;"); } catch { /* column may already exist */ }
     try { db.run("ALTER TABLE playlists ADD COLUMN ytPlaylistId TEXT;"); } catch (_e) { /* column may already exist */ }
     try { db.run("ALTER TABLE playlists ADD COLUMN coverUrl TEXT;"); } catch (_e) { /* column may already exist */ }
   } catch (err) {
@@ -156,8 +158,8 @@ export async function saveTracksToSQLite(tracks: Track[], folders: string[], kee
       INSERT OR REPLACE INTO tracks (
         id, title, artist, album, duration, trackNumber, year, coverArt, 
         embeddedLyrics, fileName, filePath, lastModified, hasLrcFile, lrcContent,
-        playCount, lastPlayed, isFavorite, genre, videoId, audioFile, audioHash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        playCount, lastPlayed, isFavorite, genre, videoId, audioFile, audioHash, albumArtist
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
 
     uniqueTracks.forEach(t => {
@@ -188,7 +190,8 @@ export async function saveTracksToSQLite(tracks: Track[], folders: string[], kee
         t.genre || null,
         t.videoId || null,
         t.audioFile || null,
-        t.audioHash || null
+        t.audioHash || null,
+        t.albumArtist || null
       ]);
     });
     insertTrack.free();
@@ -257,7 +260,8 @@ export async function loadTracksFromSQLite(): Promise<{ tracks: Track[]; folders
         genre: (row.genre as string) || undefined,
         videoId: (row.videoId as string) || undefined,
         audioFile: (row.audioFile as string) || undefined,
-        audioHash: (row.audioHash as string) || undefined
+        audioHash: (row.audioHash as string) || undefined,
+        albumArtist: (row.albumArtist as string) || undefined
       });
     }
   } catch (err) {
@@ -522,6 +526,12 @@ export async function updateTrackMetadataInSQLite(
     if (fields.coverArt !== undefined) {
       sets.push('coverArt = ?');
       values.push(fields.coverArt);
+    }
+
+    if (fields.artist !== undefined && fields.album !== undefined) {
+      // Renamed by hand: the album it was downloaded with no longer applies.
+      sets.push('albumArtist = CASE WHEN artist = ? AND album = ? THEN albumArtist END');
+      values.push(fields.artist, fields.album);
     }
 
     if (sets.length === 0) return true;

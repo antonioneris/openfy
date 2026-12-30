@@ -23,7 +23,12 @@ class OnlineGraph private constructor(context: Context) {
     /** Plugin and service register here; called with the queue locked, so only hand off. */
     val jobListeners = java.util.concurrent.CopyOnWriteArrayList<(Job) -> Unit>()
 
-    private val queue = DownloadQueue(File(context.noBackupFilesDir, "download-queue.json")) { job ->
+    val settings = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+
+    private val queue = DownloadQueue(
+        File(context.noBackupFilesDir, "download-queue.json"),
+        parallel = settings.getInt("downloads", DownloadQueue.DEFAULT_PARALLEL)
+    ) { job ->
         jobListeners.forEach { it(job) }
     }
 
@@ -33,8 +38,6 @@ class OnlineGraph private constructor(context: Context) {
     val thumbnails = Thumbnails(File(context.cacheDir, "car-thumbnails"), UrlConnectionAudioHttp())
     val saved = SavedQueue(File(context.noBackupFilesDir, SavedQueue.FILE))
     val online = CarOnline(catalog, queue, store, library, carWorker, { DownloadService.start(context) })
-
-    val settings = context.getSharedPreferences("player", Context.MODE_PRIVATE)
 
     /** True while a player lives, which can then run downloads the system refuses a service for. */
     @Volatile

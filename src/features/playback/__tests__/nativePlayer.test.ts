@@ -39,7 +39,7 @@ function setup() {
     return state;
   });
   const player = createNativePlayer({
-    tracks: () => tracks, autoplay: () => true, publish, failed, copy, missing: jest.fn(), next: jest.fn(),
+    tracks: () => tracks, autoplay: () => true, publish, failed, refused: jest.fn(), copy, missing: jest.fn(), next: jest.fn(),
   });
   return { player, publish, tracks, failed, copy };
 }

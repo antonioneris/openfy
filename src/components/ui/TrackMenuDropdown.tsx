@@ -1,3 +1,4 @@
+import { albumOf } from '../../utils/albums';
 import { buildRadio } from '../../utils/recommendations';
 import { Radio } from 'lucide-react';
 import { useRef, useLayoutEffect, useState } from 'react';
@@ -294,7 +295,7 @@ function TrackMenuDropdown({ trackId, anchor, onRemove, onClose }: TrackMenuButt
 
           {track.album && (
             <button className="add-playlist-item" onClick={() => {
-              setView('album', { name: track.album });
+              setView('album', { id: albumOf(tracks, track)?.key, name: track.album });
               onClose();
             }}>
               <Disc size={16} className="icon" />

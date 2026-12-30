@@ -146,6 +146,8 @@ export interface NativeDownloadRequest {
   title: string;
   artist: string;
   album: string;
+  /** Who the album belongs to, when known. */
+  albumArtist?: string;
   /** https cover on a Google image host, or empty. */
   coverUrl: string;
   /** Seconds. */
@@ -220,6 +222,8 @@ export interface BackupTrack {
   title?: string;
   artist?: string;
   album?: string;
+  /** Who the album belongs to, when known. */
+  albumArtist?: string;
   duration?: number;
   lyrics?: string;
   missing?: boolean;
@@ -316,6 +320,8 @@ export interface CarTrack {
   title: string;
   artist: string;
   album: string;
+  /** Who the album belongs to, when known. */
+  albumArtist?: string;
   /** Seconds; 0 when unknown. */
   duration: number;
   trackNumber?: number;
@@ -364,6 +370,9 @@ export interface OpenFyOnlinePlugin {
     /** Stored in the same write as the requests; replaces one with the same id. */
     collection?: NativeCollection;
   }): Promise<void>;
+  /** How many songs download at once, 1 to 8; kept on the native side. */
+  getDownloadLimit(): Promise<{ limit: number }>;
+  setDownloadLimit(options: { limit: number }): Promise<{ limit: number }>;
   /** Every job and collection not yet acknowledged, in queue order. */
   listDownloads(): Promise<{ jobs: NativeJob[]; collections: NativeCollection[] }>;
   /** Stops and forgets queued, running or failed jobs, deleting partial files. */

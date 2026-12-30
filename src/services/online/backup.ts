@@ -14,9 +14,10 @@ export function makeBackup(tracks: Track[], playlists: Playlist[]): LibraryBacku
       lastPlayed: track.lastPlayed ?? 0,
     };
     if (track.audioFile && track.videoId) {
-      const { title, artist, album, duration, audioFile, videoId, lrcContent } = track;
+      const { title, artist, album, albumArtist, duration, audioFile, videoId, lrcContent } = track;
       rows.push({
         ...stats, title, artist, album, duration, audioFile, videoId,
+        ...(albumArtist && { albumArtist }),
         ...(lrcContent && lrcContent.length <= 16000 && { lyrics: lrcContent }),
       });
     } else if (track.filePath.startsWith(importPrefix)) {
@@ -33,13 +34,13 @@ export function makeBackup(tracks: Track[], playlists: Playlist[]): LibraryBacku
 }
 
 function downloaded(row: BackupTrack): Track | undefined {
-  const { videoId, audioFile, title, artist, album, duration, lyrics } = row;
+  const { videoId, audioFile, title, artist, album, albumArtist, duration, lyrics } = row;
   if (!videoId || !/^[\w-]{11}$/.test(videoId) || !audioFile ||
       ![videoId + '.m4a', videoId + '.webm'].includes(audioFile)) return;
   const fileName = '[' + videoId + '].' + audioFile.split('.')[1];
   const filePath = downloadPrefix + fileName;
   return {
-    id: filePath, filePath, fileName, title: title ?? '', artist: artist ?? '', album: album ?? '',
+    id: filePath, filePath, fileName, title: title ?? '', artist: artist ?? '', album: album ?? '', albumArtist,
     duration: duration ?? 0, audioFile, videoId, lastModified: Date.now(),
     coverArt: 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg',
     lrcContent: lyrics, hasLrcFile: !!lyrics,

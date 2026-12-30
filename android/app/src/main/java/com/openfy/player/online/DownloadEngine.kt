@@ -38,6 +38,12 @@ class DownloadEngine(
         }
     }
 
+    /** How many songs download at once; more places open at once if something is running. */
+    fun limit(parallel: Int) {
+        queue.parallel = parallel
+        if (synchronized(lock) { slots > 0 }) fill()
+    }
+
     /** Stops after putting the running jobs back in line, until [start] is called. */
     fun pause() {
         synchronized(lock) { paused = true }
@@ -81,7 +87,7 @@ class DownloadEngine(
         val wanted = synchronized(lock) { if (paused) 0 else queue.readyCount() }
         repeat(wanted) {
             synchronized(lock) {
-                if (slots >= DownloadQueue.MAX_PARALLEL) return true
+                if (slots >= queue.parallel) return true
                 slots++
             }
             worker.execute { drain() }
@@ -129,7 +135,8 @@ class DownloadEngine(
             val words = lyrics.fetch(
                 request.title, request.artist, request.album, download.duration ?: request.duration, run.abort
             )
-            store.move(MoveItem(download.file.audioFile, request.title, request.artist, request.album))
+            store.move(MoveItem(download.file.audioFile, request.title,
+                request.albumArtist.ifEmpty { request.artist }, request.album))
             val result = DownloadResult(download.file, download.itag, download.duration, cover?.name, words)
             if (!queue.complete(run, result)) discard(request.videoId, downloaded)
         } catch (error: Throwable) {

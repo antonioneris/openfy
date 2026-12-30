@@ -18,6 +18,7 @@ type Options = {
   noSpace(): void;
   missing(track: Track): void;
   error(track: Track, error: NativePlayerError): void;
+  refused(error: unknown): void;
 };
 
 export function useNativePlayer(options: Options) {
@@ -43,6 +44,7 @@ export function useNativePlayer(options: Options) {
     copy: copies.prioritize,
     missing: track => { if (!copies.full) latest.get().missing(track); },
     failed: error => console.error('Erro no player nativo:', error),
+    refused: error => latest.get().refused(error),
   }));
 
   useEffect(() => {

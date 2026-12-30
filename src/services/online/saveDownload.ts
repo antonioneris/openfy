@@ -65,10 +65,10 @@ async function loadCovers(jobs: FinishedJob[]): Promise<Map<string, string | und
   return covers;
 }
 
-/** Position of each song of the albums being downloaded, for their track numbers. */
-function albumPositions(collections: NativeCollection[]): Map<string, { album: string; number: number }> {
+/** Album and position of each song of the albums being downloaded. */
+function albumPositions(collections: NativeCollection[]): Map<string, { album: string; artist: string; number: number }> {
   return new Map(collections.filter(c => c.type === 'ALBUM').flatMap(c =>
-    c.videoIds.map((videoId, index) => [videoId, { album: c.name, number: index + 1 }] as const)));
+    c.videoIds.map((videoId, index) => [videoId, { album: c.name, artist: c.artist, number: index + 1 }] as const)));
 }
 
 /** The downloaded track of a job: a new one, or the existing one pointing at the new file. */
@@ -86,6 +86,7 @@ function toTrack(
     return {
       ...existing,
       audioFile: result.audioFile,
+      albumArtist: existing.albumArtist ?? (existing.album === request.album ? request.albumArtist : undefined),
       duration: result.duration ?? existing.duration,
       coverArt: existing.coverArt ?? cover,
       lrcContent: existing.lrcContent || lyrics,
@@ -100,6 +101,7 @@ function toTrack(
     title: request.title,
     artist: request.artist,
     album: request.album,
+    albumArtist: request.albumArtist,
     duration: result.duration ?? request.duration ?? 0,
     trackNumber,
     coverArt: cover,
@@ -195,6 +197,17 @@ export async function saveDownloads(
     const track = toTrack(job, existing.get(videoId), covers.get(videoId),
       position?.album === album ? position.number : undefined);
     changed.set(track.id, track);
+  }
+  // A song first downloaded alone joins the album once the whole album is downloaded.
+  for (const old of [...existing.values(), ...changed.values()]) {
+    const track = changed.get(old.id) ?? old;
+    const position = positions.get(track.videoId!);
+    if (position && track.album === 'Singles') {
+      changed.set(track.id, {
+        ...track,
+        album: position.album, albumArtist: position.artist || track.artist, trackNumber: position.number,
+      });
+    }
   }
 
   const oldTracks = library.getTracks();

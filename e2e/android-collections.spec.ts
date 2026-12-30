@@ -105,6 +105,39 @@ test('search results open playlists and albums; an album makes no playlist', asy
   await expect(page.locator('tbody tr td:nth-child(2)')).toContainText(ORDER);
 });
 
+test('the number of simultaneous downloads is chosen in the settings and kept', async ({ page }) => {
+  const open = async () => {
+    await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
+    return page.getByRole('group', { name: 'Downloads simultâneos' });
+  };
+  let group = await open();
+  await expect(group.getByRole('button', { name: '4' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(group.getByRole('button')).toHaveText(['1', '2', '4', '5', '8']);
+  await group.getByRole('button', { name: '8' }).click();
+  await expect(group.getByRole('button', { name: '8' })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, 'downloads-simultaneos');
+  await page.reload();
+  group = await open();
+  await expect(group.getByRole('button', { name: '8' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('albums of the same name from two bands stay apart in the library', async ({ page }) => {
+  await page.evaluate(({ requests }) => {
+    (window as unknown as NativeWindow).__native.carDownload(requests as never, undefined as never);
+  }, { requests: ['Banda Um', 'Banda Dois'].map((artist, index) => ({
+    videoId: `mesmonome0${index}`, title: `Faixa ${index}`, artist, album: 'Mesmo Nome', albumArtist: artist,
+    coverUrl: '', duration: 60, allowWebm: true,
+  })) });
+  await nav(page, 'Sua biblioteca');
+  for (const [artist, title] of [['Banda Um', 'Faixa 0'], ['Banda Dois', 'Faixa 1']]) {
+    await nav(page, 'Sua biblioteca');
+    await page.getByText(`Álbum • ${artist}`).locator('visible=true').first().click();
+    await expect(page.getByRole('heading', { name: 'Mesmo Nome', level: 1 })).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr')).toContainText(title);
+  }
+});
+
 test('private lists, mixes, song links and Spotify are explained', async ({ page }) => {
   await paste(page, 'https://music.youtube.com/playlist?list=PLprivada0000001');
   await expect(page.getByRole('alert')).toContainText('deixe-a como não listada ou pública');

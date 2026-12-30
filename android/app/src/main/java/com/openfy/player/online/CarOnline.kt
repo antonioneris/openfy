@@ -120,7 +120,7 @@ class CarOnline(
             val page = page(listId)
             if (page.tracks.isEmpty()) return false
             queue.enqueue(
-                page.tracks.map { request(it, albumOf(page)) },
+                page.tracks.map { request(it, albumOf(page), ownerOf(page)) },
                 DownloadCollection(listId, page.type, page.name, page.artistName, cover(page.thumbnails),
                     page.tracks.map { it.videoId })
             )
@@ -177,22 +177,24 @@ class CarOnline(
     private fun page(listId: String): CollectionPage {
         synchronized(pages) { pages[listId] }?.let { return it }
         val page = catalog.collection(listId)
-        page.tracks.forEach { remember(it, albumOf(page)) }
+        page.tracks.forEach { remember(it, albumOf(page), ownerOf(page)) }
         synchronized(pages) { pages[listId] = page }
         return page
     }
 
     private fun albumOf(page: CollectionPage) = if (page.type == "ALBUM") page.name else ""
 
-    private fun remember(song: SongResult, album: String) = synchronized(requests) {
+    private fun ownerOf(page: CollectionPage) = if (page.type == "ALBUM") page.artistName else ""
+
+    private fun remember(song: SongResult, album: String, owner: String = "") = synchronized(requests) {
         val known = requests[song.videoId]
         if (known == null || known.coverUrl.isEmpty() || known.album.isEmpty()) {
-            requests[song.videoId] = request(song, album)
+            requests[song.videoId] = request(song, album, owner)
         }
     }
 
-    private fun request(song: SongResult, album: String) = DownloadRequest(
-        song.videoId, song.name, song.artistName, album, cover(song.thumbnails), song.duration, true
+    private fun request(song: SongResult, album: String, owner: String = "") = DownloadRequest(
+        song.videoId, song.name, song.artistName, album, cover(song.thumbnails), song.duration, true, owner
     )
 
     private fun cover(items: List<Thumbnail>) = items.lastOrNull()?.url?.takeIf(Validation::isImageUrl).orEmpty()

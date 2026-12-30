@@ -8,9 +8,11 @@ import {
   Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal, Car
 } from 'lucide-react';
 import { appVersion, platformName, releaseNotes } from '../../../appInfo';
+import { groupAlbums } from '../../../utils/albums';
 import { canImportFolder } from '../../../utils/folderImport';
 import { OpenFyOnline, type MusicFolder } from '../../../services/online/nativePlugin';
 import { folderChanged } from '../../../services/online/useAndroidLibrary';
+import { DownloadLimit } from './DownloadLimit';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
 import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
@@ -106,7 +108,7 @@ export const SettingsView: React.FC = () => {
   };
 
   // Compute stats
-  const uniqueAlbums = new Set(tracks.map(t => t.album.toLowerCase())).size;
+  const uniqueAlbums = groupAlbums(tracks).length;
   const uniqueArtists = new Set(tracks.map(t => t.artist.toLowerCase())).size;
 
   const handleRemoveFolder = async (folderName: string) => {
@@ -311,6 +313,8 @@ export const SettingsView: React.FC = () => {
           directory="true"
         />
       </div>}
+
+      {activeTab === 'library' && isAndroid() && hasNativePlugin() && <DownloadLimit />}
 
       {activeTab === 'playback' && (
         <button className={styles.autoplay} role="switch" aria-label="Tocar sugestões ao fim da fila"

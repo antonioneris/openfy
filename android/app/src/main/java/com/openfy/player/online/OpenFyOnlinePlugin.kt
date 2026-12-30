@@ -297,6 +297,20 @@ class OpenFyOnlinePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getDownloadLimit(call: PluginCall) = answer(call) {
+        JSObject().put("limit", graph.engine.queue.parallel)
+    }
+
+    @PluginMethod
+    fun setDownloadLimit(call: PluginCall) = answer(call) {
+        val limit = Validation.integer(call.data, "limit", DownloadQueue.MAX_PARALLEL.toLong()).toInt()
+        if (limit < 1) Validation.invalid("limit")
+        graph.settings.edit().putInt("downloads", limit).apply()
+        graph.engine.limit(limit)
+        JSObject().put("limit", limit)
+    }
+
+    @PluginMethod
     fun moveDownloads(call: PluginCall) = answer(call) {
         val items = Validation.moveItems(call.data.optJSONArray("items"))
         for (item in items) {

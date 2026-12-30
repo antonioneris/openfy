@@ -57,6 +57,7 @@ object LibraryBackup {
                 clean.put("audioFile", file).put("videoId", video)
                     .put("title", text(row, "title")).put("artist", text(row, "artist"))
                     .put("album", text(row, "album")).put("duration", number(row, "duration", 86400.0))
+                if (row.has("albumArtist")) clean.put("albumArtist", text(row, "albumArtist"))
                 if (row.has("lyrics")) clean.put("lyrics", text(row, "lyrics", 16000))
                 if (fromDisk) {
                     val path = text(row, "path", 4096)

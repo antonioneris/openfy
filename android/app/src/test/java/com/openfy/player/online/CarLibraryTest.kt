@@ -153,6 +153,22 @@ class CarLibraryTest {
     }
 
     @Test
+    fun albumsOfTheSameNameStayWithTheirBand() {
+        val tree = CarSnapshot(listOf(
+            song("1", "Papercut", "Linkin Park", "Hybrid Theory", video = "videoAAAAAA").copy(albumArtist = "Linkin Park"),
+            song("2", "Outra", "DiiSTORTiiON", "Hybrid Theory", video = "videoBBBBBB").copy(albumArtist = "DiiSTORTiiON"),
+            song("3", "It's Goin' Down", "X-ecutioners", "Hybrid Theory", video = "videoCCCCCC").copy(albumArtist = "Linkin Park"),
+            song("4", "Uma", "Ana", "Festa"), song("5", "Duas", "Bia", "Festa")
+        ), emptyList(), true).tree
+        val albums = tree.children(CarTree.ALBUMS)!!
+        assertEquals(setOf("Hybrid Theory/Linkin Park", "Hybrid Theory/DiiSTORTiiON", "Festa/Vários artistas"),
+            albums.map { "${it.title}/${it.subtitle}" }.toSet())
+        val band = albums.first { it.subtitle == "Linkin Park" }
+        assertEquals(setOf("Papercut", "It's Goin' Down"), tree.children(band.id)!!.map { it.title }.toSet())
+        assertEquals(listOf("Outra"), tree.voice("hybrid theory", artist = "DiiSTORTiiON", album = "Hybrid Theory")!!.items.map { it.title })
+    }
+
+    @Test
     fun aSongPlaysTheListItWasChosenIn() {
         val album = tree.children(CarTree.ALBUMS)!!.first { it.title == "Disco" }
         val songs = tree.children(album.id)!!
