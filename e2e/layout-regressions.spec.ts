@@ -61,7 +61,8 @@ test.describe('Android', () => {
     const titleBox = (await title.boundingBox())!;
     expect(titleBox.width).toBeGreaterThan(80);
     let right = titleBox.x + titleBox.width;
-    for (const name of ['Remover dos favoritos', 'Pausar', 'Abrir tela cheia']) {
+    await checkTarget(player.getByLabel('Abrir player'));
+    for (const name of ['Remover dos favoritos', 'Pausar']) {
       const control = player.getByRole('button', { name, exact: true });
       await checkTarget(control);
       const box = (await control.boundingBox())!;
@@ -136,20 +137,21 @@ test.describe('Android', () => {
     await openLibrary(page, true);
     await page.locator('main').getByText(album, { exact: true }).tap();
     await page.locator('tbody tr').first().tap();
-    const expand = page.getByRole('button', { name: 'Abrir tela cheia' });
+    const expand = page.getByRole('button', { name: 'Abrir player' });
     await checkTarget(expand);
     await expand.tap();
-    for (const name of ['Mostrar fila de reprodução', 'Mostrar letras da música', 'Alternar repetição',
+    const player = page.getByRole('region', { name: 'Player', exact: true });
+    for (const name of ['Mostrar fila de reprodução', 'Mostrar letras da música', 'Ativar repetição',
       'Alternar ordem aleatória', 'Remover dos favoritos', 'Abrir opções da música atual']) {
-      await checkTarget(page.locator('[class*="fullscreenTvContainer"]').getByRole('button', { name }));
+      await checkTarget(player.getByRole('button', { name }));
     }
-    const controls = page.locator('[class*="fullscreenControlsBar"]');
+    const controls = player.locator('[class*="controls"]');
     const bar = (await controls.boundingBox())!;
     expect(bar.x + bar.width / 2).toBeCloseTo(180, 0);
-    await expect(controls.getByRole('slider', { name: 'Posição da música' })).toBeInViewport({ ratio: 1 });
-    const lyrics = (await page.locator('[class*="fullscreenLyricsScroll"]').boundingBox())!;
+    await expect(player.getByRole('slider', { name: 'Posição da música' })).toBeInViewport({ ratio: 1 });
+    const lyrics = (await player.getByLabel('Abrir letra').boundingBox())!;
     expect(lyrics.y + lyrics.height).toBeLessThanOrEqual(bar.y);
-    const cover = page.locator('[class*="fullscreenCoverWrapper"]');
+    const cover = page.locator('[data-player-cover]');
     await cover.evaluate(el => {
       for (const [type, clientY] of [['touchstart', 90], ['touchend', 210]] as const) {
         const touch = new Touch({ identifier: 1, target: el, clientX: 170, clientY });

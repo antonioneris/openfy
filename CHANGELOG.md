@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.3.1] - 2026-12-30
+
+- Trocar a pasta agora substitui a biblioteca: ficam só as músicas da nova pasta, e os downloads passam a ir para ela. Curtidas, contagens e playlists continuam nas músicas que também estiverem na nova pasta.
+- "Adicionar outra pasta" (computador) continua disponível para quem usa mais de uma, e o app avisa quando uma pasta não existe mais.
+- Remover uma pasta tira também as músicas dela.
+- Novo player no celular: toque em qualquer ponto da barra para abrir, com capa grande, letra, próximas músicas e artista na mesma tela.
+- "Sobre" mostra a logo, a versão e as novidades.
+
 ## [1.3.0] - 2026-12-30
 
 ### Android

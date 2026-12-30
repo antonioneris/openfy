@@ -217,120 +217,97 @@
   }
 }
 
-/* Mobile: floating mini player above the bottom nav.
-   Taking the bar out of the grid flow is required: the mobile grid has no
-   "player" area, so an in-flow bar creates implicit columns that squeeze
-   .main-view to zero width. */
-@media (max-width: 768px) {
-  .playerBar {
-    position: fixed;
-    bottom: 72px;
-    left: 8px;
-    right: 8px;
-    height: 56px;
-    background: rgba(30, 30, 30, 0.95) !important;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-    padding: 0 12px;
-    gap: 8px;
-    z-index: 997;
-  }
+.miniBar {
+  position: fixed;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  left: 8px;
+  right: 8px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px #0006;
+  touch-action: none;
+  transition: background-color 0.45s;
+  z-index: 997;
+}
 
-  .trackInfo {
-    width: auto;
-    flex: 1;
-    min-width: 0;
-  }
+.miniBar[hidden] {
+  display: none;
+}
 
-  .trackInfo > div:only-child {
-    white-space: nowrap;
-  }
+.miniBar > span {
+  padding-left: 12px;
+  font-size: 14px;
+}
 
-  .trackInfo :global(.add-to-playlist-btn) {
-    display: none;
-  }
+.miniBar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 100%;
+  background: none;
+  color: white;
+  border: none;
+  cursor: pointer;
+}
 
-  .trackArt {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-  }
+.miniBar button:last-of-type {
+  width: 50px;
+}
 
-  .trackMeta {
-    flex: 1;
-    overflow: hidden;
-  }
+.miniBar .openPlayer {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding-left: 8px;
+  gap: 10px;
+}
 
-  .trackTitle {
-    font-size: 13px;
-    font-weight: 700;
-  }
+.miniBar .trackArt {
+  width: 48px;
+  height: 48px;
+}
 
-  .trackArtist {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-  }
+.miniBar .trackTitle {
+  font-size: 15px;
+  font-weight: 700;
+  min-height: 0;
+  line-height: 21px;
+  text-decoration: none;
+}
 
-  .controls {
-    width: auto;
-    flex-shrink: 0;
-  }
+.miniBar .trackArtist {
+  position: static;
+  font-size: 13px;
+  line-height: 19px;
+  color: white;
+}
 
-  .controlButtons {
-    gap: 0;
-  }
+.miniBar::after, .miniProgress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  pointer-events: none;
+}
 
-  .controlBtn {
-    display: none;
-  }
+.miniBar::after {
+  content: '';
+  width: 100%;
+  background: #ffffff40;
+}
 
-  .controlBtn.playPause {
-    background: none;
-    color: var(--spotify-green-hover);
-  }
+.miniProgress {
+  background: white;
+  z-index: 1;
+}
 
-  /* Progress shown as a thin line at the bottom of the mini player */
-  .progressContainer {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    gap: 0;
-  }
-
-  .progressContainer > span,
-  .sliderInput,
-  .sliderThumb,
-  .sliderWrapper:hover .sliderThumb {
-    display: none;
-  }
-
-  .sliderWrapper {
-    height: 100%;
-  }
-
-  .sliderTrack {
-    height: 100%;
-    border-radius: 0;
-    background-color: rgba(255, 255, 255, 0.15);
-  }
-
-  .playerRight {
-    width: auto;
-    min-width: 0;
-    flex-shrink: 0;
-  }
-
-  .playerRight > :not(.expandBtn) {
-    display: none;
-  }
-
-  .expandBtn {
-    width: 44px;
-    height: 44px;
-    color: var(--text-base);
+@media (prefers-reduced-motion: reduce) {
+  .miniBar {
+    transition: none;
   }
 }
 
@@ -387,16 +364,6 @@
 
   .controlBtn:hover, .expandBtn:hover {
     transform: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .progressContainer .sliderWrapper {
-    height: 100%;
-  }
-
-  .playerRight:has(.expandBtn) {
-    display: flex;
   }
 }
 
@@ -507,68 +474,6 @@
 
   /* No room for it beside the seek bar; phones have volume keys. */
   .volumeContainer {
-    display: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .playerBar {
-    touch-action: none;
-    gap: 0;
-    padding-inline: 6px;
-  }
-
-  .trackInfo {
-    gap: 8px;
-  }
-
-  .trackMeta {
-    position: relative;
-  }
-
-  .trackTitle {
-    min-height: 44px;
-    line-height: 26px;
-  }
-
-  .trackArtist {
-    position: absolute;
-    bottom: 2px;
-    width: 100%;
-    pointer-events: none;
-  }
-
-  .like, .controlBtn.skip, .controlBtn.playPause {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-  }
-
-  .controlBtn:hover, .expandBtn:hover {
-    transform: none;
-  }
-
-  .controlBtn.playPause:hover {
-    color: var(--spotify-green-hover);
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .progressContainer {
-    height: 3px;
-  }
-
-  .sliderFill {
-    background-color: var(--spotify-green);
-  }
-}
-
-/* Phones: swiping the player skips, so the title gets the room. */
-@media (max-width: 480px) {
-  .controlBtn.skip {
     display: none;
   }
 }
