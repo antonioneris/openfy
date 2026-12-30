@@ -121,7 +121,8 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
  * Clears old cache tables and inserts updated track metadata and folder listings.
  * Preserves stats for existing tracks.
  */
-export async function saveTracksToSQLite(tracks: Track[], folders: string[]) {
+/** Saved play counts and likes win over the given ones, which may be old, unless keepStats is false. */
+export async function saveTracksToSQLite(tracks: Track[], folders: string[], keepStats = true) {
   const db = await getDatabase();
   if (!db) return;
   
@@ -158,7 +159,7 @@ export async function saveTracksToSQLite(tracks: Track[], folders: string[]) {
     `);
 
     uniqueTracks.forEach(t => {
-      const stats = statsMap.get(t.id) || {
+      const stats = (keepStats && statsMap.get(t.id)) || {
         playCount: t.playCount || 0,
         lastPlayed: t.lastPlayed || 0,
         isFavorite: t.isFavorite ? 1 : 0

@@ -1,3 +1,4 @@
+import { switchLibrary } from '../utils/switchLibrary';
 import { removeAddition, type Additions } from '../features/playlists/playlistOrder';
 import { useListeningHistory } from '../features/home/useListeningHistory';
 import { useToast } from '../features/ui/useToast';
@@ -126,7 +127,10 @@ interface MediaLibraryContextType {
   triggerNativeAirPlay: () => void;
   
   // Library Actions
-  scanLocalFolder: () => Promise<void>;
+  /** Adds a folder, or with replace, makes it the only one. */
+  scanLocalFolder: (replace?: boolean) => Promise<void>;
+  /** Library folders that no longer exist on this computer. */
+  missingFolders: string[];
   /** Android: pick individual audio files. */
   pickSongs: () => void;
   importLocalFiles: (files: FileList | File[], shouldSaveOffline?: boolean) => Promise<void>;
@@ -216,6 +220,9 @@ export const useMediaLibrary = () => {
   return context;
 };
 
+/** Electron only forwards the message of a file system error. */
+const isFolderMissing = (error: unknown) => /FOLDER_NOT_FOUND|ENOENT/.test(String(error));
+
 export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentView, viewParams, setView, goBack } = useNavigation();
   const { 
@@ -295,6 +302,13 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const isScanningRef = useRef(false);
   const pendingFolderSelectionRef = useRef(false);
+  const pendingReplaceRef = useRef(false);
+  const [missingFolders, setMissingState] = useState<string[]>([]);
+  const missingFoldersRef = useRef(missingFolders);
+  const setMissingFolders = (next: string[]) => {
+    missingFoldersRef.current = next;
+    setMissingState(next);
+  };
   const activeScanRef = useRef<{ cancelled: boolean; id?: string } | null>(null);
 
   const cancelLibraryScan = () => {
@@ -621,15 +635,17 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (window.electronAPI?.isElectron) {
       try {
         const cachedFolders = await loadCachedFolders();
-        if (cachedFolders.length === 0) {
+        // Up to v1.3.0, removing a folder left its songs behind.
+        let updatedTracks = seedTracks.filter(track => cachedFolders.some(folder => isTrackInFolder(track.filePath, folder)));
+        let libraryChanged = updatedTracks.length !== seedTracks.length;
+        if (cachedFolders.length === 0 && !libraryChanged) {
           setLibraryStatus({ phase: 'idle' });
           return;
         }
 
         setLibraryStatus({ phase: 'refreshing' });
-        let updatedTracks = [...seedTracks];
         let permissionRequiredFolder = '';
-        let libraryChanged = false;
+        const missing: string[] = [];
 
         for (const folderPath of cachedFolders) {
           setLibraryStatus({ phase: 'refreshing', folder: folderPath });
@@ -727,6 +743,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
             updatedTracks = [...otherTracks, ...scannedTracks];
           } catch (folderErr) {
             if (isScanCancelledError(folderErr)) throw folderErr;
+            // Its songs stay: it may be on a drive that is not connected.
+            if (isFolderMissing(folderErr)) {
+              missing.push(folderPath);
+              continue;
+            }
             console.error('Failed to scan folder in background:', folderPath, folderErr);
             if (String(folderErr).includes('FOLDER_NOT_AUTHORIZED')) {
               permissionRequiredFolder = folderPath;
@@ -739,6 +760,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
           setTracks(updatedTracks);
         }
         setFolders(cachedFolders);
+        setMissingFolders(missing);
         if (libraryChanged) {
           await saveLibraryToCache(updatedTracks, cachedFolders);
         }
@@ -762,7 +784,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         isScanningRef.current = false;
         if (pendingFolderSelectionRef.current) {
           pendingFolderSelectionRef.current = false;
-          setTimeout(() => { void scanLocalFolder(); }, 0);
+          setTimeout(() => { void scanLocalFolder(pendingReplaceRef.current); }, 0);
         }
       }
       return;
@@ -973,7 +995,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         ? 'Não foi possível tocar o áudio baixado. Exclua a música e baixe novamente.'
         : isAndroid()
           ? 'Não foi possível ler o arquivo de áudio. Importe o arquivo novamente.'
-          : 'Não foi possível ler o arquivo de áudio. Certifique-se de que a permissão da pasta está ativa.');
+          : isFolderMissing(err)
+            ? 'O arquivo desta música não existe mais. Se você mudou as músicas de lugar, vá em Configurações e use "Trocar pasta".'
+            : 'Não foi possível ler o arquivo de áudio. Certifique-se de que a permissão da pasta está ativa.');
     }
   };
 
@@ -1656,10 +1680,68 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [currentView]);
 
+  const saveSwitch = async (leaving: Track[], staying: Track[], nextFolders: string[]) => {
+    // Reading a folder takes time; likes and plays may have changed since it started.
+    const latest = new Map(tracksRef.current.map(track => [track.id, track]));
+    const next = switchLibrary(leaving, staying.map(track => {
+      const { isFavorite, playCount, lastPlayed } = latest.get(track.id) ?? track;
+      return { ...track, isFavorite, playCount, lastPlayed };
+    }), playlistsRef.current);
+    if (!await saveLibraryAndPlaylists(next.tracks, nextFolders, next.playlists, false)) {
+      await saveLibraryAndPlaylists(tracksRef.current, foldersRef.current, playlistsRef.current, false);
+      throw new Error('Falha ao salvar a biblioteca');
+    }
+    commitLibrary(next.tracks, nextFolders);
+    setPlaylists(next.playlists);
+    listening.move(next.moved);
+    setMissingFolders(missingFoldersRef.current.filter(folder => nextFolders.includes(folder)));
+
+    const kept = new Set(next.tracks.map(track => track.id));
+    const playing = currentTrackRef.current;
+    if (playing && !kept.has(playing.id)) {
+      playRequestRef.current++;
+      audioRef.current?.pause();
+      audioRef.current?.removeAttribute('src');
+      setCurrentTrack(null);
+      setIsPlaying(false);
+      setQueue([]);
+      setQueueIndex(-1);
+    } else {
+      const queue = playbackStateRef.current.queue.filter(track => kept.has(track.id));
+      setQueue(queue);
+      setQueueIndex(queue.findIndex(track => track.id === playing?.id));
+    }
+    return leaving.filter(track => !kept.has(track.id));
+  };
+
+  /** Puts a folder that was just read in the library, in place of the folders in `gone`. */
+  const applyFolder = async (scanned: Track[], folder: string, gone: string[], replace: boolean) => {
+    const before = tracksRef.current;
+    const leaves = (track: Track) => replace || [folder, ...gone].some(name => isTrackInFolder(track.filePath, name));
+    const keptFolders = replace ? [] : foldersRef.current.filter(name => !gone.includes(name) && name !== folder);
+    // The first folder is the one that gets the downloads.
+    const nextFolders = foldersRef.current[0] === folder ? [folder, ...keptFolders] : [...keptFolders, folder];
+    const removed = await saveSwitch(
+      before.filter(leaves), [...before.filter(track => !leaves(track)), ...scanned], nextFolders,
+    );
+    if (!window.electronAPI?.isElectron) await Promise.all(removed.map(track => removeTrackOfflineBlob(track.id)));
+  };
+
+  const confirmReplace = () => showConfirm('Trocar pasta', isAndroid()
+    ? 'A biblioteca vai mostrar só as músicas da nova pasta. As importadas antes saem do app e os downloads existentes vão para a nova pasta.\n\nCurtidas e playlists continuam nas músicas que também estiverem na nova pasta.'
+    : 'A biblioteca vai mostrar só as músicas da nova pasta, e os downloads passam a ser salvos nela. Nenhum arquivo é apagado do computador.\n\nCurtidas e playlists continuam nas músicas que também estiverem na nova pasta.');
+
   // Import folder via Directory Picker (Desktop)
-  const scanLocalFolder = async () => {
+  const scanLocalFolder = async (replaceAll = false) => {
+    // With no songs, folders left in the library are only an old download place.
+    const replace = replaceAll || tracksRef.current.length === 0;
+    if (replaceAll && downloadQueueRef.current.some(item => item.status !== 'completed' && item.status !== 'error')) {
+      void showAlert('Downloads em andamento', 'Espere os downloads terminarem para trocar a pasta.');
+      return;
+    }
     if (isScanningRef.current) {
       pendingFolderSelectionRef.current = true;
+      pendingReplaceRef.current = replaceAll;
       void showAlert('Biblioteca em atualização', isAndroid()
         ? 'Aguarde a atualização atual terminar e tente novamente.'
         : 'O seletor de pasta será aberto assim que a atualização atual terminar.');
@@ -1669,11 +1751,12 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     // On Android a folder needs the plugin; without it the user picks the audio files.
     if (isAndroid()) {
-      if (canImportFolder()) await importFolder();
-      else pickSongs();
+      if (!canImportFolder()) pickSongs();
+      else if (!replaceAll || !tracksRef.current.length || await confirmReplace()) await importFolder(false, replaceAll);
       return;
     }
 
+    if (replaceAll && tracksRef.current.length && !await confirmReplace()) return;
     isScanningRef.current = true;
     const scan = { cancelled: false, id: `library-add-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     activeScanRef.current = scan;
@@ -1694,7 +1777,18 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const files = await window.electronAPI.readDirectory(folderPathNormalized, scan.id);
         const scannedTracks: Track[] = [];
 
-        if (files.length === 0) {
+        const gone: string[] = [];
+        if (!replace) {
+          for (const folder of missingFoldersRef.current.filter(name => name !== folderPathNormalized)) {
+            if (await showConfirm('Pasta não encontrada',
+              `A pasta "${folder}" não existe mais ou está em um disco desconectado. Quer tirar as músicas dela da biblioteca?`)) gone.push(folder);
+          }
+        }
+
+        if (files.length === 0 && replaceAll && tracksRef.current.length) {
+          if (!await showConfirm('Pasta sem músicas',
+            'Essa pasta não tem músicas, então a biblioteca vai ficar vazia. Quer trocar mesmo assim?')) return;
+        } else if (files.length === 0) {
           await showAlert(
             'Nenhum áudio compatível encontrado',
             'A pasta foi adicionada, mas não contém arquivos MP3, M4A, FLAC, OGG, WAV ou AAC.'
@@ -1778,18 +1872,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
 
         if (scan.cancelled) throw createScanCancelledError();
-        // Filter out existing tracks belonging to the same folder path to avoid duplicates
-        const otherTracks = tracksRef.current.filter(t => !isTrackInFolder(t.filePath, folderPathNormalized));
-        const newTracksList = [...otherTracks, ...scannedTracks];
-
-        const newFoldersList = folders.includes(folderPathNormalized) 
-          ? folders 
-          : [...folders, folderPathNormalized];
-
-        setTracks(newTracksList);
-        setFolders(newFoldersList);
-
-        await saveLibraryToCache(newTracksList, newFoldersList);
+        await applyFolder(scannedTracks, folderPathNormalized, gone, replace);
       } catch (err) {
         if (isScanCancelledError(err)) {
           setLibraryStatus({ phase: 'idle' });
@@ -1808,7 +1891,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         isScanningRef.current = false;
         if (pendingFolderSelectionRef.current) {
           pendingFolderSelectionRef.current = false;
-          setTimeout(() => { void scanLocalFolder(); }, 0);
+          setTimeout(() => { void scanLocalFolder(pendingReplaceRef.current); }, 0);
         }
       }
       return;
@@ -1826,7 +1909,6 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       });
 
       setLibraryStatus({ phase: 'scanning', folder: dirHandle.name, processed: 0, total: 0 });
-      await saveDirectoryHandle(dirHandle);
 
       // Perform scan
       const existingMap = new Map(tracksRef.current.map(t => [t.filePath, t]));
@@ -1838,18 +1920,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       );
 
       if (scan.cancelled) throw createScanCancelledError();
-      // Filter out existing tracks belonging to the same folder path to avoid duplicates
-      const otherTracks = tracksRef.current.filter(t => !isTrackInFolder(t.filePath, dirHandle.name));
-      const newTracksList = [...otherTracks, ...scanned];
-
-      const newFoldersList = folders.includes(dirHandle.name) 
-        ? folders 
-        : [...folders, dirHandle.name];
-
-      setTracks(newTracksList);
-      setFolders(newFoldersList);
-
-      await saveLibraryToCache(newTracksList, newFoldersList);
+      await applyFolder(scanned, dirHandle.name, [], replace);
+      await saveDirectoryHandle(dirHandle, replace);
     } catch (err) {
       if (!isScanCancelledError(err)) {
         console.error('Erro ao ler diretório:', err);
@@ -1889,8 +1961,29 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const pickSongs = () => pickAudioFiles(files => { void importLocalFiles(files); });
 
+  /** After importing another folder: what it did not bring, and downloads that are gone, leave the library. */
+  const dropPreviousFolder = async (imported: Set<string>) => {
+    const leaving: Track[] = [];
+    const app = getOnlineServices().app;
+    for (const track of tracksRef.current) {
+      if (imported.has(track.id)) continue;
+      if (!track.audioFile) leaving.push(track);
+      else if (app) {
+        const missing = await app.getAudioFile(track.audioFile)
+          .then(() => false, err => toFailure(err).code === 'NOT_FOUND');
+        if (missing) leaving.push(track);
+      }
+    }
+    if (!leaving.length) return;
+    const gone = new Set(leaving);
+    const staying = tracksRef.current.filter(track => !gone.has(track));
+    const nextFolders = foldersRef.current.filter(folder => staying.some(track => isTrackInFolder(track.filePath, folder)));
+    const removed = await saveSwitch(leaving, staying, nextFolders);
+    await Promise.all(removed.map(track => removeTrackOfflineBlob(track.id)));
+  };
+
   // Imports the music of a folder chosen on the phone (Android plugin).
-  const importFolder = async (forDownload = false) => {
+  const importFolder = async (forDownload = false, replace = false) => {
     if (isScanningRef.current) return;
     isScanningRef.current = true;
     const scan = { cancelled: false };
@@ -1903,6 +1996,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       androidLibrary.selected();
       if (scan.cancelled) return;
       if (folder.sources.every(source => /\.lrc$/i.test(source.name))) {
+        if (replace) await dropPreviousFolder(new Set());
         await androidLibrary.restore(folder, new Map());
         if (!forDownload && !folder.backup?.tracks.length) {
           void showAlert('Importar pasta', `Nenhuma música encontrada na pasta "${folder.name}".`);
@@ -1912,7 +2006,10 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const songCount = folder.sources.filter(source => !/\.lrc$/i.test(source.name)).length;
       setLibraryStatus({ phase: 'scanning', folder: folder.name, processed: 0, total: songCount });
       const imported = await importPickedFiles(folder.sources, true, () => scan.cancelled);
-      if (imported && !scan.cancelled) await androidLibrary.restore(folder, imported);
+      if (scan.cancelled || !imported) return;
+      // A folder that could not be read at all does not empty the library.
+      if (replace && imported.ids.size) await dropPreviousFolder(imported.ids);
+      await androidLibrary.restore(folder, imported.restored);
     } catch (err) {
       if (!isScanCancelledError(err)) {
         console.error('Erro ao importar a pasta:', err);
@@ -1988,7 +2085,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       problems.push(`Ignorados por não serem áudio: ${result.ignored.join(', ')}.`);
     }
     if (problems.length > 0) void showAlert('Importação', problems.join('\n\n'));
-    return result.restoredIds;
+    const known = new Set(before);
+    return {
+      restored: result.restoredIds,
+      ids: new Set(result.tracks.filter(track => !known.has(track)).map(track => track.id)),
+    };
   };
 
   // Imports files chosen in a file input (folder selection or individual files)
@@ -2074,10 +2175,17 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const changedMeanwhile = remainingTracks.length !== kept.size;
       commitLibrary(remainingTracks, remainingFolders);
       if (changedMeanwhile) await saveLibraryToCache(remainingTracks, remainingFolders);
+      const nextPlaylists = playlistsRef.current.map(playlist => ({
+        ...playlist, trackIds: playlist.trackIds.filter(id => !removedIds.has(id)),
+      }));
+      setPlaylists(nextPlaylists);
+      await savePlaylistsToCache(nextPlaylists);
+      setQueue(previous => previous.filter(track => !removedIds.has(track.id)));
+      setMissingFolders(missingFoldersRef.current.filter(folder => folder !== folderName));
       await deleteAppAudio(removed);
-      
+
       // If playing track is deleted, stop playback
-      if (currentTrack && isTrackInFolder(currentTrack.filePath, folderName)) {
+      if (currentTrack && removedIds.has(currentTrack.id)) {
         audioRef.current?.pause();
         setCurrentTrack(null);
         setIsPlaying(false);
@@ -2461,6 +2569,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       triggerNativeAirPlay,
       
       scanLocalFolder,
+      missingFolders,
       pickSongs,
       importLocalFiles,
       deleteFolder,

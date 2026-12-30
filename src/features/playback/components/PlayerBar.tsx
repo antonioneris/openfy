@@ -1,7 +1,7 @@
 import { SleepButton } from './SleepButton';
 import { Heart } from 'lucide-react';
 import { Cover } from '../../../components/ui/Cover';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
@@ -12,6 +12,7 @@ import {
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { isElectron } from '../../../services/platformService';
 import styles from '../styles/PlayerBar.module.css';
+import { miniPlayerQuery, useCoverBackground, useMediaQuery } from '../../nowplaying/usePlayerLayout';
 
 interface CastDevice {
   name: string;
@@ -48,10 +49,12 @@ export const PlayerBar: React.FC = () => {
   const touch = useRef<{ x: number; y: number; id: number } | null>(null);
   const swiped = useRef(false);
   const liked = tracks.find(track => track.id === currentTrack?.id)?.isFavorite;
+  const mobile = useMediaQuery(miniPlayerQuery);
+  const background = useCoverBackground(mobile ? currentTrack?.coverArt : undefined);
 
   function onPointerDown(event: React.PointerEvent) {
     swiped.current = false;
-    if (!window.matchMedia("(max-width: 768px)").matches || !currentTrack || event.pointerType !== 'touch' || !event.isPrimary) return;
+    if (!mobile || !currentTrack || event.pointerType !== 'touch' || !event.isPrimary) return;
     touch.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
   }
 
@@ -71,7 +74,6 @@ export const PlayerBar: React.FC = () => {
     }
   }
 
-  const [localVolume, setLocalVolume] = useState(volume);
   const [prevVolume, setPrevVolume] = useState(volume);
   const [isCastOpen, setIsCastOpen] = useState(false);
   const [localIp, setLocalIp] = useState('localhost');
@@ -90,22 +92,7 @@ export const PlayerBar: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    setLocalVolume(volume);
-  }, [volume]);
-
-  // Load devices when cast modal opens
-  useEffect(() => {
-    if (isCastOpen && !castOpenedRef.current) {
-      castOpenedRef.current = true;
-      loadCastDevices();
-    }
-    if (!isCastOpen) {
-      castOpenedRef.current = false;
-    }
-  }, [isCastOpen]);
-
-  const loadCastDevices = async () => {
+  const loadCastDevices = useEffectEvent(async () => {
     if (!window.electronAPI?.castGetDevices) return;
     setCastScanning(true);
     setCastDiscoveryError('');
@@ -118,7 +105,18 @@ export const PlayerBar: React.FC = () => {
     } finally {
       setCastScanning(false);
     }
-  };
+  });
+
+  // Load devices when cast modal opens
+  useEffect(() => {
+    if (isCastOpen && !castOpenedRef.current) {
+      castOpenedRef.current = true;
+      loadCastDevices();
+    }
+    if (!isCastOpen) {
+      castOpenedRef.current = false;
+    }
+  }, [isCastOpen]);
 
   const handleRescan = async () => {
     if (!window.electronAPI?.castScan) return;
@@ -157,7 +155,7 @@ export const PlayerBar: React.FC = () => {
       await window.electronAPI?.castToDevice({ host: device.host, port: device.port });
       setCastStatus(s => ({ ...s, [device.id]: 'connected' }));
       setIsCasting(true);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Cast failed:', err);
       setCastStatus(s => ({ ...s, [device.id]: 'error' }));
       setCastingDevice(null);
@@ -179,7 +177,6 @@ export const PlayerBar: React.FC = () => {
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseFloat(e.target.value);
-    setLocalVolume(val);
     changeVolume(val);
   };
 
@@ -202,40 +199,40 @@ export const PlayerBar: React.FC = () => {
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 
+  const handleKeyboardShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.matches('input, textarea, select, button, [contenteditable="true"]')) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+    const key = event.key.toLowerCase();
+    if (event.code === 'Space' && currentTrack) {
+      event.preventDefault();
+      togglePlay();
+    } else if (event.key === 'ArrowLeft' && currentTrack) {
+      event.preventDefault();
+      seek(Math.max(0, currentTime - 5));
+    } else if (event.key === 'ArrowRight' && currentTrack) {
+      event.preventDefault();
+      seek(Math.min(duration || currentTime + 5, currentTime + 5));
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      changeVolume(Math.max(0, volume - 0.05));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      changeVolume(Math.min(1, volume + 0.05));
+    } else if (key === 'm') {
+      toggleMute();
+    } else if (key === 'q') {
+      setView(currentView === 'queue' ? 'home' : 'queue');
+    } else if (key === 'l' && currentTrack) {
+      handleLyricsToggle();
+    }
+  });
+
   useEffect(() => {
-    const handleKeyboardShortcut = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.matches('input, textarea, select, button, [contenteditable="true"]')) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-
-      const key = event.key.toLowerCase();
-      if (event.code === 'Space' && currentTrack) {
-        event.preventDefault();
-        togglePlay();
-      } else if (event.key === 'ArrowLeft' && currentTrack) {
-        event.preventDefault();
-        seek(Math.max(0, currentTime - 5));
-      } else if (event.key === 'ArrowRight' && currentTrack) {
-        event.preventDefault();
-        seek(Math.min(duration || currentTime + 5, currentTime + 5));
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        changeVolume(Math.max(0, volume - 0.05));
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        changeVolume(Math.min(1, volume + 0.05));
-      } else if (key === 'm') {
-        toggleMute();
-      } else if (key === 'q') {
-        setView(currentView === 'queue' ? 'home' : 'queue');
-      } else if (key === 'l' && currentTrack) {
-        handleLyricsToggle();
-      }
-    };
-
     window.addEventListener('keydown', handleKeyboardShortcut);
     return () => window.removeEventListener('keydown', handleKeyboardShortcut);
-  }, [currentTrack, currentTime, currentView, duration, volume]);
+  }, []);
 
   const getDeviceStatusIcon = (device: CastDevice) => {
     const status = castStatus[device.id] || 'idle';
@@ -245,8 +242,16 @@ export const PlayerBar: React.FC = () => {
     return null;
   };
 
-  return (
-    <div className={styles.playerBar} hidden={currentView === 'fullscreen'} role="region" aria-label="Reprodutor de áudio"
+  const favorite = currentTrack && (
+    <button className={styles.like} onClick={() => toggleTrackFavorite(currentTrack.id)}
+      aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} aria-pressed={!!liked}>
+      <Heart size={mobile ? 22 : 18} fill={liked ? 'currentColor' : 'none'} />
+    </button>
+  );
+
+  if (mobile) return (
+    <div className={styles.miniBar} style={{ backgroundColor: background }}
+      hidden={currentView === 'fullscreen'} role="region" aria-label="Reprodutor de áudio"
       onPointerDown={onPointerDown} onPointerUp={onPointerUp}
       onPointerCancel={() => { touch.current = null; }}
       onClickCapture={event => {
@@ -255,6 +260,28 @@ export const PlayerBar: React.FC = () => {
           swiped.current = false;
         }
       }}>
+      {currentTrack ? (
+        <>
+          <button className={styles.openPlayer} aria-label="Abrir player" onClick={() => setView('fullscreen')}>
+            <Cover src={currentTrack.coverArt} alt={currentTrack.title} className={styles.trackArt} />
+            <span className={styles.trackMeta}>
+              <span className={styles.trackTitle}>{currentTrack.title}</span>
+              <span className={styles.trackArtist}>{currentTrack.artist}</span>
+            </span>
+          </button>
+          {favorite}
+          <button aria-label={isPlaying ? 'Pausar' : 'Tocar'} title={isPlaying ? 'Pausar' : 'Tocar'}
+            onClick={togglePlay} aria-keyshortcuts="Space">
+            {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+          </button>
+          <div className={styles.miniProgress} style={{ width: `${progressPercent}%` }} />
+        </>
+      ) : <span>Nenhuma música tocando</span>}
+    </div>
+  );
+
+  return (
+    <div className={styles.playerBar} hidden={currentView === 'fullscreen'} role="region" aria-label="Reprodutor de áudio">
       {/* Current Song metadata */}
       <div className={styles.trackInfo}>
         {currentTrack ? (
@@ -270,10 +297,7 @@ export const PlayerBar: React.FC = () => {
               </div>
             </div>
 
-            <button className={styles.like} onClick={() => toggleTrackFavorite(currentTrack.id)}
-              aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} aria-pressed={!!liked}>
-              <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
-            </button>
+            {favorite}
             <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} title="Opções da música atual" />
           </>
         ) : (
@@ -395,8 +419,8 @@ export const PlayerBar: React.FC = () => {
 
         <SleepButton className={styles.controlBtn} />
         <div className={styles.volumeContainer}>
-          <button className={styles.controlBtn} onClick={toggleMute} aria-label={localVolume === 0 ? 'Ativar som' : 'Silenciar'} aria-keyshortcuts="M" title={localVolume === 0 ? 'Ativar som' : 'Silenciar'}>
-            {localVolume === 0 ? <VolumeX size={18} /> : localVolume < 0.4 ? <Volume1 size={18} /> : <Volume2 size={18} />}
+          <button className={styles.controlBtn} onClick={toggleMute} aria-label={volume === 0 ? 'Ativar som' : 'Silenciar'} aria-keyshortcuts="M" title={volume === 0 ? 'Ativar som' : 'Silenciar'}>
+            {volume === 0 ? <VolumeX size={18} /> : volume < 0.4 ? <Volume1 size={18} /> : <Volume2 size={18} />}
           </button>
           <div className={styles.sliderWrapper} style={{ width: '100px' }}>
             <input 
@@ -404,16 +428,16 @@ export const PlayerBar: React.FC = () => {
               min={0} 
               max={1} 
               step={0.01}
-              value={localVolume} 
+              value={volume}
               onChange={handleVolumeChange}
               className={styles.sliderInput}
               aria-label="Volume"
-              aria-valuetext={`${Math.round(localVolume * 100)}%`}
+              aria-valuetext={`${Math.round(volume * 100)}%`}
             />
             <div className={styles.sliderTrack}>
-              <div className={styles.sliderFill} style={{ width: `${localVolume * 100}%` }}></div>
+              <div className={styles.sliderFill} style={{ width: `${volume * 100}%` }}></div>
             </div>
-            <div className={styles.sliderThumb} style={{ left: `${localVolume * 100}%` }}></div>
+            <div className={styles.sliderThumb} style={{ left: `${volume * 100}%` }}></div>
           </div>
         </div>
 

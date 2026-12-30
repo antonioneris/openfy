@@ -10,8 +10,22 @@ import { getDominantColor } from '../../../utils/colorExtractor';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { isElectron } from '../../../services/platformService';
 import styles from '../styles/FullscreenView.module.css';
+import { NowPlaying } from '../../nowplaying/components/NowPlaying';
+import { nowPlayingQuery, useMediaQuery } from '../../nowplaying/usePlayerLayout';
 
 export const FullscreenView: React.FC = () => {
+  const mobile = useMediaQuery(nowPlayingQuery);
+  const requestedFullscreenRef = useRef(false);
+  useEffect(() => () => {
+    // Exiting between layouts would also trigger the app's fullscreenchange navigation.
+    if (requestedFullscreenRef.current && document.fullscreenElement) {
+      document.exitFullscreen().catch(console.error);
+    }
+  }, []);
+  return mobile ? <NowPlaying /> : <DesktopFullscreen requestedFullscreenRef={requestedFullscreenRef} />;
+};
+
+const DesktopFullscreen: React.FC<{ requestedFullscreenRef: React.RefObject<boolean> }> = ({ requestedFullscreenRef }) => {
   const { 
     currentTrack,
     tracks,
@@ -34,7 +48,8 @@ export const FullscreenView: React.FC = () => {
     duration
   } = useMediaLibrary();
 
-  const [bgColor, setBgColor] = useState('rgb(18, 18, 18)');
+  const [coverColor, setCoverColor] = useState('rgb(18, 18, 18)');
+  const bgColor = currentTrack?.coverArt ? coverColor : 'rgb(18, 18, 18)';
   const liked = tracks.find(track => track.id === currentTrack?.id)?.isFavorite;
   const [prevVolume, setPrevVolume] = useState(1);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -43,20 +58,16 @@ export const FullscreenView: React.FC = () => {
   useEffect(() => {
     if (currentTrack && currentTrack.coverArt) {
       getDominantColor(currentTrack.coverArt).then(color => {
-        setBgColor(color);
+        setCoverColor(color);
       });
-    } else {
-      setBgColor('rgb(18, 18, 18)');
     }
   }, [currentTrack]);
 
   useEffect(() => {
     if (!isElectron() || document.fullscreenElement) return;
+    requestedFullscreenRef.current = true;
     document.documentElement.requestFullscreen?.().catch(() => {});
-    return () => {
-      if (document.fullscreenElement) document.exitFullscreen().catch(console.error);
-    };
-  }, []);
+  }, [requestedFullscreenRef]);
 
   const handleExit = () => {
     goBack();

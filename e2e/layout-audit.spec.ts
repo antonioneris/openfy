@@ -31,6 +31,8 @@ function inspect({ scope, android, player, nav }: {
 }) {
   const layer = document.querySelector<HTMLElement>('dialog.track-menu-dropdown[open]') ??
     document.querySelector<HTMLElement>('.system-modal-overlay') ??
+    document.querySelector<HTMLElement>('dialog[aria-label="Letra da música"][open]') ??
+    document.querySelector<HTMLElement>('[aria-label="Player"]') ??
     document.querySelector<HTMLElement>('[class*="fullscreenTvContainer"]');
   const selected = scope === 'body' && layer ? layer : document.querySelector<HTMLElement>(scope);
   if (!selected) throw new Error('Área ausente: ' + scope);
@@ -40,7 +42,7 @@ function inspect({ scope, android, player, nav }: {
   const controls = [
     'button', 'a', 'input', 'select', 'textarea', 'summary', '[role="button"]',
     '[role^="menuitem"]', '[role="tab"]', '.add-playlist-item', '.meta-editor-cover',
-    '[class*="trackTitle"]', '[class*="trackArt"]:not([class*="trackArtist"])', '[title^="Pular para"]',
+    '[class*="trackTitle"]:not(button *)', '[class*="trackArt"]:not([class*="trackArtist"], button *)', '[title^="Pular para"]',
     '[class*="mobileLibraryItem"]', '[class*="topTrackItem"]',
     '[class*="gridCards"] > [class*="card"]', '[class*="artistCardLarge"]', 'tr[class*="trackRow"]:not([style*="cursor: default"])',
     '[style*="cursor: pointer"]:not(span)', '[role="menu"] > *',
@@ -625,15 +627,30 @@ for (const [width, height] of sizes) {
               await measure('configuracoes-' + tab.toLowerCase());
             }
           });
+          const mobilePlayer = width <= 768 || height <= 500;
+          const openPlayer = width <= 768 ? page.getByLabel('Abrir player') : title('Tela cheia');
           await step('fila', async () => {
-            await navigate('queue', title('Fila de reprodução'));
+            if (width <= 768) {
+              await click(openPlayer);
+              await click(page.getByLabel('Mostrar fila de reprodução'));
+            } else {
+              await navigate('queue', title('Fila de reprodução'));
+            }
             await main.getByRole('heading', { name: 'Fila de reprodução' }).waitFor();
             await measure('fila');
           });
           await step('letra', async () => {
-            await navigate('lyrics', page.locator(player + ' [class*="trackTitle"]'));
-            await title('Fechar letras').waitFor();
-            await measure('letra');
+            if (mobilePlayer) {
+              await click(openPlayer);
+              await click(page.getByRole('button', { name: 'Mostrar letras da música' }));
+              await measure('letra', 'dialog[aria-label="Letra da música"]');
+              await click(page.getByLabel('Fechar letra', { exact: true }));
+              await click(page.getByLabel('Fechar player'));
+            } else {
+              await navigate('lyrics', page.locator(player + ' [class*="trackTitle"]'));
+              await title('Fechar letras').waitFor();
+              await measure('letra');
+            }
           });
           if (!android || width > 768) {
             await step('player', () => trackMenus('player', page.locator('[title="Opções da música atual"]')));
@@ -642,13 +659,14 @@ for (const [width, height] of sizes) {
             await step('transmissao', () => dialog('transmissao', title('Transmitir para TV / Dispositivo')));
           }
           await step('tela-cheia', async () => {
-            await click(title('Tela cheia'));
-            await page.getByLabel('Sair da tela cheia').waitFor();
+            await click(openPlayer);
+            const close = page.getByLabel(mobilePlayer ? 'Fechar player' : 'Sair da tela cheia');
+            await close.waitFor();
             await measure('tela-cheia');
             if (android && width <= 768) {
-              await trackMenus('player', page.locator('[class*="fullscreenTopActions"]').getByTitle('Opções da música atual'));
+              await trackMenus('player', page.getByRole('region', { name: 'Player' }).getByTitle('Opções da música atual'));
             }
-            await click(page.getByLabel('Sair da tela cheia'));
+            await click(close);
           });
           if (!android) {
             await step('mini-player', async () => {

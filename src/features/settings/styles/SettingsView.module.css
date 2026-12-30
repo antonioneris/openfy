@@ -676,3 +676,34 @@
 .autoplay[aria-checked="true"] span {
   color: var(--spotify-green);
 }
+
+.releaseNotes {
+  margin: 20px 0;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.releaseNotes h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.releaseNotes ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-subdued);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.aboutLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.aboutLinks button {
+  min-height: 44px;
+}

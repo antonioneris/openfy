@@ -98,7 +98,8 @@ test('queue keeps track titles readable at 360x800', async ({ page }) => {
   await page.goto('/');
   await importLibrary(page);
   await page.getByText('test-song-1').locator('visible=true').first().click();
-  await page.getByTitle('Fila de reprodução').locator('visible=true').first().click();
+  await page.getByLabel('Abrir player').click();
+  await page.getByLabel('Mostrar fila de reprodução').click();
 
   const title = await box(page, '[class*="trackRowTitle_"] >> nth=0');
   expect(title.width).toBeGreaterThan(100);

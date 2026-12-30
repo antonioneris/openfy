@@ -45,6 +45,7 @@ function registerFileHandlers() {
       });
     } catch (error) {
       if (error && error.code === 'SCAN_CANCELLED') throw error;
+      if (error && error.code === 'ENOENT' && !fs.existsSync(dirPath)) throw new Error(`FOLDER_NOT_FOUND:${dirPath}`);
       const accessDenied = error && (error.code === 'EACCES' || error.code === 'EPERM');
       if (!accessDenied && !String(error.message).includes('Acesso negado')) throw error;
       throw new Error(`FOLDER_NOT_AUTHORIZED:${path.resolve(path.normalize(dirPath))}`);

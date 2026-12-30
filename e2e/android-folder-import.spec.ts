@@ -63,8 +63,11 @@ test('a folder is imported with subfolders and lyrics, and a bad file does not s
   await library(page, 'faixa');
   for (const [index, disc] of ['A', 'B'].entries()) {
     await page.locator('tbody tr').nth(index).click();
-    await page.locator('footer, [class*="playerBar"]').getByText('faixa').click();
-    await expect(page.getByText(`letra do disco ${disc}`)).toBeVisible();
+    await page.getByLabel('Abrir player').getByText('faixa').click();
+    await page.getByLabel('Mostrar letras da música').click();
+    await expect(page.getByRole('dialog').getByText(`letra do disco ${disc}`)).toBeVisible();
+    await page.getByLabel('Fechar letra').click();
+    await page.getByLabel('Fechar player').click();
     await library(page, 'faixa');
   }
 });
@@ -73,7 +76,8 @@ test('importing the same folder again adds nothing', async ({ page }) => {
   await importButton(page).click();
   await page.getByRole('button', { name: 'OK' }).click();
   await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
-  await importButton(page).locator('visible=true').click();
+  await page.locator('main').getByRole('button', { name: 'Trocar pasta' }).click();
+  await page.getByRole('button', { name: 'Confirmar' }).click();
   await page.getByRole('button', { name: 'OK' }).click();
   await library(page, 'a');
   await expect(page.locator('tbody tr')).toHaveCount(3);

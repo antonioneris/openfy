@@ -24,6 +24,16 @@ export function recordListening(history: History, month: string, change: Listeni
   return Object.fromEntries(Object.entries(updated).sort(([a], [b]) => a.localeCompare(b)).slice(-12));
 }
 
+/** Songs that changed place in the library keep their history. */
+export function moveListening(history: History, moved: Map<string, string>): History {
+  if (!Object.values(history).some(entries => entries.some(entry => moved.has(entry.id)))) return history;
+  let next: History = {};
+  for (const [month, entries] of Object.entries(history)) {
+    for (const entry of entries) next = recordListening(next, month, { ...entry, id: moved.get(entry.id) ?? entry.id });
+  }
+  return next;
+}
+
 export function summarizeMonth(entries: Listening[], tracks: Track[]) {
   const byId = new Map(tracks.map(track => [track.id, track]));
   const artists = new Map<string, number>();

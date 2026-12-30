@@ -149,10 +149,13 @@ test('a download keeps going off screen, then plays, seeks, shows lyrics and sur
   await findInLibrary(page, 'Primeira');
   await row(page, 'Primeira').click();
   await expectPlaying(page, 'video000001');
-  await page.locator('footer, [class*="playerBar"]').getByText('Primeira Canção').click();
-  await expect(page.getByText('primeiro verso')).toBeVisible();
-  await expect(page.getByText('segundo verso')).toBeVisible();
+  await page.getByLabel('Abrir player').getByText('Primeira Canção').click();
+  await page.getByLabel('Mostrar letras da música').click();
+  await expect(page.getByRole('dialog').getByText('primeiro verso')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('segundo verso')).toBeVisible();
   await shot(page, '7-letra');
+  await page.getByLabel('Fechar letra').click();
+  await page.getByLabel('Fechar player').click();
   await findInLibrary(page, 'Primeira');
   await page.evaluate(() => {
     const audio = (window as unknown as NativeWindow).__players.at(-1)!;
@@ -302,8 +305,9 @@ test('plain lyrics are shown when there are no synced ones', async ({ page }) =>
   await findInLibrary(page, 'Primeira');
   await row(page, 'Primeira').click();
   await expectPlaying(page, 'video000001');
-  await page.locator('footer, [class*="playerBar"]').getByText('Primeira Canção').click();
-  await expect(page.getByText('outro verso')).toBeVisible();
+  await page.getByLabel('Abrir player').getByText('Primeira Canção').click();
+  await page.getByLabel('Mostrar letras da música').click();
+  await expect(page.getByRole('dialog').getByText('outro verso')).toBeVisible();
 });
 
 test('a song already in the library is not downloaded again', async ({ page }) => {
