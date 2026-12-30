@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useAppSetting } from '../../hooks/useAppSetting';
-import { monthKey, recordListening, type History } from './monthly';
+import { monthKey, moveListening, recordListening, type History } from './monthly';
 
 export function useListeningHistory() {
   const [history, update] = useAppSetting<History>('listening.months', {});
@@ -37,5 +37,10 @@ export function useListeningHistory() {
     session.current.position = position;
   }
 
-  return { history, flush, reset, sample, seek };
+  function move(moved: Map<string, string>) {
+    reset();
+    update(previous => moveListening(previous, moved));
+  }
+
+  return { history, flush, reset, sample, seek, move };
 }

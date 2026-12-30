@@ -469,8 +469,8 @@ export async function saveLibraryToCache(tracks: Track[], folders: string[]): Pr
 }
 
 /** Library and playlists in a single write, so neither is saved without the other. */
-export async function saveLibraryAndPlaylists(tracks: Track[], folders: string[], playlists: Playlist[]): Promise<boolean> {
-  await saveTracksToSQLite(tracks, folders);
+export async function saveLibraryAndPlaylists(tracks: Track[], folders: string[], playlists: Playlist[], keepStats = true): Promise<boolean> {
+  await saveTracksToSQLite(tracks, folders, keepStats);
   await savePlaylistsToSQLite(playlists);
   return persistSQLiteDB();
 }
@@ -500,8 +500,8 @@ export async function removeTrackOfflineBlob(trackId: string) {
 /**
  * Stores the Directory Handles for auto-reloading on desktop.
  */
-export async function saveDirectoryHandle(handle: FileSystemDirectoryHandle) {
-  const existingHandles = (await get<FileSystemDirectoryHandle[]>(DIRECTORY_HANDLE_KEY)) || [];
+export async function saveDirectoryHandle(handle: FileSystemDirectoryHandle, replace = false) {
+  const existingHandles = replace ? [] : (await get<FileSystemDirectoryHandle[]>(DIRECTORY_HANDLE_KEY)) || [];
   // Prevent duplicates
   const isDup = existingHandles.some(h => h.name === handle.name);
   if (!isDup) {
@@ -525,21 +525,18 @@ export async function removeDirectoryHandle(folderName: string, tracks: Track[])
   const updatedHandles = handles.filter(h => h.name !== folderName);
   await set(DIRECTORY_HANDLE_KEY, updatedHandles);
 
-  // Remove tracks belonging to this folder path
+  const folders = await loadCachedFolders();
+  const updatedFolders = folders.filter(f => f !== folderName);
+
   const remainingTracks: Track[] = [];
   for (const track of tracks) {
-    // Check if the track's path starts with folderName
-    const pathParts = track.filePath.split('/');
-    if (pathParts[0] === folderName) {
+    if (isTrackInFolder(track.filePath, folderName) && !updatedFolders.some(folder => isTrackInFolder(track.filePath, folder))) {
       // Delete offline blob if exists
       await removeTrackOfflineBlob(track.id);
     } else {
       remainingTracks.push(track);
     }
   }
-
-  const folders = await loadCachedFolders();
-  const updatedFolders = folders.filter(f => f !== folderName);
 
   await saveLibraryToCache(remainingTracks, updatedFolders);
   return remainingTracks;

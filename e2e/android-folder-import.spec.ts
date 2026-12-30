@@ -73,7 +73,8 @@ test('importing the same folder again adds nothing', async ({ page }) => {
   await importButton(page).click();
   await page.getByRole('button', { name: 'OK' }).click();
   await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
-  await importButton(page).locator('visible=true').click();
+  await page.locator('main').getByRole('button', { name: 'Trocar pasta' }).click();
+  await page.getByRole('button', { name: 'Confirmar' }).click();
   await page.getByRole('button', { name: 'OK' }).click();
   await library(page, 'a');
   await expect(page.locator('tbody tr')).toHaveCount(3);

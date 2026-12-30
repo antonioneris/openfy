@@ -1,11 +1,12 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { isAndroid } from '../../../services/platformService';
+import { isAndroid, isElectron } from '../../../services/platformService';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   ArrowLeft, Folder, Trash2, FolderPlus, FolderUp, 
   Music, Disc, User, HardDrive, Download, Tv, Wifi,
   Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal
 } from 'lucide-react';
+import { appVersion, platformName, releaseNotes } from '../../../appInfo';
 import { canImportFolder } from '../../../utils/folderImport';
 import { OpenFyOnline, type MusicFolder } from '../../../services/online/nativePlugin';
 import { folderChanged } from '../../../services/online/useAndroidLibrary';
@@ -29,7 +30,7 @@ export const SettingsView: React.FC = () => {
     folders, 
     playlists,
     setView, 
-    scanLocalFolder,  pickSongs,
+    scanLocalFolder, missingFolders, pickSongs,
     importLocalFiles, 
     deleteFolder,
     showConfirm,
@@ -209,7 +210,7 @@ export const SettingsView: React.FC = () => {
         <p className={styles.settingsSectionDesc}>
           {isAndroid()
             ? 'O app guarda uma cópia das músicas importadas para ouvir offline.'
-            : 'Gerencie as pastas de onde suas músicas são carregadas. Adicione novas pastas ou remova as existentes.'}
+            : 'Suas músicas são carregadas desta pasta, e os downloads são salvos nela. Ao trocar, a biblioteca passa a mostrar só as músicas da nova pasta.'}
         </p>
 
         {isAndroid() && canImportFolder() && (
@@ -224,7 +225,7 @@ export const SettingsView: React.FC = () => {
             </p>
             <button type="button" className={styles.settingsActionBtn} style={{ minHeight: 44 }}
               disabled={libraryStatus.phase === 'selecting' || libraryStatus.phase === 'scanning'}
-              onClick={() => void scanLocalFolder()}>
+              onClick={() => void scanLocalFolder(!!musicFolder)}>
               {musicFolder ? 'Trocar pasta' : 'Escolher pasta'}
             </button>
           </div>
@@ -252,6 +253,7 @@ export const SettingsView: React.FC = () => {
                       <div className={styles.settingsFolderName}>{folder}</div>
                       <div className={styles.settingsFolderMeta}>
                         {folderTracks.length} {folderTracks.length === 1 ? 'música' : 'músicas'}
+                        {missingFolders.includes(folder) && <strong> · Pasta não encontrada</strong>}
                       </div>
                     </div>
                   </div>
@@ -271,16 +273,24 @@ export const SettingsView: React.FC = () => {
 
         {/* Add folder actions */}
         <div className={styles.settingsFolderActions}>
-          {!isAndroid() && (window as any).showDirectoryPicker ? (
-            <button className={styles.settingsActionBtn} onClick={() => void scanLocalFolder()} disabled={libraryStatus.phase === 'selecting'}>
+          {!isAndroid() && (isElectron() || (window as any).showDirectoryPicker) && (
+            <button className={styles.settingsActionBtn} onClick={() => void scanLocalFolder(folders.length > 0)} disabled={libraryStatus.phase === 'selecting'}>
               <FolderPlus size={18} />
-              <span>{libraryStatus.phase === 'selecting' ? 'Selecionando pasta...' : 'Adicionar Pasta (PC)'}</span>
+              <span>{libraryStatus.phase === 'selecting' ? 'Selecionando pasta...' : folders.length ? 'Trocar pasta' : 'Adicionar pasta'}</span>
             </button>
-          ) : null}
-          <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles} style={isAndroid() ? { minHeight: 44 } : undefined}>
-            <FolderUp size={18} />
-            <span>{canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
-          </button>
+          )}
+          {!isAndroid() && folders.length > 0 && (isElectron() || (window as any).showDirectoryPicker) && (
+            <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={() => void scanLocalFolder()} disabled={libraryStatus.phase === 'selecting'}>
+              <FolderPlus size={18} />
+              <span>Adicionar outra pasta</span>
+            </button>
+          )}
+          {!canImportFolder() && !isElectron() && (
+            <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles} style={isAndroid() ? { minHeight: 44 } : undefined}>
+              <FolderUp size={18} />
+              <span>{isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
+            </button>
+          )}
           {canImportFolder() && (
             <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={pickSongs} style={{ minHeight: '44px' }}>
               <Music size={18} />
@@ -596,12 +606,35 @@ export const SettingsView: React.FC = () => {
           <span>Sobre</span>
         </h2>
         <div className={styles.aboutHeader}>
-          <img className={styles.aboutLogo} src="/favicon.svg" alt="" />
+          {/* Relative: the desktop app opens from a file, where "/" is the disk. */}
+          <img className={styles.aboutLogo} src="./favicon.svg" alt="" />
           <div>
             <h3 className={styles.aboutAppName}>OpenFy</h3>
             <p className={styles.aboutTagline}>Seu player de música local.</p>
+            <p className={styles.aboutTagline}><strong>Versão {appVersion}</strong> · {platformName()}</p>
           </div>
         </div>
+        {releaseNotes.length > 0 && (
+          <div className={styles.releaseNotes}>
+            <h3>Novidades desta versão</h3>
+            <ul>{releaseNotes.map(note => <li key={note}>{note}</li>)}</ul>
+          </div>
+        )}
+        <div className={styles.aboutLinks}>
+          <button type="button" className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={() => openDeveloperLink('https://github.com/antonioneris/openfy/releases')}>
+            <span>Todas as versões</span>
+            <ExternalLink size={14} />
+          </button>
+          <button type="button" className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={() => openDeveloperLink('https://github.com/antonioneris/openfy/issues')}>
+            <span>Relatar um problema</span>
+            <ExternalLink size={14} />
+          </button>
+        </div>
+        <p className={styles.aboutTagline}>
+          {isAndroid()
+            ? 'Código do OpenFy sob licença MIT. O app Android inclui o NewPipeExtractor e segue a GPL-3.0.'
+            : 'Código aberto sob licença MIT.'}
+        </p>
         <div className={styles.developerCard}>
           <span className={styles.developerLabel}>Desenvolvido por</span>
           <strong className={styles.developerName}>Antonio Neris</strong>

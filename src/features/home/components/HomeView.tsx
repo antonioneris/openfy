@@ -23,7 +23,7 @@ export const HomeView: React.FC = () => {
     isPlaying,
     setView, 
     playTrack, 
-    scanLocalFolder, pickSongs,
+    scanLocalFolder, missingFolders, folders, pickSongs,
     toggleTrackFavorite,
     checkPermissionsAndReload,
     libraryStatus,
@@ -249,7 +249,7 @@ export const HomeView: React.FC = () => {
               ? 'Para começar a ouvir suas músicas, importe arquivos de áudio do seu celular.'
               : 'Escolha uma pasta com músicas do seu computador para começar a ouvir.'}
           </p>
-          <button className={styles.actionBtn} onClick={scanLocalFolder} style={{ marginTop: '12px' }}>
+          <button className={styles.actionBtn} onClick={() => void scanLocalFolder()} style={{ marginTop: '12px' }}>
             {canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Adicionar pasta de música'}
           </button>
           {canImportFolder() && (
@@ -390,6 +390,17 @@ export const HomeView: React.FC = () => {
             <span>{libraryStatus.folder}</span>
           </div>
           <button onClick={() => void reauthorizeLibraryFolder()}>Reautorizar pasta</button>
+        </div>
+      )}
+      {missingFolders.length > 0 && (
+        <div className={styles.permissionBanner} role="alert">
+          <div>
+            <strong>Pasta de músicas não encontrada</strong>
+            <span>{missingFolders[0]}</span>
+          </div>
+          <button onClick={() => void scanLocalFolder(folders.length === 1)}>
+            {folders.length === 1 ? 'Trocar pasta' : 'Adicionar outra pasta'}
+          </button>
         </div>
       )}
       <div className={styles.homeHeaderContainer}>
