@@ -11,7 +11,7 @@ import { Cover, RecommendationShelf } from './HomeShelf';
 import { DiscoveryShelf } from './DiscoveryShelf';
 import { discoverDesktop } from '../discovery';
 import { MixtapeShelf } from './MixtapeShelf';
-import { isAndroid, isElectron } from '../../../services/platformService';
+import { isPhone, isElectron } from '../../../services/platformService';
 import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/HomeView.module.css';
 
@@ -231,12 +231,12 @@ export const HomeView: React.FC = () => {
           <FolderPlus size={64} className={styles.folderIcon} />
           <h1 className={styles.emptyStateTitle}>Sua biblioteca está vazia</h1>
           <p className={styles.emptyStateDesc}>
-            {isAndroid()
+            {isPhone()
               ? 'Para começar a ouvir suas músicas, importe arquivos de áudio do seu celular.'
               : 'Escolha uma pasta com músicas do seu computador para começar a ouvir.'}
           </p>
           <button className={styles.actionBtn} onClick={() => void scanLocalFolder()} style={{ marginTop: '12px' }}>
-            {canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Adicionar pasta de música'}
+            {canImportFolder() ? 'Importar pasta' : isPhone() ? 'Importar músicas' : 'Adicionar pasta de música'}
           </button>
           {canImportFolder() && (
             <button className={styles.actionBtn} onClick={pickSongs} style={{ marginTop: '8px', minHeight: '44px', background: 'transparent', color: 'var(--text-base)', border: '1px solid #727272' }}>

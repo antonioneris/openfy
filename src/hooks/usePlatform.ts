@@ -13,6 +13,7 @@ export function usePlatform() {
     platform,
     isElectron: platform === 'electron',
     isAndroid: platform === 'android',
+    isIos: platform === 'ios',
     isBrowser: platform === 'browser',
     isOnlineCapable: isOnlineCapable(),
   };

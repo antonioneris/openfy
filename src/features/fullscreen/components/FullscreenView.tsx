@@ -1,3 +1,4 @@
+import { GuitarButton } from '../../playback/components/Guitar';
 import { SleepButton } from '../../playback/components/SleepButton';
 import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect, useState, useRef } from 'react';
@@ -168,6 +169,7 @@ const DesktopFullscreen: React.FC<{ requestedFullscreenRef: React.RefObject<bool
               <ListMusic size={20} />
             </button>
             <SleepButton className={styles.fullscreenIconBtn} />
+            <GuitarButton className={styles.fullscreenIconBtn} />
             <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} className={styles.fullscreenIconBtn} title="Opções da música atual" hidden={isOutsideLibrary(currentTrack)} />
           </>
         )}

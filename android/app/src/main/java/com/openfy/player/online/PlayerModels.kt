@@ -26,5 +26,8 @@ data class PlayerOptions(
     val shuffle: Boolean? = null,
     val equalizer: List<Double>? = null,
     val changeSleep: Boolean = false,
-    val sleep: Any? = null
+    val sleep: Any? = null,
+    val guitar: Boolean? = null,
+    /** Semitones. */
+    val pitch: Int? = null
 )

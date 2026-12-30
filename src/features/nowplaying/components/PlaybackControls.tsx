@@ -1,6 +1,7 @@
 import { Heart, Pause, Play } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { formatTime } from '../playerUtils';
+import { loopSpan } from '../../playback/guitar';
 import { isOutsideLibrary } from '../../playback/nativePlayer';
 import styles from '../styles/NowPlaying.module.css';
 
@@ -28,12 +29,14 @@ export function PlayButton({ large = false }: { large?: boolean }) {
 }
 
 export function Progress({ compact = false }: { compact?: boolean }) {
-  const { currentTime, duration, seek } = useMediaLibrary();
+  const { currentTime, duration, seek, guitar } = useMediaLibrary();
   const total = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const progress = total ? Math.min(100, currentTime / total * 100) : 0;
+  const span = loopSpan(guitar?.loop, total);
   if (compact) return <div className={styles.progressLine} style={{ width: progress + '%' }} />;
   return (
     <div className={styles.timeline}>
+      {span && <i className={styles.loop} data-loop style={{ left: span.left + '%', width: span.width + '%' }} />}
       <input type="range" aria-label="Posição da música" min={0} max={total} step="any"
         disabled={!total} value={currentTime} onChange={event => seek(Number(event.target.value))}
         aria-valuetext={formatTime(currentTime) + ' de ' + formatTime(total)}

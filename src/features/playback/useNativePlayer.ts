@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { OpenFyOnline, type NativePlayerError } from '../../services/online/nativePlugin';
+import { OpenFyOnline, type NativeLoop, type NativePlayerError } from '../../services/online/nativePlugin';
 import type { Track } from '../../shared/types';
 import { createNativePlayer, positionAt, trackFor } from './nativePlayer';
 import { createAudioCopies } from './audioCopies';
@@ -147,6 +147,17 @@ export function useNativePlayer(options: Options) {
       timer, remaining: remaining === null ? null : Math.ceil(remaining),
       start: (sleep: SleepTimer) => { void player.options({ sleep }); },
       onEnded: () => false,
+    },
+    guitar: {
+      on: snapshot?.guitar ?? false,
+      pitch: snapshot?.pitch ?? 0,
+      loop: snapshot?.loop ?? null,
+      setOn: (guitar: boolean) => { void player.options({ guitar }); },
+      setPitch: (pitch: number) => { void player.options({ pitch }); },
+      mark: () => { void player.command({ action: 'markLoop' }); },
+      setLoop: (loop: NativeLoop | null) => {
+        void player.command(loop ? { action: 'setLoop', ...loop } : { action: 'clearLoop' });
+      },
     },
   };
 }

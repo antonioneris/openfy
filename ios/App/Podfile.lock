@@ -2,21 +2,40 @@ PODS:
   - Capacitor (8.3.4):
     - CapacitorCordova
   - CapacitorCordova (8.3.4)
+  - CapacitorFilesystem (8.1.2):
+    - Capacitor
+    - IONFilesystemLib (~> 1.1.1)
+  - IONFilesystemLib (1.1.4)
+  - OpenFyCore (1.0.0):
+    - Capacitor
 
 DEPENDENCIES:
   - "Capacitor (from `../../node_modules/@capacitor/ios`)"
   - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorFilesystem (from `../../node_modules/@capacitor/filesystem`)"
+  - OpenFyCore (from `../OpenFyCore`)
+
+SPEC REPOS:
+  trunk:
+    - IONFilesystemLib
 
 EXTERNAL SOURCES:
   Capacitor:
     :path: "../../node_modules/@capacitor/ios"
   CapacitorCordova:
     :path: "../../node_modules/@capacitor/ios"
+  CapacitorFilesystem:
+    :path: "../../node_modules/@capacitor/filesystem"
+  OpenFyCore:
+    :path: "../OpenFyCore"
 
 SPEC CHECKSUMS:
-  Capacitor: 64a14f6a0638fc6b6ec7c751b04fd86688c78596
+  Capacitor: d13cad5fa09155679672808cc4ca9fbc2997e1b4
   CapacitorCordova: c07921bdcfec6f691bae22274446b4d606ebf6a4
+  CapacitorFilesystem: 2db285a1ac6e475cc27cae2e1bea999000f9e2be
+  IONFilesystemLib: e6610c2b260d15e4b9cb9d5e37a87095479b669e
+  OpenFyCore: d56814f28842073195706bbb644d26b3e8d16beb
 
-PODFILE CHECKSUM: b9069f1c534530d75a6f8a7e540134de4d6d2596
+PODFILE CHECKSUM: 8990e672c35c631a10c1caec5646b29dd09b65db
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.17.0

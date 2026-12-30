@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { ActiveView, Track } from '../../shared/types';
 import { OpenFyOnline } from './nativePlugin';
 import { hasNativePlugin } from './android';
-import { isAndroid } from '../platformService';
+import { isPhone } from '../platformService';
 import { handleBack, closeOverlay } from './androidBack';
 import { isOutsideLibrary } from '../../features/playback/nativePlayer';
 
@@ -49,11 +49,11 @@ function useTrackCover(enabled: boolean, track?: Track | null) {
 
 export function useMediaControls(controls: Controls) {
   const latest = useRef(controls);
-  const android = !window.electronAPI?.isElectron && isAndroid() && hasNativePlugin();
+  const native = !window.electronAPI?.isElectron && isPhone() && hasNativePlugin();
   useLayoutEffect(() => { latest.current = controls; });
 
   useEffect(() => {
-    if (android) {
+    if (native) {
       const listener = OpenFyOnline.addListener('backPressed', () => {
         const { view, goBack } = latest.current;
         handleBack(view, closeOverlay, goBack, () => void OpenFyOnline.minimizeApp().catch(console.error));
@@ -73,8 +73,8 @@ export function useMediaControls(controls: Controls) {
     } catch {
       // Older WebViews omit seekto.
     }
-  }, [android]);
+  }, [native]);
 
-  useTrackCover(android, controls.track);
-  useTrackCover(android && controls.nextTrack?.id !== controls.track?.id, controls.nextTrack);
+  useTrackCover(native, controls.track);
+  useTrackCover(native && controls.nextTrack?.id !== controls.track?.id, controls.nextTrack);
 }

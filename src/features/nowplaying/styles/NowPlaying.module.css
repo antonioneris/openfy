@@ -171,6 +171,7 @@
 }
 
 .timeline {
+  position: relative;
   min-width: 0;
   flex: 1;
   font-size: 12px;
@@ -187,6 +188,17 @@
     linear-gradient(#ffffff59, #ffffff59) center / 100% 4px no-repeat;
   touch-action: none;
   cursor: pointer;
+}
+
+/* The part that repeats, over the line and under the thumb's touch. */
+.loop {
+  position: absolute;
+  top: 16px;
+  height: 12px;
+  border-inline: 2px solid var(--spotify-green-hover);
+  background: linear-gradient(var(--spotify-green-hover), var(--spotify-green-hover)) center / 100% 4px no-repeat;
+  opacity: 0.85;
+  pointer-events: none;
 }
 
 .timeline input::-webkit-slider-thumb {

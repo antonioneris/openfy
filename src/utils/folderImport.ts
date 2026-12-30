@@ -18,7 +18,8 @@ function toSource({ fileId, name, folder, lastModified }: NativePickedFile): Loo
       // The native copy lasts until the next file is read.
       const { uri, mimeType } = await OpenFyOnline.readPickedFile({ fileId });
       const response = await fetch(Capacitor.convertFileSrc(uri));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // On the iPhone, Capacitor hands audio over without an HTTP status (0).
+      if (!response.ok && response.status !== 0) throw new Error(`HTTP ${response.status}`);
       return new File([await response.blob()], name, { type: mimeType, lastModified });
     },
   };

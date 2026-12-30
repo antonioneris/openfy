@@ -49,6 +49,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  ios:
+    name: iPhone app
+    uses: ./.github/workflows/ios.yml
+
   android:
     name: Android APK
     uses: ./.github/workflows/android.yml

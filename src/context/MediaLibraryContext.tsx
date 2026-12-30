@@ -48,7 +48,7 @@ import { Capacitor } from '@capacitor/core';
 import { pickAudioFiles } from '../utils/pickAudioFiles';
 import type { LyricLine } from '../utils/lrcParser';
 import * as mm from 'music-metadata-browser';
-import { isAndroid, isOnlineCapable } from '../services/platformService';
+import { isIos, isPhone, isOnlineCapable } from '../services/platformService';
 
 import { useNavigation } from '../features/navigation/context/NavigationContext';
 import { useUI } from '../features/ui/context/UIContext';
@@ -113,6 +113,8 @@ interface MediaLibraryContextType {
   // Controls
   listeningHistory: ReturnType<typeof useListeningHistory>['history'];
   sleep: ReturnType<typeof useSleepTimer>;
+  /** Null where there is no native player. */
+  guitar: ReturnType<typeof useNativePlayer>['guitar'] | null;
   playTrack: (track: Track, newQueue?: Track[], preserveQueue?: boolean, position?: number) => Promise<void>;
   togglePlay: () => void;
   playNext: () => void;
@@ -259,7 +261,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const webPlayback = usePlayback();
   const { setQueue, setQueueIndex, setRepeatMode } = webQueue;
   const { setCurrentTrack, setIsPlaying, setCurrentTime, setDuration, volume, setVolume } = webPlayback;
-  const native = isAndroid() && !window.electronAPI?.isElectron && hasNativePlugin();
+  const native = isPhone() && !window.electronAPI?.isElectron && hasNativePlugin();
   const [equalizerPreset, setEqualizerPresetState] = useState('flat');
   const [autoplay, setAutoplay] = useState(true);
   const recentTracksRef = useRef<Track[]>([]);
@@ -524,7 +526,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setPlaylists(cachedPlaylists);
         setIsLibraryLoaded(true);
 
-        const savedVolume = await getAppSetting('player.volume', 0.5);
+        // The iPhone's own buttons set the volume; half of it would only sound weak.
+        const savedVolume = await getAppSetting('player.volume', isIos() ? 1 : 0.5);
         const safeVolume = Math.max(0, Math.min(1, Number.isFinite(savedVolume) ? savedVolume : 0.5));
         setVolume(safeVolume);
         if (audioRef.current) audioRef.current.volume = safeVolume;
@@ -1003,7 +1006,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         if (handle) {
           source = await handle.getFile();
-        } else if (isAndroid() || isTrackInFolder(track.filePath, LOOSE_IMPORT_FOLDER)) {
+        } else if (isPhone() || isTrackInFolder(track.filePath, LOOSE_IMPORT_FOLDER)) {
           if (isOutdated()) return;
           audioRef.current.pause();
           audioRef.current.removeAttribute('src');
@@ -1033,7 +1036,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       console.error('Erro ao reproduzir faixa:', err);
       showAlert('Erro de Reprodução', track.audioFile
         ? 'Não foi possível tocar o áudio baixado. Exclua a música e baixe novamente.'
-        : isAndroid()
+        : isPhone()
           ? 'Não foi possível ler o arquivo de áudio. Importe o arquivo novamente.'
           : isFolderMissing(err)
             ? 'O arquivo desta música não existe mais. Se você mudou as músicas de lugar, vá em Configurações e use "Trocar pasta".'
@@ -1784,7 +1787,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (!window.electronAPI?.isElectron) await Promise.all(removed.map(track => removeTrackOfflineBlob(track.id)));
   };
 
-  const confirmReplace = () => showConfirm('Trocar pasta', isAndroid()
+  const confirmReplace = () => showConfirm('Trocar pasta', isPhone()
     ? 'A biblioteca vai mostrar só as músicas da nova pasta. As importadas antes saem do app e os downloads existentes vão para a nova pasta.\n\nCurtidas e playlists continuam nas músicas que também estiverem na nova pasta.'
     : 'A biblioteca vai mostrar só as músicas da nova pasta, e os downloads passam a ser salvos nela. Nenhum arquivo é apagado do computador.\n\nCurtidas e playlists continuam nas músicas que também estiverem na nova pasta.');
 
@@ -1799,15 +1802,15 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (isScanningRef.current) {
       pendingFolderSelectionRef.current = true;
       pendingReplaceRef.current = replaceAll;
-      void showAlert('Biblioteca em atualização', isAndroid()
+      void showAlert('Biblioteca em atualização', isPhone()
         ? 'Aguarde a atualização atual terminar e tente novamente.'
         : 'O seletor de pasta será aberto assim que a atualização atual terminar.');
       return;
     }
     const scanStartedAt = performance.now();
 
-    // On Android a folder needs the plugin; without it the user picks the audio files.
-    if (isAndroid()) {
+    // On a phone a folder needs the plugin; without it the user picks the audio files.
+    if (isPhone()) {
       if (!canImportFolder()) pickSongs();
       else if (!replaceAll || !tracksRef.current.length || await confirmReplace()) await importFolder(false, replaceAll);
       return;
@@ -2154,7 +2157,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Imports files chosen in a file input (folder selection or individual files)
   const importLocalFiles = async (files: FileList | File[], shouldSaveOffline: boolean = false) => {
     if (isScanningRef.current) {
-      if (isAndroid()) void showAlert('Biblioteca em atualização', 'Aguarde a importação atual terminar e tente novamente.');
+      if (isPhone()) void showAlert('Biblioteca em atualização', 'Aguarde a importação atual terminar e tente novamente.');
       return;
     }
     isScanningRef.current = true;
@@ -2165,8 +2168,8 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     try {
       const fileArray = Array.from(files);
       if (!fileArray.some(file => file.webkitRelativePath)) {
-        // On Android the audio is always stored, otherwise it cannot be played after a restart.
-        await importPickedFiles(fileArray, shouldSaveOffline || isAndroid(), () => scan.cancelled);
+        // On a phone the audio is always stored, otherwise it cannot be played after a restart.
+        await importPickedFiles(fileArray, shouldSaveOffline || isPhone(), () => scan.cancelled);
         return;
       }
 
@@ -2612,6 +2615,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       
       listeningHistory: listening.history,
       sleep,
+      guitar: native ? android.guitar : null,
       playTrack,
       togglePlay,
       playNext,

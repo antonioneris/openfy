@@ -6,7 +6,7 @@ import type { LibraryAccess } from '../saveDownload';
 import { OpenFyOnline } from '../nativePlugin';
 import { getOnlineServices } from '../index';
 
-jest.mock('../../../services/platformService', () => ({ isAndroid: () => true }));
+jest.mock('../../../services/platformService', () => ({ isAndroid: () => true, isPhone: () => true }));
 jest.mock('../android', () => ({ hasNativePlugin: () => true }));
 jest.mock('../index', () => {
   const app = { setSaveHandler: jest.fn() };

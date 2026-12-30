@@ -81,6 +81,10 @@ class RealPlaybackTest {
                 .put("title", "Tom").put("artist", "Teste").put("album", "Teste").put("duration", 8)
             plugin(scenario, "setQueue", JSONObject().put("items", org.json.JSONArray().put(item))
                 .put("index", 0).put("position", 0).put("play", true))
+            // At once, while the song still loads.
+            plugin(scenario, "setPlayerOptions", JSONObject().put("guitar", true))
+            plugin(scenario, "playerCommand", JSONObject().put("action", "setLoop").put("a", 5).put("b", 7))
+            plugin(scenario, "playerCommand", JSONObject().put("action", "clearLoop"))
             var state = JSONObject()
             val limit = SystemClock.elapsedRealtime() + 20_000
             while (SystemClock.elapsedRealtime() < limit) {
@@ -90,9 +94,28 @@ class RealPlaybackTest {
             }
             assertTrue("it never played: $state", state.getDouble("position") > 1.5)
             assertEquals(8.0, state.getDouble("duration"), 0.3)
+            loop(scenario)
             plugin(scenario, "playerCommand", JSONObject().put("action", "pause"))
             plugin(scenario, "stopPlayback")
         }
+    }
+
+    /** Three semitones up and one second over and over, through the real decoder. */
+    private fun loop(scenario: ActivityScenario<MainActivity>) {
+        plugin(scenario, "setPlayerOptions", JSONObject().put("guitar", true).put("pitch", 3))
+        plugin(scenario, "playerCommand", JSONObject().put("action", "setLoop").put("a", 2).put("b", 3))
+        plugin(scenario, "playerCommand", JSONObject().put("action", "seek").put("position", 2))
+        val seen = mutableListOf<Double>()
+        val end = SystemClock.elapsedRealtime() + 6_000
+        while (SystemClock.elapsedRealtime() < end) {
+            val state = plugin(scenario, "getPlayerState")
+            assertEquals(3, state.getInt("pitch"))
+            seen += state.getDouble("position")
+            SystemClock.sleep(100)
+        }
+        assertTrue("it left the loop: $seen", seen.all { it in 1.9..3.4 })
+        assertTrue("it never came back: $seen", seen.zipWithNext().count { (before, after) -> after < before - 0.3 } >= 2)
+        plugin(scenario, "setPlayerOptions", JSONObject().put("guitar", false).put("pitch", 0))
     }
 
     @Test

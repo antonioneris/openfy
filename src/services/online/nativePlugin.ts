@@ -1,8 +1,9 @@
 /**
- * Contract between the web app and the native Android plugin "OpenFyOnline"
- * (android/app/src/main/java/com/openfy/player/online). Keep both in step.
+ * Contract between the web app and the native plugin "OpenFyOnline", written in
+ * Kotlin for Android (android/app/src/main/java/com/openfy/player/online) and in
+ * Swift for the iPhone (ios/OpenFyCore). Keep the three in step.
  *
- * Every value sent from here is validated again in Kotlin. The web side never
+ * Every value sent from here is validated again on the native side. The web side never
  * sends stream URLs, paths or file names it made up.
  */
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
@@ -282,6 +283,24 @@ export interface NativePlayerState {
   shuffle: boolean;
   /** Epoch milliseconds, 'end' of the song, or null. */
   sleep: number | 'end' | null;
+  /** iPhone only: see NativePlayerOptions. */
+  verse?: boolean;
+  /** The guitar mode. Off, there is no loop and pitch is 0. */
+  guitar: boolean;
+  /** Semitones the song is played above or below its own key. */
+  pitch: number;
+  /** Lost when the song changes. */
+  loop: NativeLoop | null;
+}
+
+export const MAX_PITCH = 12;
+/** Shortest loop, in seconds. */
+export const MIN_LOOP = 0.5;
+
+/** The part of the song that repeats, in seconds; `b` is null until it is marked. */
+export interface NativeLoop {
+  a: number;
+  b: number | null;
 }
 
 export interface NativePlayerOptions {
@@ -293,6 +312,15 @@ export interface NativePlayerOptions {
   /** Eight gains in dB, -12 to 12, for EQUALIZER_BANDS. */
   equalizer?: number[];
   sleep?: number | 'end' | null;
+  /**
+   * iPhone only: the verse being sung takes the artist's place on the lock screen
+   * and in the car. On Android a button in the car does it.
+   */
+  verse?: boolean;
+  /** Turns on the loop and the pitch. Kept, like the pitch, when the app closes. */
+  guitar?: boolean;
+  /** Semitones, -MAX_PITCH to MAX_PITCH, at the same speed. */
+  pitch?: number;
 }
 
 export interface NativePlayerError {
@@ -421,7 +449,11 @@ export interface OpenFyOnlinePlugin {
   playerCommand(options:
     | { action: 'play' | 'pause' | 'next' | 'previous' }
     | { action: 'seek'; position: number }
-    | { action: 'select'; itemId: string }): Promise<NativePlayerState>;
+    | { action: 'select'; itemId: string }
+    /** Marks A, then B, then turns the loop off. Nothing outside the guitar mode. */
+    | { action: 'markLoop' }
+    | { action: 'setLoop'; a: number; b: number | null }
+    | { action: 'clearLoop' }): Promise<NativePlayerState>;
   setPlayerOptions(options: NativePlayerOptions): Promise<void>;
   /** With the whole queue, to show a player that went on while the page was closed. */
   getPlayerState(): Promise<NativePlayerState & { items: NativeQueueItem[] }>;

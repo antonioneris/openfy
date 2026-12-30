@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { isAndroid, isElectron } from '../../../services/platformService';
+import { isAndroid, isElectron, isIos, isPhone } from '../../../services/platformService';
 import { hasNativePlugin } from '../../../services/online/android';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
@@ -13,6 +13,8 @@ import { canImportFolder } from '../../../utils/folderImport';
 import { OpenFyOnline, type MusicFolder } from '../../../services/online/nativePlugin';
 import { folderChanged } from '../../../services/online/useAndroidLibrary';
 import { DownloadLimit } from './DownloadLimit';
+import { GuitarSwitch } from './GuitarSwitch';
+import { VerseSwitch } from './VerseSwitch';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
 import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
@@ -57,7 +59,7 @@ export const SettingsView: React.FC = () => {
   const [musicFolder, setMusicFolder] = useState<MusicFolder | null>(null);
 
   useEffect(() => {
-    if (!isAndroid() || !canImportFolder()) return;
+    if (!isPhone() || !canImportFolder()) return;
     const refresh = () => {
       void OpenFyOnline.getMusicFolder().then(({ folder }) => setMusicFolder(folder)).catch(console.error);
     };
@@ -123,7 +125,7 @@ export const SettingsView: React.FC = () => {
 
   const handleImportFiles = () => {
     // The context handles the Android picker.
-    if (isAndroid()) {
+    if (isPhone()) {
       void scanLocalFolder();
       return;
     }
@@ -189,7 +191,7 @@ export const SettingsView: React.FC = () => {
       {activeTab === 'library' && <div className={styles.settingsSection}>
         <h2 className={styles.settingsSectionTitle}>
           <HardDrive size={20} />
-          <span>{isAndroid() ? 'Músicas da Biblioteca' : 'Pastas da Biblioteca'}</span>
+          <span>{isPhone() ? 'Músicas da Biblioteca' : 'Pastas da Biblioteca'}</span>
         </h2>
         {libraryStatus.phase === 'permission-required' && (
           <button className={styles.settingsActionBtn} onClick={() => void reauthorizeLibraryFolder()}>
@@ -211,12 +213,12 @@ export const SettingsView: React.FC = () => {
           </div>
         )}
         <p className={styles.settingsSectionDesc}>
-          {isAndroid()
+          {isPhone()
             ? 'O app guarda uma cópia das músicas importadas para ouvir offline.'
             : 'Suas músicas são carregadas desta pasta, e os downloads são salvos nela. Ao trocar, a biblioteca passa a mostrar só as músicas da nova pasta.'}
         </p>
 
-        {isAndroid() && canImportFolder() && (
+        {isPhone() && canImportFolder() && (
           <div style={{ display: 'grid', gap: '8px', justifyItems: 'start', marginBottom: '16px' }}>
             <h3>Pasta de músicas</h3>
             <p className={styles.settingsSectionDesc} style={{ overflowWrap: 'anywhere' }}>
@@ -237,9 +239,9 @@ export const SettingsView: React.FC = () => {
         {folders.length === 0 ? (
           <div className={styles.settingsEmptyFolders}>
             <FolderPlus size={40} className={styles.settingsEmptyIcon} />
-            <p>{isAndroid() ? 'Nenhuma música importada ainda' : 'Nenhuma pasta adicionada ainda'}</p>
+            <p>{isPhone() ? 'Nenhuma música importada ainda' : 'Nenhuma pasta adicionada ainda'}</p>
             <p className={styles.settingsEmptyHint}>
-              {isAndroid() ? 'Importe músicas para começar a ouvir' : 'Adicione uma pasta para começar a ouvir suas músicas'}
+              {isPhone() ? 'Importe músicas para começar a ouvir' : 'Adicione uma pasta para começar a ouvir suas músicas'}
             </p>
           </div>
         ) : (
@@ -276,22 +278,22 @@ export const SettingsView: React.FC = () => {
 
         {/* Add folder actions */}
         <div className={styles.settingsFolderActions}>
-          {!isAndroid() && (isElectron() || (window as any).showDirectoryPicker) && (
+          {!isPhone() && (isElectron() || (window as any).showDirectoryPicker) && (
             <button className={styles.settingsActionBtn} onClick={() => void scanLocalFolder(folders.length > 0)} disabled={libraryStatus.phase === 'selecting'}>
               <FolderPlus size={18} />
               <span>{libraryStatus.phase === 'selecting' ? 'Selecionando pasta...' : folders.length ? 'Trocar pasta' : 'Adicionar pasta'}</span>
             </button>
           )}
-          {!isAndroid() && folders.length > 0 && (isElectron() || (window as any).showDirectoryPicker) && (
+          {!isPhone() && folders.length > 0 && (isElectron() || (window as any).showDirectoryPicker) && (
             <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={() => void scanLocalFolder()} disabled={libraryStatus.phase === 'selecting'}>
               <FolderPlus size={18} />
               <span>Adicionar outra pasta</span>
             </button>
           )}
           {!canImportFolder() && !isElectron() && (
-            <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles} style={isAndroid() ? { minHeight: 44 } : undefined}>
+            <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles} style={isPhone() ? { minHeight: 44 } : undefined}>
               <FolderUp size={18} />
-              <span>{isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
+              <span>{isPhone() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
             </button>
           )}
           {canImportFolder() && (
@@ -314,7 +316,9 @@ export const SettingsView: React.FC = () => {
         />
       </div>}
 
-      {activeTab === 'library' && isAndroid() && hasNativePlugin() && <DownloadLimit />}
+      {activeTab === 'library' && isPhone() && hasNativePlugin() && <DownloadLimit />}
+
+      {activeTab === 'playback' && isIos() && hasNativePlugin() && <VerseSwitch />}
 
       {activeTab === 'playback' && (
         <button className={styles.autoplay} role="switch" aria-label="Tocar sugestões ao fim da fila"
@@ -409,6 +413,8 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'integrations' && <GuitarSwitch />}
+
       {activeTab === 'integrations' && isAndroid() && hasNativePlugin() && (
         <section className={styles.settingsSection} aria-labelledby="android-auto-title">
           <h2 id="android-auto-title" className={styles.settingsSectionTitle}>
@@ -427,6 +433,7 @@ export const SettingsView: React.FC = () => {
           </ol>
           <p className={styles.settingsSectionDesc}>
             No player do carro, o botão de letra mostra o verso cantado no lugar do nome do artista, nas músicas com letra sincronizada.
+            Com o modo guitarrista ativado, aparecem também os botões de A-B e de tom.
           </p>
         </section>
       )}

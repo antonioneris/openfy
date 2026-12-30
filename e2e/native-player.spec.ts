@@ -144,6 +144,52 @@ test.describe('Player nativo', () => {
     expect(await player(page)).toMatchObject({ itemId: before.itemId, playing: false, sleep: null });
   });
 
+  test('modo guitarrista repete um trecho e muda o tom', async ({ page }) => {
+    await seed(page, songs);
+    await play(page);
+    await bar(page).getByLabel('Pausar').click();
+    await bar(page).getByLabel('Abrir player').click();
+    const controls = page.getByRole('group', { name: 'Modo guitarrista' });
+    await expect(button(page, 'Fechar player')).toBeVisible();
+    await expect(controls).toHaveCount(0);
+    await button(page, 'Fechar player').click();
+
+    await page.getByRole('button', { name: /Abrir configurações/ }).first().click();
+    await page.getByRole('tab', { name: 'Integrações' }).click();
+    const mode = page.getByRole('switch', { name: 'Ativar modo guitarrista' });
+    await expect(mode).toHaveAttribute('aria-checked', 'false');
+    await mode.click();
+    await expect(mode).toHaveAttribute('aria-checked', 'true');
+
+    await bar(page).getByLabel('Abrir player').click();
+    const seek = (seconds: number) => page.getByLabel('Posição da música').fill(String(seconds));
+    await seek(1);
+    await controls.getByText('Marcar A').click();
+    await expect(controls.getByLabel('Ponto A 0:01,0')).toBeVisible();
+    await seek(2);
+    await controls.getByText('Marcar B').click();
+    await expect(controls.getByLabel('Ponto B 0:02,0')).toBeVisible();
+    await expect(page.locator('[data-loop]')).toHaveAttribute('style', /left: 25%; width: 25%/);
+    await controls.getByLabel('Atrasar o ponto B').click();
+    await expect(controls.getByLabel('Ponto B 0:02,1')).toBeVisible();
+    await controls.getByLabel('Adiantar o ponto A').click();
+    await expect(controls.getByLabel('Ponto A 0:00,9')).toBeVisible();
+
+    for (let i = 1; i <= 3; i++) {
+      await controls.getByLabel('Subir meio tom').click();
+      await expect(controls.getByText('+' + i, { exact: true })).toBeVisible();
+    }
+    expect((await player(page)).options.pitch).toBe(3);
+    // Everything still fits on the first screen.
+    const list = (await button(page, 'Mostrar fila de reprodução').boundingBox())!;
+    expect(list.y + list.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+
+    await controls.getByText('Desligar A-B').click();
+    await expect(page.locator('[data-loop]')).toHaveCount(0);
+    await controls.getByLabel('Tom +3. Voltar ao original').click();
+    await expect.poll(async () => (await player(page)).options.pitch).toBe(0);
+  });
+
   test('confirma escutas após reabrir sem somar novamente', async ({ page }) => {
     await seed(page, songs);
     const at = new Date(2025, 2, 20).getTime();
