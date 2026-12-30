@@ -1,4 +1,9 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+// -PopenfyPreview=true builds a second app, installable next to the released one. CI uses it
+// for pull requests, whose debug signature changes on every build.
+def openfyPreview = project.findProperty('openfyPreview') == 'true'
 
 android {
     namespace = "com.openfy.player"
@@ -10,6 +15,12 @@ android {
         versionCode 4
         versionName "1.2.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders = [appLabel: '@string/app_name', activityLabel: '@string/title_activity_main']
+        if (openfyPreview) {
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            manifestPlaceholders = [appLabel: 'OpenFy Teste', activityLabel: 'OpenFy Teste']
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -37,12 +48,26 @@ android {
             }
         }
     }
+    compileOptions {
+        // NewPipeExtractor needs java.nio and other APIs missing below Android 13.
+        coreLibraryDesugaringEnabled true
+    }
+    packaging {
+        resources {
+            // Stray files inside the jsoup jar.
+            excludes += ['META-INF/README.md', 'META-INF/CHANGES', 'META-INF/COPYRIGHT']
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+kotlin {
+    jvmToolchain(21)
 }
 
 repositories {
@@ -57,6 +82,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+    // GPL-3.0-or-later: see the notices in README.md.
+    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

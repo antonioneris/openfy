@@ -1,0 +1,134 @@
+{
+  "playabilityStatus": {
+    "status": "OK"
+  },
+  "videoDetails": {
+    "videoId": "NPdgPZ0u3zQ",
+    "title": "Monkeys Spinning Monkeys",
+    "lengthSeconds": "125",
+    "author": "Kevin MacLeod - Topic",
+    "thumbnail": {
+      "thumbnails": [
+        {
+          "url": "https://i.ytimg.com/vi/NPdgPZ0u3zQ/mqdefault.jpg",
+          "width": 320,
+          "height": 180
+        },
+        {
+          "url": "https://i.ytimg.com/vi/NPdgPZ0u3zQ/hq720.jpg",
+          "width": 1280,
+          "height": 720
+        }
+      ]
+    }
+  },
+  "streamingData": {
+    "adaptiveFormats": [
+      {
+        "itag": 139,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+        "bitrate": 50300,
+        "initRange": {
+          "start": "0",
+          "end": "767"
+        },
+        "indexRange": {
+          "start": "768",
+          "end": "955"
+        },
+        "lastModified": "1759731660596568",
+        "contentLength": "764700",
+        "quality": "tiny",
+        "audioQuality": "AUDIO_QUALITY_LOW",
+        "approxDurationMs": "124999",
+        "audioSampleRate": "22050",
+        "audioChannels": 2,
+        "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=139&c=VISIONOS"
+      },
+      {
+        "itag": 140,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+        "bitrate": 131107,
+        "initRange": {
+          "start": "0",
+          "end": "758"
+        },
+        "indexRange": {
+          "start": "759",
+          "end": "946"
+        },
+        "lastModified": "1759731574173052",
+        "contentLength": "2025786",
+        "quality": "tiny",
+        "audioQuality": "AUDIO_QUALITY_MEDIUM",
+        "approxDurationMs": "124999",
+        "audioSampleRate": "44100",
+        "audioChannels": 2,
+        "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=140&c=VISIONOS"
+      },
+      {
+        "itag": 249,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 56068,
+        "initRange": {
+          "start": "0",
+          "end": "258"
+        },
+        "indexRange": {
+          "start": "259",
+          "end": "475"
+        },
+        "lastModified": "1759731498419954",
+        "contentLength": "833240",
+        "quality": "tiny",
+        "audioQuality": "AUDIO_QUALITY_LOW",
+        "approxDurationMs": "125021",
+        "audioSampleRate": "48000",
+        "audioChannels": 2,
+        "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=249&c=VISIONOS"
+      },
+      {
+        "itag": 250,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 73825,
+        "initRange": {
+          "start": "0",
+          "end": "258"
+        },
+        "indexRange": {
+          "start": "259",
+          "end": "476"
+        },
+        "lastModified": "1759731496925969",
+        "contentLength": "1097986",
+        "quality": "tiny",
+        "audioQuality": "AUDIO_QUALITY_LOW",
+        "approxDurationMs": "125021",
+        "audioSampleRate": "48000",
+        "audioChannels": 2,
+        "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=250&c=VISIONOS"
+      },
+      {
+        "itag": 251,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 141917,
+        "initRange": {
+          "start": "0",
+          "end": "258"
+        },
+        "indexRange": {
+          "start": "259",
+          "end": "476"
+        },
+        "lastModified": "1759731612943779",
+        "contentLength": "2131457",
+        "quality": "tiny",
+        "audioQuality": "AUDIO_QUALITY_MEDIUM",
+        "approxDurationMs": "125021",
+        "audioSampleRate": "48000",
+        "audioChannels": 2,
+        "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=251&c=VISIONOS"
+      }
+    ]
+  }
+}

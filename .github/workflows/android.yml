@@ -36,6 +36,19 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
+      - name: Android unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace --continue :app:testDebugUnitTest
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Prepare signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -76,7 +89,12 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: |
+          args=""
+          # A pull request APK is signed with a throwaway key: install it as a separate app
+          # instead of asking to replace the one that holds the library.
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then args="-PopenfyPreview=true"; fi
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug $args
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/openfy-signing.keystore"
@@ -94,7 +112,13 @@ jobs:
             exit 1
           fi
           mkdir -p release
-          cp "$APK" "release/OpenFy-${VERSION}-android-test.apk"
+          SUFFIX=android-test
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then SUFFIX=preview; fi
+          cp "$APK" "release/OpenFy-${VERSION}-${SUFFIX}.apk"
+          SIZE=$(stat -c%s "$APK")
+          LINE="APK OpenFy-${VERSION}-${SUFFIX}.apk: ${SIZE} bytes ($(numfmt --to=iec-i --suffix=B "$SIZE"))"
+          echo "$LINE"
+          echo "$LINE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: openfy-android
