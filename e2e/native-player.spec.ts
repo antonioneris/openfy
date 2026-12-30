@@ -5,6 +5,9 @@ import { ANDROID_UA, installPlugin, nativeState, type NativeWindow } from './fix
 import { ELECTRON_API_SCRIPT } from './fixtures/electron-mock';
 import type { Track } from '../src/shared/types';
 
+// The native player goes on after a reload, without a tap on the new page.
+test.use({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } });
+
 const audio = fs.readFileSync(path.join(process.cwd(), 'e2e/fixtures/test-library/test-song-2.mp3'));
 const songs: Track[] = ['Uma', 'Duas', 'Três', 'Quatro'].map(title => {
   const fileName = title + '.mp3';

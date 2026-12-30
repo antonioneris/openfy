@@ -371,7 +371,7 @@ export async function installPlugin(page: Page, {
       tick();
     }
 
-    async function start(position: number, play: boolean, muted = false) {
+    async function start(position: number, play: boolean) {
       const token = ++source;
       audio?.pause();
       audio = undefined;
@@ -390,7 +390,6 @@ export async function installPlugin(page: Page, {
         return snapshot();
       }
       const element = audio = new Audio();
-      element.muted = muted;
       const uri = file(item.audioFile).uri;
       element.src = uri.replace('file://', '/_capacitor_file_').replace('content://', '/_capacitor_content_/');
       element.currentTime = position;
@@ -729,11 +728,14 @@ export async function installPlugin(page: Page, {
     } as unknown as typeof Audio;
 
     if (keepPlaying) {
-      window.addEventListener('pagehide', () => publish());
+      window.addEventListener('pagehide', () => {
+        publish();
+        // Leaving the page pauses its audio; the real player does not notice.
+        source++;
+      });
       if (player.itemId) {
         const starts = player.starts;
-        // Without a tap on the new page the browser only plays muted audio.
-        void start(player.position, player.playing, true);
+        void start(player.position, player.playing);
         player.starts = starts;
       }
     }
