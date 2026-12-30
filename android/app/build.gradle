@@ -2,7 +2,7 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 // -PopenfyPreview=true builds a second app, installable next to the released one. CI uses it
-// for pull requests, whose debug signature changes on every build.
+// for pull requests, so testing never touches the library of the released app.
 def openfyPreview = project.findProperty('openfyPreview') == 'true'
 
 android {
@@ -12,8 +12,8 @@ android {
         applicationId "com.openfy.player"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "1.2.2"
+        versionCode 5
+        versionName "1.3.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders = [appLabel: '@string/app_name', activityLabel: '@string/title_activity_main']
         if (openfyPreview) {

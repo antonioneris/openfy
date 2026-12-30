@@ -212,7 +212,7 @@ Depois, em **Settings > Secrets and variables > Actions**, cadastre os quatro se
 - **Faça backup** da keystore e das senhas em local seguro. Se forem perdidas, não há como recuperá-las, e todos precisarão desinstalar o app para instalar uma versão nova. Apague o arquivo `.base64` depois de cadastrar.
 - Nunca adicione a keystore ou as senhas ao repositório.
 - A primeira versão assinada com a chave nova ainda exige desinstalar a anterior, o que apaga biblioteca, playlists e músicas salvas no app.
-- Os secrets são usados em pushes para `main` e em tags. Pull requests geram APK com chave de debug.
+- Os secrets são usados em pushes para `main`, em tags e em pull requests do próprio repositório. Pull requests de forks geram APK com chave de debug.
 - Com os quatro secrets ausentes, o build usa a chave de debug; com apenas alguns, ou com valores errados, o build falha.
 
 ## Arquitetura
