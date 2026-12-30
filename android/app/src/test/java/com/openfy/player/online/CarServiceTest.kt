@@ -124,10 +124,11 @@ class CarServiceTest {
     fun theVolumeOfThePageIsKeptForACarWithoutIt() {
         val binder = service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
         binder.player.options(PlayerOptions(volume = 0.5f, equalizer = List(8) { 3.0 }))
-        val other = Robolectric.buildService(PlaybackService::class.java).create()
-        val again = other.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
+        browser.release()
+        service.destroy()
+        service = Robolectric.buildService(PlaybackService::class.java).create()
+        val again = service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
         assertEquals(0.5f, again.player.controls.volume)
-        other.destroy()
         graph.settings.edit().clear().commit()
     }
 
