@@ -1,3 +1,10 @@
+jest.mock('idb-keyval', () => ({
+  get: jest.fn(),
+  del: jest.fn(),
+  set: jest.fn(async () => { throw new DOMException('full', 'QuotaExceededError'); }),
+}));
+jest.mock('music-metadata-browser', () => ({ parseBlob: jest.fn(async () => ({ common: { title: 'Tagged', track: {} }, format: {} })) }));
+
 import { getYouTubeIdFromTrack, isFolderManifestUnchanged, scanFileList, withOperationTimeout } from '../libraryEngine';
 import type { Track } from '../../shared/types';
 
@@ -80,6 +87,26 @@ describe('scanFileList progress and cancellation', () => {
       (processed) => { cancelled = processed === 1; },
       () => cancelled
     )).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('scanFileList when storage is full', () => {
+  beforeEach(() => jest.spyOn(console, 'error').mockImplementation(() => undefined));
+  afterEach(() => jest.restoreAllMocks());
+
+  it('returns each new file once, keeping its tags, and reports it', async () => {
+    const unsaved: string[] = [];
+    const tracks = await scanFileList(
+      [new File(['a'], 'a.mp3')], new Map(), true, undefined, undefined, name => unsaved.push(name),
+    );
+    expect(tracks.map(t => t.title)).toEqual(['Tagged']);
+    expect(unsaved).toEqual(['a.mp3']);
+  });
+
+  it('does not abort on an already known file', async () => {
+    const file = new File(['a'], 'a.mp3');
+    const known = { id: 'a.mp3', title: 'Known', filePath: 'a.mp3', lastModified: file.lastModified } as Track;
+    await expect(scanFileList([file], new Map([['a.mp3', known]]), true)).resolves.toHaveLength(1);
   });
 });
 

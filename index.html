@@ -80,8 +80,8 @@
     </script>
 
     <!-- Google Cast SDK for browser-native casting -->
-    <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script>
+      // Must exist before the SDK runs.
       window.__onGCastApiAvailable = function(isAvailable) {
         if (isAvailable) {
           // Initialize CastContext
@@ -97,6 +97,18 @@
           }, 1000);
         }
       };
+
+      // Loaded without blocking startup, and only where the web sender can work:
+      // a Chrome browser. Electron casts natively; WebViews and iOS can't use it.
+      (function() {
+        var ua = navigator.userAgent;
+        var isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+        if (window.electronAPI || isNativeApp || /Electron|; wv\)/.test(ua) || !/Chrome\//.test(ua)) return;
+        var script = document.createElement('script');
+        script.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+        script.async = true;
+        document.head.appendChild(script);
+      })();
     </script>
   </head>
   <body>

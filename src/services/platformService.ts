@@ -16,4 +16,6 @@ export function getPlatform(): Platform {
 
 export const isElectron = (): boolean => getPlatform() === 'electron';
 export const isAndroid = (): boolean => getPlatform() === 'android';
-export const isOnlineCapable = (): boolean => getPlatform() !== 'android';
+// Online search, downloads and sync all go through window.electronAPI, so they
+// exist only on desktop (not on Android, iOS, iPadOS or a plain browser).
+export const isOnlineCapable = (): boolean => getPlatform() === 'electron';

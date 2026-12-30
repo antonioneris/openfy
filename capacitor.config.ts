@@ -5,8 +5,9 @@ const config: CapacitorConfig = {
   appName: 'OpenFy',
   webDir: 'dist',
   plugins: {
-    Filesystem: {
-      androidScheme: 'https'
+    SystemBars: {
+      // DARK means light icons, for the app's always dark background.
+      style: 'DARK'
     }
   }
 };

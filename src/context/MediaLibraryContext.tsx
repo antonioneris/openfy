@@ -22,13 +22,17 @@ import {
   getYouTubeIdFromTrack,
   isTrackInFolder,
   removeTrackOfflineBlob,
+  loadTrackOfflineBlob,
+  LOOSE_IMPORT_FOLDER,
   getAppSetting,
   saveAppSetting
 } from '../utils/libraryEngine';
 import { parseLRC } from '../utils/lrcParser';
+import { importLooseFiles } from '../utils/looseImport';
+import { pickAudioFiles } from '../utils/pickAudioFiles';
 import type { LyricLine } from '../utils/lrcParser';
 import * as mm from 'music-metadata-browser';
-import { isElectron, isOnlineCapable } from '../services/platformService';
+import { isAndroid, isOnlineCapable } from '../services/platformService';
 
 import { useNavigation } from '../features/navigation/context/NavigationContext';
 import { useUI } from '../features/ui/context/UIContext';
@@ -243,6 +247,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Audio elements references
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const currentObjectUrlRef = useRef<string | null>(null);
+  const playRequestRef = useRef(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const equalizerFiltersRef = useRef<BiquadFilterNode[]>([]);
 
@@ -787,6 +792,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const playTrack = async (track: Track, newQueue?: Track[], preserveQueue = false) => {
     if (!audioRef.current) return;
     const playbackStartedAt = performance.now();
+    // Loading is asynchronous: a slower, older request must not take over a newer one.
+    const request = ++playRequestRef.current;
+    const isOutdated = () => request !== playRequestRef.current;
 
     // Set queue
     if (!preserveQueue) {
@@ -809,17 +817,18 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         currentObjectUrlRef.current = null;
       }
 
-      let url = '';
+      let source: Blob | undefined;
 
       if (window.electronAPI?.isElectron) {
         const buffer = await window.electronAPI.readFile(track.filePath);
         const type = getAudioMimeType(track.filePath);
-        const blob = new Blob([buffer], { type });
-        url = URL.createObjectURL(blob);
-      } else if (track.fileBlob) {
-        // Mobile / fallback blob
-        url = URL.createObjectURL(track.fileBlob);
+        source = new Blob([buffer], { type });
       } else {
+        // In-memory file first, then the copy stored on the device.
+        source = track.fileBlob || await loadTrackOfflineBlob(track.id);
+      }
+
+      if (!source) {
         // Desktop handle resolution (with on-the-fly permissions recovery)
         let handle = track.fileHandle;
         if (!handle) {
@@ -830,23 +839,36 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
 
         if (handle) {
-          const file = await handle.getFile();
-          url = URL.createObjectURL(file);
+          source = await handle.getFile();
+        } else if (isAndroid() || isTrackInFolder(track.filePath, LOOSE_IMPORT_FOLDER)) {
+          if (isOutdated()) return;
+          audioRef.current.pause();
+          audioRef.current.removeAttribute('src');
+          setCurrentTrack(null);
+          showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo. Importe o arquivo novamente.`);
+          return;
         } else {
           throw new Error('Nenhuma fonte de arquivo disponível para reprodução');
         }
       }
 
+      if (isOutdated()) return;
+      const url = URL.createObjectURL(source);
       currentObjectUrlRef.current = url;
       audioRef.current.src = url;
       setCurrentTrack(track);
       
       await audioRef.current.play();
+      if (isOutdated()) return;
       recordFirstAudioMetric(playbackStartedAt);
       setIsPlaying(true);
     } catch (err) {
+      // Replacing the source rejects the older play(); that is not an error to report.
+      if (isOutdated()) return;
       console.error('Erro ao reproduzir faixa:', err);
-      showAlert('Erro de Reprodução', 'Não foi possível ler o arquivo de áudio. Certifique-se de que a permissão da pasta está ativa.');
+      showAlert('Erro de Reprodução', isAndroid()
+        ? 'Não foi possível ler o arquivo de áudio. Importe o arquivo novamente.'
+        : 'Não foi possível ler o arquivo de áudio. Certifique-se de que a permissão da pasta está ativa.');
     }
   };
 
@@ -1435,37 +1457,16 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const scanLocalFolder = async () => {
     if (isScanningRef.current) {
       pendingFolderSelectionRef.current = true;
-      void showAlert('Biblioteca em atualização', 'O seletor de pasta será aberto assim que a atualização atual terminar.');
+      void showAlert('Biblioteca em atualização', isAndroid()
+        ? 'Aguarde a atualização atual terminar e tente novamente.'
+        : 'O seletor de pasta será aberto assim que a atualização atual terminar.');
       return;
     }
     const scanStartedAt = performance.now();
 
-    // Android: use <input webkitdirectory> to pick a folder
-    if (!isElectron() && /android/i.test(navigator.userAgent)) {
-      try {
-        setLibraryStatus({ phase: 'selecting' });
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.setAttribute('webkitdirectory', '');
-        input.setAttribute('accept', '.mp3,.m4a,.lrc');
-        input.style.display = 'none';
-        document.body.appendChild(input);
-
-        const files = await new Promise<FileList | null>((resolve) => {
-          input.onchange = () => resolve(input.files);
-          input.click();
-        });
-        document.body.removeChild(input);
-
-        if (!files || files.length === 0) {
-          setLibraryStatus({ phase: 'idle' });
-          return;
-        }
-        await importLocalFiles(files);
-      } catch (err) {
-        console.error('Erro ao importar pasta no Android:', err);
-        setLibraryStatus({ phase: 'error', message: 'Não foi possível importar a pasta selecionada.' });
-      }
+    // Android has no folder picker: the user picks the audio files themselves.
+    if (isAndroid()) {
+      pickAudioFiles(files => { void importLocalFiles(files); });
       return;
     }
 
@@ -1682,23 +1683,77 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
-  // Import folder via webkitdirectory (Mobile Fallback)
+  // Adds individually picked files to the library (Android, where there are no folders)
+  const importPickedFiles = async (files: File[], persist: boolean, shouldCancel: () => boolean) => {
+    // Ask the system not to evict the stored audio; best effort.
+    if (persist) void navigator.storage?.persist?.().catch(() => undefined);
+
+    const result = await importLooseFiles(files, tracksRef.current, {
+      persist,
+      shouldCancel,
+      onProgress: (processed, total) => setLibraryStatus({ phase: 'scanning', folder: 'Importação local', processed, total }),
+    });
+
+    if (result.imported > 0) {
+      const newFoldersList = folders.includes(LOOSE_IMPORT_FOLDER) ? folders : [...folders, LOOSE_IMPORT_FOLDER];
+      if (!await saveLibraryToCache(result.tracks, newFoldersList)) {
+        await Promise.all(result.newBlobIds.map(removeTrackOfflineBlob));
+        // Undo the in-memory rows too, or a later save would list tracks without audio.
+        await saveLibraryToCache(tracksRef.current, folders);
+        void showAlert('Importação não salva', 'Não foi possível salvar a biblioteca. Libere espaço no dispositivo e importe novamente.');
+        return;
+      }
+      setTracks(result.tracks);
+      setFolders(newFoldersList);
+    }
+
+    const problems: string[] = [];
+    if (result.failed.length > 0) {
+      problems.push(result.outOfSpace
+        ? `Sem espaço no dispositivo para salvar ${result.failed.length} música(s): ${result.failed.join(', ')}. Libere espaço e importe novamente.`
+        : `Não foi possível importar: ${result.failed.join(', ')}.`);
+    }
+    if (result.unmatchedLyrics.length > 0) {
+      problems.push(`Letras sem a música correspondente: ${result.unmatchedLyrics.join(', ')}. Selecione a música junto com o arquivo de letra, com o mesmo nome.`);
+    }
+    if (result.ignored.length > 0) {
+      problems.push(`Ignorados por não serem áudio: ${result.ignored.join(', ')}.`);
+    }
+    if (problems.length > 0) void showAlert('Importação', problems.join('\n\n'));
+  };
+
+  // Imports files chosen in a file input (folder selection or individual files)
   const importLocalFiles = async (files: FileList | File[], shouldSaveOffline: boolean = false) => {
-    if (isScanningRef.current) return;
+    if (isScanningRef.current) {
+      if (isAndroid()) void showAlert('Biblioteca em atualização', 'Aguarde a importação atual terminar e tente novamente.');
+      return;
+    }
     isScanningRef.current = true;
     const scan = { cancelled: false };
     const scanStartedAt = performance.now();
     activeScanRef.current = scan;
     setLibraryStatus({ phase: 'scanning', folder: 'Importação local', processed: 0, total: 0 });
     try {
+      const fileArray = Array.from(files);
+      if (!fileArray.some(file => file.webkitRelativePath)) {
+        // On Android the audio is always stored, otherwise it cannot be played after a restart.
+        await importPickedFiles(fileArray, shouldSaveOffline || isAndroid(), () => scan.cancelled);
+        return;
+      }
+
       const existingMap = new Map(tracksRef.current.map(t => [t.filePath, t]));
+      const unsaved: string[] = [];
       const scanned = await scanFileList(
         files,
         existingMap,
         shouldSaveOffline,
         (processed, total) => setLibraryStatus({ phase: 'scanning', folder: 'Importação local', processed, total }),
-        () => scan.cancelled
+        () => scan.cancelled,
+        fileName => unsaved.push(fileName)
       );
+      if (unsaved.length > 0) {
+        void showAlert('Importação', `Não foi possível salvar no dispositivo, disponíveis apenas nesta sessão: ${unsaved.join(', ')}.`);
+      }
 
       // Extract a simulated folder name from the paths
       let simulatedFolder = 'Importado';

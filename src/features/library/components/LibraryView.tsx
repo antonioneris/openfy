@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { isAndroid } from '../../../services/platformService';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   Folder, Plus, Search, X, FolderUp, 
@@ -56,6 +57,12 @@ export const LibraryView: React.FC = () => {
   }, []);
 
   const handleImportFilesClick = () => {
+    // Android has no folder mode; share the context's file picker.
+    if (isAndroid()) {
+      void scanLocalFolder();
+      setIsDropdownOpen(false);
+      return;
+    }
     if (fileInputRef.current) {
       fileInputRef.current.click();
     }
@@ -281,7 +288,7 @@ export const LibraryView: React.FC = () => {
                 <Music size={14} />
                 Criar Playlist
               </button>
-              {(window as any).showDirectoryPicker ? (
+              {!isAndroid() && (window as any).showDirectoryPicker ? (
                 <button onClick={handleScanFolderClick}>
                   <Folder size={14} />
                   Adicionar Pasta (PC)
@@ -289,7 +296,7 @@ export const LibraryView: React.FC = () => {
               ) : (
                 <button onClick={handleImportFilesClick}>
                   <FolderUp size={14} />
-                  Importar Pasta (Celular)
+                  {isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
                 </button>
               )}
             </div>

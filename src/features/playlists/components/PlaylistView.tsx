@@ -572,7 +572,11 @@ export const PlaylistView: React.FC = () => {
             <Download size={18} />
             Baixar Playlist Completa
           </button>
-        ) : null}
+        ) : (
+          <p role="note" style={{ color: 'var(--text-subdued)', fontSize: '13px' }}>
+            Downloads estão disponíveis apenas na versão desktop.
+          </p>
+        )}
       </div>
 
       {/* Tracks Table */}

@@ -4,7 +4,7 @@ import {
   Home, Search, Library, Folder, Trash2, Plus,
   FolderUp, Music, Disc, User, X, Loader2, Check, Settings
 } from 'lucide-react';
-import { isOnlineCapable } from '../../../services/platformService';
+import { isAndroid, isOnlineCapable } from '../../../services/platformService';
 import styles from '../styles/Sidebar.module.css';
 
 type FilterType = 'all' | 'playlist' | 'album' | 'artist';
@@ -77,6 +77,12 @@ export const Sidebar: React.FC = () => {
   }, []);
 
   const handleImportFilesClick = () => {
+    // Android has no folder mode; share the context's file picker.
+    if (isAndroid()) {
+      void scanLocalFolder();
+      setIsDropdownOpen(false);
+      return;
+    }
     if (fileInputRef.current) {
       fileInputRef.current.click();
     }
@@ -261,7 +267,7 @@ export const Sidebar: React.FC = () => {
           <Home size={22} />
           <span>Início</span>
         </button>
-        {isOnlineCapable() && (
+        {!isAndroid() && (
           <button
             className={`${styles.navItem} ${currentView === 'search' ? styles.active : ''}`}
             onClick={() => setView('search')}
@@ -295,7 +301,7 @@ export const Sidebar: React.FC = () => {
               className={styles.deleteBtn} 
               style={{ opacity: 1, padding: '6px' }}
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              title="Criar playlist ou pasta"
+              title={isAndroid() ? 'Criar playlist ou importar músicas' : 'Criar playlist ou pasta'}
             >
               <Plus size={20} color="var(--text-subdued)" />
             </button>
@@ -307,7 +313,7 @@ export const Sidebar: React.FC = () => {
                   <Music size={14} />
                   Criar Playlist
                 </button>
-                {(window as any).showDirectoryPicker ? (
+                {!isAndroid() && (window as any).showDirectoryPicker ? (
                   <button onClick={handleScanFolderClick}>
                     <Folder size={14} />
                     Adicionar Pasta (PC)
@@ -315,7 +321,7 @@ export const Sidebar: React.FC = () => {
                 ) : (
                   <button onClick={handleImportFilesClick}>
                     <FolderUp size={14} />
-                    Importar Pasta (Celular)
+                    {isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}
                   </button>
                 )}
               </div>
