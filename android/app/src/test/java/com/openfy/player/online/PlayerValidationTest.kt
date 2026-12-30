@@ -68,6 +68,15 @@ class PlayerValidationTest {
     }
 
     @Test
+    fun theLoopTurnsBackBeforeTheNextSong() {
+        assertEquals(4_000L, Loop.turn(2_000, 4_000, 10_000))
+        assertEquals(9_850L, Loop.turn(2_000, 10_000, 10_000))
+        // Not known yet, or wrong while the song loads.
+        assertEquals(4_000L, Loop.turn(2_000, 4_000, 0))
+        assertEquals(4_000L, Loop.turn(2_000, 4_000, 1_020))
+    }
+
+    @Test
     fun oneButtonMarksTheLoop() {
         val a = Loop.mark(null, "i", 10_000)
         assertEquals(Loop("i", 10_000), a)

@@ -81,6 +81,10 @@ class RealPlaybackTest {
                 .put("title", "Tom").put("artist", "Teste").put("album", "Teste").put("duration", 8)
             plugin(scenario, "setQueue", JSONObject().put("items", org.json.JSONArray().put(item))
                 .put("index", 0).put("position", 0).put("play", true))
+            // At once, while the song still loads.
+            plugin(scenario, "setPlayerOptions", JSONObject().put("guitar", true))
+            plugin(scenario, "playerCommand", JSONObject().put("action", "setLoop").put("a", 5).put("b", 7))
+            plugin(scenario, "playerCommand", JSONObject().put("action", "clearLoop"))
             var state = JSONObject()
             val limit = SystemClock.elapsedRealtime() + 20_000
             while (SystemClock.elapsedRealtime() < limit) {

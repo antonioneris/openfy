@@ -13,6 +13,11 @@ import org.json.JSONObject
 /** A part of one song to repeat, in milliseconds; without its end until it is marked. */
 data class Loop(val itemId: String, val a: Long, val b: Long? = null) {
     companion object {
+        private const val END = 150L
+
+        /** Where to turn back: at the very end the engine would already be in the next song. */
+        fun turn(a: Long, b: Long, length: Long): Long = if (length - END > a) minOf(b, length - END) else b
+
         /** Shorter than this is a mistake of the finger. */
         const val SHORTEST = 500L
 
@@ -75,7 +80,9 @@ class Guitar(
     fun set(a: Long, b: Long?) {
         val item = queue.current ?: return
         if (!on) return
-        val end = b?.let { if (queue.duration() > 0) minOf(it, queue.duration()) else it }
+        // While a song loads, the engine may say it has a second.
+        val length = maxOf(queue.duration(), (item.duration * 1000).toLong())
+        val end = b?.let { if (length > 0) minOf(it, length) else it }
         if (end != null && end < a + Loop.SHORTEST) Validation.invalid("b")
         show(Loop(item.itemId, a, end))
     }
@@ -92,9 +99,7 @@ class Guitar(
         if (loop == null) marks = null
         val loop = loop?.takeIf { it.b != null }
         val next = loop?.let {
-            // At the very end the engine would already be in the next song.
-            val last = queue.duration().let { length -> if (length > 0) length - END else Long.MAX_VALUE }
-            Place(it, engine.currentMediaItemIndex, queue.revision, minOf(it.b!!, last))
+            Place(it, engine.currentMediaItemIndex, queue.revision, Loop.turn(it.a, it.b!!, queue.duration()))
         }
         if (next != placed) {
             message?.cancel()
@@ -124,6 +129,5 @@ class Guitar(
     private companion object {
         const val MODE = "guitar"
         const val PITCH = "pitch"
-        const val END = 150L
     }
 }
