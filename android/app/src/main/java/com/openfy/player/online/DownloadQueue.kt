@@ -178,8 +178,10 @@ class DownloadQueue(
     @Synchronized
     fun requeueActive(): (() -> Unit)? {
         val running = active ?: return null
+        // Looked up first: an aborted run no longer owns its job.
+        val job = current(running)
         val stop = running.abort.cancel()
-        current(running)?.let { update(it.copy(state = JobState.QUEUED, bytes = 0, totalBytes = null)) }
+        if (job != null) update(job.copy(state = JobState.QUEUED, bytes = 0, totalBytes = null))
         active = null
         return stop
     }
