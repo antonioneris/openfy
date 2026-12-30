@@ -18,8 +18,9 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
-import java.io.File
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -156,6 +157,16 @@ class CarServiceTest {
             wait(browser.getItem(song.mediaId)).value!!.mediaMetadata.supportedCommands)
     }
 
+    /** A WAV, which can be sought: the player goes by what is inside the file. */
+    private fun silence(seconds: Int): ByteArray {
+        val rate = 8000
+        val size = rate * seconds
+        return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(rate).putInt(rate).putShort(1).putShort(8)
+            .put("data".toByteArray()).putInt(size).put(ByteArray(size) { 128.toByte() }).array()
+    }
+
     @Test
     fun theVerseTakesThePlaceOfTheArtistOnlyWhileAsked() {
         val key = "d".repeat(40)
@@ -172,7 +183,7 @@ class CarServiceTest {
         val files = listOf("video000001.m4a", "video000002.m4a").map(graph.store::resolve)
         for (file in files) {
             file.parentFile!!.mkdirs()
-            File("src/androidTest/assets/tone.m4a").copyTo(file, true)
+            file.writeBytes(silence(10))
         }
         fun artist() = browser.mediaMetadata.artist?.toString()
         fun offers(name: String) = browser.mediaButtonPreferences.any { it.sessionCommand?.customAction == "com.openfy.player.$name" }
