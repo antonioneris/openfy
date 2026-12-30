@@ -17,6 +17,10 @@ export interface Track {
   lastPlayed?: number;
   isFavorite?: boolean;
   genre?: string;
+  /** YouTube video id of a downloaded track. */
+  videoId?: string;
+  /** Opaque name of the audio in the app's private storage (Android downloads). */
+  audioFile?: string;
   // Persistent reference to the file
   fileHandle?: FileSystemFileHandle; // Desktop
   fileBlob?: File; // Mobile / In-memory fallback

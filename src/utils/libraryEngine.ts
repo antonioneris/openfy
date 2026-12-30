@@ -64,6 +64,7 @@ export type { Track, Playlist, LibraryState };
  * Helper to extract YouTube video ID from a track if it was downloaded via the app
  */
 export function getYouTubeIdFromTrack(track: Track): string | null {
+  if (track.videoId) return track.videoId;
   const source = track.fileName || track.filePath || track.id || '';
   if (!source) return null;
   // Match bracketed 11-character YouTube video ID

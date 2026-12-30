@@ -27,8 +27,11 @@ import {
   getAppSetting,
   saveAppSetting
 } from '../utils/libraryEngine';
+import { getOnlineServices, toFailure, errorMessage } from '../services/online';
+import { saveDownloadedTrack } from '../services/online/saveDownload';
 import { parseLRC } from '../utils/lrcParser';
-import { importLooseFiles } from '../utils/looseImport';
+import { importLooseFiles, mergeImportedTracks } from '../utils/looseImport';
+import { Capacitor } from '@capacitor/core';
 import { pickAudioFiles } from '../utils/pickAudioFiles';
 import type { LyricLine } from '../utils/lrcParser';
 import * as mm from 'music-metadata-browser';
@@ -211,6 +214,44 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { currentTrack, setCurrentTrack, isPlaying, setIsPlaying, currentTime, setCurrentTime, duration, setDuration, volume, setVolume } = usePlayback();
   const [equalizerPreset, setEqualizerPresetState] = useState('flat');
   const [equalizerGains, setEqualizerGains] = useState<number[]>(DEFAULT_EQUALIZER_GAINS);
+
+  // Like tracksRef, always current: downloads finish while other work is running.
+  const foldersRef = useRef(folders);
+  useEffect(() => {
+    foldersRef.current = folders;
+  }, [folders]);
+
+  const commitLibrary = (nextTracks: Track[], nextFolders: string[]) => {
+    tracksRef.current = nextTracks;
+    foldersRef.current = nextFolders;
+    setTracks(nextTracks);
+    setFolders(nextFolders);
+  };
+
+  // Songs downloaded into app storage (Android) enter the library here, so they
+  // are saved even if the search screen is gone by then.
+  useEffect(() => {
+    const app = getOnlineServices().app;
+    if (!app) return;
+    app.setSaveHandler((download, request) => saveDownloadedTrack({
+      getTracks: () => tracksRef.current,
+      getFolders: () => foldersRef.current,
+      commit: commitLibrary,
+      save: saveLibraryToCache,
+      deleteAudioFile: app.deleteAudioFile,
+    }, download, request));
+    return () => app.setSaveHandler(null);
+  }, []);
+
+  const deleteAppAudio = async (removed: Track[]) => {
+    const app = getOnlineServices().app;
+    if (!app) return;
+    for (const track of removed) {
+      if (!track.audioFile) continue;
+      await app.deleteAudioFile(track.audioFile)
+        .catch(err => console.error(`Erro ao apagar o áudio de ${track.title}:`, err));
+    }
+  };
 
   const isScanningRef = useRef(false);
   const pendingFolderSelectionRef = useRef(false);
@@ -817,6 +858,33 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         currentObjectUrlRef.current = null;
       }
 
+      // Downloaded into app storage: play the file itself, with no Blob in memory.
+      const audioFile = tracksRef.current.find(t => t.id === track.id)?.audioFile ?? track.audioFile;
+      if (audioFile) {
+        let uri: string;
+        try {
+          const app = getOnlineServices().app;
+          if (!app) throw { code: 'NOT_FOUND' };
+          uri = (await app.getAudioFile(audioFile)).uri;
+        } catch (err) {
+          if (toFailure(err).code !== 'NOT_FOUND') throw err;
+          if (isOutdated()) return;
+          audioRef.current.pause();
+          audioRef.current.removeAttribute('src');
+          setCurrentTrack(null);
+          void offerDownloadAgain(track, request);
+          return;
+        }
+        if (isOutdated()) return;
+        audioRef.current.src = Capacitor.convertFileSrc(uri);
+        setCurrentTrack(track);
+        await audioRef.current.play();
+        if (isOutdated()) return;
+        recordFirstAudioMetric(playbackStartedAt);
+        setIsPlaying(true);
+        return;
+      }
+
       let source: Blob | undefined;
 
       if (window.electronAPI?.isElectron) {
@@ -866,10 +934,40 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       // Replacing the source rejects the older play(); that is not an error to report.
       if (isOutdated()) return;
       console.error('Erro ao reproduzir faixa:', err);
-      showAlert('Erro de Reprodução', isAndroid()
-        ? 'Não foi possível ler o arquivo de áudio. Importe o arquivo novamente.'
-        : 'Não foi possível ler o arquivo de áudio. Certifique-se de que a permissão da pasta está ativa.');
+      showAlert('Erro de Reprodução', track.audioFile
+        ? 'Não foi possível tocar o áudio baixado. Exclua a música e baixe novamente.'
+        : isAndroid()
+          ? 'Não foi possível ler o arquivo de áudio. Importe o arquivo novamente.'
+          : 'Não foi possível ler o arquivo de áudio. Certifique-se de que a permissão da pasta está ativa.');
     }
+  };
+
+  const offerDownloadAgain = async (track: Track, request: number) => {
+    const app = getOnlineServices().app;
+    if (!app || !track.videoId) {
+      void showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo.`);
+      return;
+    }
+    const confirmed = await showConfirm(
+      'Áudio não encontrado',
+      `O áudio de "${track.title}" não está mais no telefone. Deseja baixar novamente?`
+    );
+    if (!confirmed) return;
+    const outcome = await app.download({
+      videoId: track.videoId,
+      name: track.title,
+      artist: track.artist,
+      album: track.album,
+      coverUrl: '',
+      duration: track.duration || null,
+    });
+    if (!outcome.ok) {
+      void showAlert('Erro no Download', errorMessage(outcome.error));
+      return;
+    }
+    // Play it, unless something else was chosen while it downloaded.
+    const fresh = tracksRef.current.find(t => t.id === track.id);
+    if (fresh && request === playRequestRef.current) await playTrack(fresh, undefined, true);
   };
 
   const togglePlay = () => {
@@ -1163,9 +1261,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     // 3. Update global tracks list in state and SQLite cache
-    const remainingTracks = tracks.filter(t => t.id !== trackId);
+    const remainingTracks = tracksRef.current.filter(t => t.id !== trackId);
+    tracksRef.current = remainingTracks;
     setTracks(remainingTracks);
-    await saveLibraryToCache(remainingTracks, folders);
+    await saveLibraryToCache(remainingTracks, foldersRef.current);
+    await deleteAppAudio([track]);
 
     // 4. Update playlists (remove this trackId)
     const cleanedPlaylists = playlists.map(p => ({
@@ -1242,9 +1342,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     // 3. Update global tracks list in state and SQLite cache
-    const remainingTracks = tracks.filter(t => !tracksToDeleteIds.includes(t.id));
+    const remainingTracks = tracksRef.current.filter(t => !tracksToDeleteIds.includes(t.id));
+    tracksRef.current = remainingTracks;
     setTracks(remainingTracks);
-    await saveLibraryToCache(remainingTracks, folders);
+    await saveLibraryToCache(remainingTracks, foldersRef.current);
+    await deleteAppAudio(albumTracks);
 
     // 4. Update playlists (remove tracks of this album)
     const cleanedPlaylists = playlists.map(p => ({
@@ -1688,23 +1790,37 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     // Ask the system not to evict the stored audio; best effort.
     if (persist) void navigator.storage?.persist?.().catch(() => undefined);
 
-    const result = await importLooseFiles(files, tracksRef.current, {
+    const before = tracksRef.current;
+    const result = await importLooseFiles(files, before, {
       persist,
       shouldCancel,
       onProgress: (processed, total) => setLibraryStatus({ phase: 'scanning', folder: 'Importação local', processed, total }),
     });
 
     if (result.imported > 0) {
-      const newFoldersList = folders.includes(LOOSE_IMPORT_FOLDER) ? folders : [...folders, LOOSE_IMPORT_FOLDER];
-      if (!await saveLibraryToCache(result.tracks, newFoldersList)) {
+      // The library may have changed during the import (a download finished).
+      const previous = tracksRef.current;
+      const previousFolders = foldersRef.current;
+      const merged = mergeImportedTracks(before, result.tracks, previous);
+      const newFoldersList = previousFolders.includes(LOOSE_IMPORT_FOLDER) ? previousFolders : [...previousFolders, LOOSE_IMPORT_FOLDER];
+      tracksRef.current = merged;
+      foldersRef.current = newFoldersList;
+      if (!await saveLibraryToCache(merged, newFoldersList)) {
         await Promise.all(result.newBlobIds.map(removeTrackOfflineBlob));
         // Undo the in-memory rows too, or a later save would list tracks without audio.
-        await saveLibraryToCache(tracksRef.current, folders);
+        const originals = new Map(previous.map(t => [t.id, t]));
+        const imported = new Set(merged.filter(t => originals.get(t.id) !== t).map(t => t.id));
+        const restored = tracksRef.current.flatMap(t => {
+          if (!imported.has(t.id)) return [t];
+          const original = originals.get(t.id);
+          return original ? [original] : [];
+        });
+        commitLibrary(restored, previousFolders);
+        await saveLibraryToCache(restored, previousFolders);
         void showAlert('Importação não salva', 'Não foi possível salvar a biblioteca. Libere espaço no dispositivo e importe novamente.');
         return;
       }
-      setTracks(result.tracks);
-      setFolders(newFoldersList);
+      commitLibrary(tracksRef.current, foldersRef.current);
     }
 
     const problems: string[] = [];
@@ -1795,9 +1911,17 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     isScanningRef.current = true;
     setIsLoading(true);
     try {
-      const remainingTracks = await removeDirectoryHandle(folderName, tracksRef.current);
-      setTracks(remainingTracks);
-      setFolders(folders.filter(f => f !== folderName));
+      const before = tracksRef.current;
+      const kept = new Set((await removeDirectoryHandle(folderName, before)).map(t => t.id));
+      const removed = before.filter(t => !kept.has(t.id));
+      const removedIds = new Set(removed.map(t => t.id));
+      // A download may have finished meanwhile; keep it.
+      const remainingTracks = tracksRef.current.filter(t => !removedIds.has(t.id));
+      const remainingFolders = foldersRef.current.filter(f => f !== folderName);
+      const changedMeanwhile = remainingTracks.length !== kept.size;
+      commitLibrary(remainingTracks, remainingFolders);
+      if (changedMeanwhile) await saveLibraryToCache(remainingTracks, remainingFolders);
+      await deleteAppAudio(removed);
       
       // If playing track is deleted, stop playback
       if (currentTrack && isTrackInFolder(currentTrack.filePath, folderName)) {

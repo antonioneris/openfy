@@ -1,3 +1,5 @@
+import { getOnlineServices } from './online';
+
 export type Platform = 'electron' | 'android' | 'browser';
 
 let cachedPlatform: Platform | null = null;
@@ -16,6 +18,6 @@ export function getPlatform(): Platform {
 
 export const isElectron = (): boolean => getPlatform() === 'electron';
 export const isAndroid = (): boolean => getPlatform() === 'android';
-// Online search, downloads and sync all go through window.electronAPI, so they
-// exist only on desktop (not on Android, iOS, iPadOS or a plain browser).
-export const isOnlineCapable = (): boolean => getPlatform() === 'electron';
+// Albums and playlists need the staged batch pipeline; single-song features ask
+// getOnlineServices().capabilities directly.
+export const isOnlineCapable = (): boolean => getOnlineServices().capabilities.download.collection;

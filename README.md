@@ -83,6 +83,33 @@ Na primeira abertura, o OpenFy detecta sistema e arquitetura e baixa os binário
 
 Eles ficam em `userData/bin`, a pasta privada da aplicação. O OpenFy não instala pacotes globalmente, não altera o `PATH` e sempre executa os binários desse diretório conhecido.
 
+## Android: downloads do YouTube Music (experimental)
+
+No APK Android, a busca e o download de músicas do YouTube Music estão **em fase experimental**. O YouTube muda com frequência: a busca ou o download podem parar de funcionar até o app ser atualizado, e algumas músicas falham (indisponíveis, pagas, restritas por idade ou região). O app não faz login, não usa contas nem cookies do navegador e não tenta contornar verificações anti-robô, DRM ou conteúdo pago. Nas buscas e nos downloads, o extrator envia apenas um cookie anônimo de consentimento e um identificador de visitante gerado pelo próprio YouTube.
+
+Os áudios ficam na área privada do app, fora do backup automático do Android: desinstalar o app os apaga.
+
+Os APKs gerados por pull requests instalam como um app separado, **OpenFy Teste**, sem tocar na biblioteca do app principal. Como cada build é assinado com uma chave nova, desinstale o OpenFy Teste anterior antes de instalar outro.
+
+### Licença do APK e avisos de terceiros
+
+O APK inclui o [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), distribuído sob a **GPL-3.0-or-later**. Por isso, **o APK distribuído segue a [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)**. O código próprio do OpenFy continua sob a licença [MIT](LICENSE), e os pacotes de desktop não incluem o extrator.
+
+O código-fonte correspondente a um APK é este repositório no commit ou na tag que o gerou (inclusive os scripts de build em `android/` e `.github/workflows/`), mais o código dos componentes abaixo, nas versões indicadas.
+
+| Componente | Versão | Licença | Código-fonte |
+|---|---|---|---|
+| NewPipeExtractor | v0.27.2 | GPL-3.0-or-later | [tag v0.27.2](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2) |
+| nanojson (fork do TeamNewPipe) | e9d656d | Apache-2.0 | [commit e9d656d](https://github.com/TeamNewPipe/nanojson/tree/e9d656ddb49a412a5a0a5d5ef20ca7ef09549996) |
+| jsoup | 1.24.1 | MIT | [jhy/jsoup](https://github.com/jhy/jsoup) |
+| Rhino e Rhino Engine | 1.8.1 | MPL-2.0 | [mozilla/rhino](https://github.com/mozilla/rhino) |
+| Protocol Buffers (javalite) | 4.37.0 | BSD-3-Clause | [protocolbuffers/protobuf](https://github.com/protocolbuffers/protobuf) |
+| JSR-305 (FindBugs) | 3.0.2 | Apache-2.0 | [findbugsproject/findbugs](https://github.com/findbugsproject/findbugs) |
+| Kotlin Standard Library | 2.5.0 | Apache-2.0 | [JetBrains/kotlin](https://github.com/JetBrains/kotlin) |
+| desugar_jdk_libs_nio | 2.1.5 | GPL-2.0 com Classpath Exception | [google/desugar_jdk_libs](https://github.com/google/desugar_jdk_libs) |
+| Capacitor | 8 (ver `package-lock.json`) | MIT | [ionic-team/capacitor](https://github.com/ionic-team/capacitor) |
+| AndroidX | ver `android/variables.gradle` | Apache-2.0 | [androidx/androidx](https://github.com/androidx/androidx) |
+
 ## Primeiros passos
 
 1. Abra o OpenFy e escolha **Adicionar pasta**.
@@ -220,7 +247,7 @@ Não inclua credenciais, caminhos pessoais, bancos de biblioteca, músicas ou ar
 
 ## Licença
 
-Distribuído sob a licença [MIT](LICENSE).
+O código do OpenFy é distribuído sob a licença [MIT](LICENSE). O APK Android inclui o NewPipeExtractor e, por isso, é distribuído sob a GPL-3.0: veja [Licença do APK e avisos de terceiros](#licença-do-apk-e-avisos-de-terceiros).
 
 ---
 

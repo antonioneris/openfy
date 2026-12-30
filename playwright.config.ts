@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Another project may own 5173 on this machine; reusing its server would test the
+// wrong app. Set OPENFY_E2E_PORT to run on a different port.
+const port = Number(process.env.OPENFY_E2E_PORT) || 5173;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -8,7 +12,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: `http://localhost:${port}`,
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
   },
@@ -19,8 +23,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
-    port: 5173,
+    command: `npm run dev -- --port ${port} --strictPort`,
+    port,
     reuseExistingServer: !process.env.CI,
     timeout: 30000,
   },

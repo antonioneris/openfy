@@ -261,3 +261,18 @@ export async function importLooseFiles(
   result.tracks = Array.from(library.values());
   return result;
 }
+
+/**
+ * Applies what an import changed, relative to the library it started from, on
+ * top of the library as it is now: songs downloaded or removed meanwhile stay so.
+ */
+export function mergeImportedTracks(before: Track[], imported: Track[], current: Track[]): Track[] {
+  const original = new Set(before);
+  const changed = new Map(imported.filter(track => !original.has(track)).map(track => [track.id, track]));
+  const merged = current.map(track => {
+    const update = changed.get(track.id);
+    changed.delete(track.id);
+    return update ?? track;
+  });
+  return [...merged, ...changed.values()];
+}

@@ -5,6 +5,7 @@ import {
   FolderUp, Music, Disc, User, X, Loader2, Check, Settings
 } from 'lucide-react';
 import { isAndroid, isOnlineCapable } from '../../../services/platformService';
+import { getOnlineServices } from '../../../services/online';
 import styles from '../styles/Sidebar.module.css';
 
 type FilterType = 'all' | 'playlist' | 'album' | 'artist';
@@ -267,7 +268,7 @@ export const Sidebar: React.FC = () => {
           <Home size={22} />
           <span>Início</span>
         </button>
-        {!isAndroid() && (
+        {(!isAndroid() || getOnlineServices().capabilities.search.songs) && (
           <button
             className={`${styles.navItem} ${currentView === 'search' ? styles.active : ''}`}
             onClick={() => setView('search')}
