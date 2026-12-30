@@ -10,6 +10,13 @@ Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 - Curtidas e downloads feitos no carro aparecem no app.
 - A música agora toca pelo player do próprio Android: segue com o app fechado ou a tela apagada, com controles na notificação.
 - Músicas importadas passam a ser guardadas como arquivos, para tocar com o app fechado.
+- Escolha quantas músicas baixar ao mesmo tempo (1, 2, 4, 5 ou 8) em Configurações > Biblioteca.
+- A letra só é usada quando o título, o artista e a duração são os da música.
+- O app avisa quando o player não consegue tocar, em vez de ficar parado.
+
+### Todas as plataformas
+
+- Álbuns com o mesmo nome de bandas diferentes não se misturam mais, e um álbum com convidados aparece uma vez só. Excluir um álbum remove apenas o daquela banda.
 
 ## [1.3.1] - 2026-12-30
 
