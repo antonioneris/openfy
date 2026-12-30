@@ -65,7 +65,7 @@ object Errors {
         chain(error).joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: "-"}" }
     )
 
-    private fun chain(error: Throwable): List<Throwable> =
+    internal fun chain(error: Throwable): List<Throwable> =
         generateSequence(error) { it.cause }.take(8).toList()
 
     fun isNoSpace(error: Throwable): Boolean = chain(error).any {

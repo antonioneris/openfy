@@ -371,7 +371,7 @@ export async function installPlugin(page: Page, {
       tick();
     }
 
-    async function start(position: number, play: boolean) {
+    async function start(position: number, play: boolean, muted = false) {
       const token = ++source;
       audio?.pause();
       audio = undefined;
@@ -390,8 +390,9 @@ export async function installPlugin(page: Page, {
         return snapshot();
       }
       const element = audio = new Audio();
+      element.muted = muted;
       const uri = file(item.audioFile).uri;
-      element.src = uri.replace('file://', '/_capacitor_file_').replace('content://', '/_capacitor_content_');
+      element.src = uri.replace('file://', '/_capacitor_file_').replace('content://', '/_capacitor_content_/');
       element.currentTime = position;
       player.starts++;
       applyTimer();
@@ -731,7 +732,8 @@ export async function installPlugin(page: Page, {
       window.addEventListener('pagehide', () => publish());
       if (player.itemId) {
         const starts = player.starts;
-        void start(player.position, player.playing);
+        // Without a tap on the new page the browser only plays muted audio.
+        void start(player.position, player.playing, true);
         player.starts = starts;
       }
     }
