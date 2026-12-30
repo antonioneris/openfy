@@ -83,6 +83,15 @@ Na primeira abertura, o OpenFy detecta sistema e arquitetura e baixa os binário
 
 Eles ficam em `userData/bin`, a pasta privada da aplicação. O OpenFy não instala pacotes globalmente, não altera o `PATH` e sempre executa os binários desse diretório conhecido.
 
+## Modo guitarrista (Android e iPhone)
+
+Ative em **Configurações → Integrações**. O player ganha dois controles:
+
+- **A-B:** toque em **Marcar A** e depois em **Marcar B** para repetir o trecho até você desligar. Dá para ajustar cada ponto de 0,1 em 0,1 segundo. O trecho é esquecido ao trocar de música.
+- **Tom:** de −12 a +12 semitons, sem mudar a velocidade. Para tocar em Ré uma música em Si, use +3. O tom vale para todas as músicas até você mudar.
+
+No Android, pode haver uma pequena falha no som ao voltar do B para o A. No iPhone, a emenda não tem pausa.
+
 ## Android Auto
 
 O OpenFy aparece na tela do carro com a sua biblioteca: músicas, playlists e curtidas. Pelo carro dá para tocar, curtir, buscar na biblioteca e na internet e baixar músicas. O que for curtido ou baixado no carro aparece no app quando ele for aberto.
@@ -117,7 +126,7 @@ Você precisa de um Mac com Xcode 26 ou mais novo, Node.js 22, CocoaPods e um iP
    ```
 
 2. No Xcode, em **Settings → Accounts**, entre com a sua conta da Apple.
-3. No projeto **App**, em **Signing & Capabilities**, escolha o seu time e troque o **Bundle Identifier** por um seu, como `com.seunome.openfy`.
+3. No projeto **App**, em **Signing & Capabilities**, escolha o seu time e troque o **Bundle Identifier** por um seu, como `com.seunome.openfy`. Faça o mesmo no alvo **OpenFyWidget** (`com.seunome.openfy.widget`) e troque o grupo `group.com.openfy.player` nos dois alvos e em `WidgetSnapshot.swift`.
 4. Ligue o iPhone no cabo, confie no computador e ative **Ajustes → Privacidade e Segurança → Modo de Desenvolvedor**.
 5. Escolha o iPhone na barra do Xcode e clique em **Run**. Na primeira vez, autorize o desenvolvedor em **Ajustes → Geral → VPN e Gerenciamento de Dispositivo**.
 
@@ -125,6 +134,7 @@ Limites:
 
 - **Validade:** com a conta gratuita, o app para de abrir depois de 7 dias. Instale de novo por cima, sem apagar o app, e a biblioteca continua lá.
 - **Downloads em segundo plano:** o iOS suspende o app pouco depois de você sair dele, a não ser que uma música esteja tocando. A fila continua quando você voltar ao app.
+- **Widgets:** há três, para iOS 17 ou mais novo: player, modo guitarrista e atalhos. No CarPlay (iOS 26 ou mais novo), escolha-os em **Ajustes → Geral → CarPlay → seu carro → Widgets**; os botões dependem de uma tela sensível ao toque.
 - **Carro:** não há um app do OpenFy no CarPlay, que exige uma autorização da Apple. A música aparece na tela **Reproduzindo**, com os controles. Em **Configurações → Reprodução**, dá para mostrar ali o verso que está sendo cantado.
 - A busca e o download têm os mesmos limites do Android, descritos abaixo.
 

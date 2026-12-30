@@ -4,11 +4,17 @@ Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
 ## [Não lançado]
 
+### Android e iPhone
+
+- Modo guitarrista, em Configurações > Integrações. No player, marque os pontos A e B para repetir um trecho da música sem parar, ajuste cada ponto de décimo em décimo de segundo e mude o tom em até 12 semitons para cima ou para baixo, sem mudar a velocidade.
+- No Android Auto, os botões de A-B e de tom aparecem no player do carro.
+
 ### iPhone
 
 - O OpenFy agora roda no iPhone: busca e download do YouTube Music, álbuns e playlists, biblioteca, pasta de músicas, cópia de segurança, equalizador, timer para dormir e letras. A instalação é feita pelo Xcode, com a sua conta da Apple: veja o README.
 - A música continua com a tela apagada, com controles na tela bloqueada, na Central de Controle e na tela Reproduzindo do carro.
 - Em Configurações > Reprodução, a letra pode aparecer na tela bloqueada e no carro, no lugar do nome do artista.
+- Widgets para a Tela de Início e o CarPlay (iOS 17 ou mais novo; no carro, iOS 26): player, modo guitarrista e atalhos para curtidas, aleatório e uma playlist. Tocam mesmo com o app fechado.
 
 ## [1.4.1] - 2026-12-30
 
