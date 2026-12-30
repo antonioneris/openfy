@@ -16,6 +16,7 @@ const track = (id: string): Track => ({
 const empty: NativePlayerState & { items: NativeQueueItem[] } = {
   items: [], revision: 1, index: -1, itemId: null, trackId: null, position: 0, at: 1000,
   duration: 0, repeat: 'none', shuffle: false, sleep: null, playing: false,
+  guitar: false, pitch: 0, loop: null,
 };
 const queue = jest.mocked(OpenFyOnline.setQueue);
 const read = jest.mocked(OpenFyOnline.getPlayerState);

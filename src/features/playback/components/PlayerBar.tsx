@@ -1,3 +1,4 @@
+import { GuitarButton } from './Guitar';
 import { SleepButton } from './SleepButton';
 import { Heart } from 'lucide-react';
 import { Cover } from '../../../components/ui/Cover';
@@ -421,6 +422,7 @@ export const PlayerBar: React.FC = () => {
         </button>
 
         <SleepButton className={styles.controlBtn} />
+        <GuitarButton className={styles.controlBtn} />
         <div className={styles.volumeContainer}>
           <button className={styles.controlBtn} onClick={toggleMute} aria-label={volume === 0 ? 'Ativar som' : 'Silenciar'} aria-keyshortcuts="M" title={volume === 0 ? 'Ativar som' : 'Silenciar'}>
             {volume === 0 ? <VolumeX size={18} /> : volume < 0.4 ? <Volume1 size={18} /> : <Volume2 size={18} />}

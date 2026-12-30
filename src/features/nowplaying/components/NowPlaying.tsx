@@ -5,6 +5,7 @@ import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { isOutsideLibrary } from '../../playback/nativePlayer';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import type { Track } from '../../../shared/types';
+import { GuitarControls } from '../../playback/components/Guitar';
 import { SleepButton } from '../../playback/components/SleepButton';
 import { lyricWindow } from '../playerUtils';
 import { usePlayerGestures } from '../usePlayerGestures';
@@ -116,6 +117,7 @@ function Player({ track }: { track: Track }) {
                   <Repeat size={23} />{repeatMode === 'one' && <small>1</small>}
                 </button>
               </div>
+              <GuitarControls />
               <div className={styles.secondary}>
                 <SleepButton className={styles.sleep} />
                 <button aria-label="Mostrar letras da música" onClick={openLyrics}><Mic2 size={21} /></button>

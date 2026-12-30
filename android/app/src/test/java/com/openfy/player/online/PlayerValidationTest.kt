@@ -52,4 +52,30 @@ class PlayerValidationTest {
             expectError(ErrorCode.INVALID_INPUT) { Validation.options(JSONObject().put("sleep", value)) }
         }
     }
+
+    @Test
+    fun checksTheLoopAndThePitch() {
+        for (value in listOf(-12, 0, 3, 12)) assertEquals(value, Validation.options(JSONObject().put("pitch", value)).pitch)
+        for (value in listOf(13, -13, 1.5, "3", true)) {
+            expectError(ErrorCode.INVALID_INPUT) { Validation.options(JSONObject().put("pitch", value)) }
+        }
+        expectError(ErrorCode.INVALID_INPUT) { Validation.options(JSONObject().put("guitar", 1)) }
+        assertEquals(1500L to 9250L, Validation.loop(JSONObject().put("a", 1.5).put("b", 9.25)))
+        assertEquals(0L to null, Validation.loop(JSONObject().put("a", 0).put("b", JSONObject.NULL)))
+        for (row in listOf(JSONObject(), JSONObject().put("a", -1), JSONObject().put("a", 1).put("b", "2"))) {
+            expectError(ErrorCode.INVALID_INPUT) { Validation.loop(row) }
+        }
+    }
+
+    @Test
+    fun oneButtonMarksTheLoop() {
+        val a = Loop.mark(null, "i", 10_000)
+        assertEquals(Loop("i", 10_000), a)
+        // Too short, or before the start: the start moves.
+        assertEquals(Loop("i", 10_200), Loop.mark(a, "i", 10_200))
+        assertEquals(Loop("i", 4_000), Loop.mark(a, "i", 4_000))
+        val whole = Loop.mark(a, "i", 25_000)
+        assertEquals(Loop("i", 10_000, 25_000), whole)
+        assertEquals(null, Loop.mark(whole, "i", 12_000))
+    }
 }

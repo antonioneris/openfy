@@ -5,6 +5,7 @@ public enum Validation {
     public static let maxItems = 5000
     public static let maxFiles = 10_000
     static let maxDuration = 86_400.0
+    static let maxPitch = 12.0
     static let maxText = 1000
     static let maxLyrics = 60_000
     static let maxInteger = 9_007_199_254_740_991.0
@@ -194,6 +195,12 @@ public enum Validation {
         if row["volume"] != nil { options.volume = try number(row, "volume", max: 1) }
         if row["shuffle"] != nil { options.shuffle = try flag(row, "shuffle") }
         if row["verse"] != nil { options.verse = try flag(row, "verse") }
+        if row["guitar"] != nil { options.guitar = try flag(row, "guitar") }
+        if row["pitch"] != nil {
+            let pitch = try number(row, "pitch", max: maxPitch, min: -maxPitch)
+            guard pitch == pitch.rounded() else { throw OnlineError.invalid("pitch") }
+            options.pitch = Int(pitch)
+        }
         if let mode = row["repeat"] {
             guard let mode = (mode as? String).flatMap(Repeat.init) else { throw OnlineError.invalid("repeat") }
             options.repeats = mode

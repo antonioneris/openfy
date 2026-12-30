@@ -38,6 +38,7 @@ class NativePlayer(
             }
         }
     }
+    val guitar = Guitar(engine, graph.settings, queue)
     private var pinned: String? = null
     private var lastItem: String? = null
     private val recent = ArrayDeque<String>()
@@ -170,12 +171,14 @@ class NativePlayer(
             .put("duration", queue.duration() / 1000.0)
             .put("repeat", repeat).put("shuffle", queue.shuffle)
             .put("sleep", timer.target ?: JSONObject.NULL)
+            .put("guitar", guitar.on).put("pitch", guitar.pitch).put("loop", guitar.json())
         if (includeItems) state.put("items", JSONArray(queue.items.map { it.json() }))
         return state
     }
 
     private fun changed() {
         save()
+        guitar.update()
         verses.update()
         onState()
         if (listeners.isEmpty()) return
@@ -196,6 +199,7 @@ class NativePlayer(
         keep(options)
         options.volume?.let { timer.volume = it }
         options.equalizer?.let { equalizer.gains = it }
+        guitar.options(options.guitar, options.pitch)
         options.shuffle?.let { queue.shuffle = it }
         options.repeat?.let { engine.repeatMode = repeatMode(it) }
         if (options.changeSleep) {
@@ -230,8 +234,29 @@ class NativePlayer(
                 engine.seekTo(index, 0)
                 resume()
             }
+            "markLoop" -> mark()
+            "setLoop" -> {
+                val (a, b) = Validation.loop(value)
+                guitar.set(a, b)
+                changed()
+            }
+            "clearLoop" -> {
+                guitar.clear()
+                changed()
+            }
             else -> Validation.invalid("action")
         }
+    }
+
+    fun mark() {
+        guitar.mark()
+        changed()
+    }
+
+    fun tune(semitones: Int) {
+        if (!guitar.on) return
+        guitar.options(null, (guitar.pitch + semitones).coerceIn(-Validation.MAX_PITCH, Validation.MAX_PITCH))
+        changed()
     }
 
     private fun measure(restart: Boolean = false) {
@@ -250,7 +275,9 @@ class NativePlayer(
     private fun tick() {
         handler.removeCallbacks(pulse)
         measure()
-        val remaining = timer.remaining(System.currentTimeMillis(), queue.duration(), engine.currentPosition)
+        val remaining = timer.remaining(System.currentTimeMillis(),
+            // A song in a loop has no end.
+            if (guitar.repeats) 0 else queue.duration(), engine.currentPosition)
         if (remaining <= 0 && (timer.target != "end" || engine.isPlaying)) {
             expire()
             return
@@ -356,6 +383,7 @@ class NativePlayer(
     fun release() {
         handler.removeCallbacks(pulse)
         verses.release()
+        guitar.release()
         engine.removeListener(this)
         listening.update(SystemClock.elapsedRealtime(), System.currentTimeMillis(), false, null)
         engine.release()

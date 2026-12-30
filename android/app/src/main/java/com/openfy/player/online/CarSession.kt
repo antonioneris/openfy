@@ -55,7 +55,12 @@ class CarSession(
         SHUFFLE_OFF("Desligar aleatório", CommandButton.ICON_SHUFFLE_ON, R.drawable.car_shuffle, "car_shuffle"),
         REPEAT_ALL("Repetir tudo", CommandButton.ICON_REPEAT_OFF, R.drawable.car_repeat_off, "car_repeat_off"),
         REPEAT_ONE("Repetir uma", CommandButton.ICON_REPEAT_ALL, R.drawable.car_repeat, "car_repeat"),
-        REPEAT_NONE("Não repetir", CommandButton.ICON_REPEAT_ONE, R.drawable.car_repeat_one, "car_repeat_one");
+        REPEAT_NONE("Não repetir", CommandButton.ICON_REPEAT_ONE, R.drawable.car_repeat_one, "car_repeat_one"),
+        LOOP_A("Marcar A", CommandButton.ICON_UNDEFINED, R.drawable.car_loop_a, "car_loop_a"),
+        LOOP_B("Marcar B", CommandButton.ICON_UNDEFINED, R.drawable.car_loop_b, "car_loop_b"),
+        LOOP_OFF("Desligar A-B", CommandButton.ICON_UNDEFINED, R.drawable.car_loop_off, "car_loop_off"),
+        PITCH_DOWN("Baixar meio tom", CommandButton.ICON_UNDEFINED, R.drawable.car_pitch_down, "car_pitch_down"),
+        PITCH_UP("Subir meio tom", CommandButton.ICON_UNDEFINED, R.drawable.car_pitch_up, "car_pitch_up");
 
         val session = SessionCommand("com.openfy.player.$name", Bundle.EMPTY)
     }
@@ -98,7 +103,17 @@ class CarSession(
     fun showButtons() {
         playback.queue.updateArtwork()
         val track = playback.queue.current?.trackId?.let { library.latest.byId[it] }
-        val next = listOfNotNull(
+        val guitar = playback.guitar
+        // First, because the car hides the last ones when there is no room.
+        val practice = if (!guitar.on || playback.queue.current == null) emptyList() else listOf(
+            when {
+                guitar.repeats -> Command.LOOP_OFF
+                guitar.loop != null -> Command.LOOP_B
+                else -> Command.LOOP_A
+            },
+            Command.PITCH_DOWN, Command.PITCH_UP
+        )
+        val next = practice + listOfNotNull(
             track?.let { if (it.favorite) Command.UNLIKE else Command.LIKE },
             if (!playback.verses.available) null
                 else if (playback.verses.on) Command.LYRICS_OFF else Command.LYRICS_ON,
@@ -375,6 +390,9 @@ class CarSession(
         val id = args.getString(MediaConstants.EXTRA_KEY_MEDIA_ID)
         when (command) {
             Command.LYRICS_ON, Command.LYRICS_OFF -> playback.verses.show(command == Command.LYRICS_ON)
+            Command.LOOP_A, Command.LOOP_B, Command.LOOP_OFF -> playback.mark()
+            Command.PITCH_DOWN -> playback.tune(-1)
+            Command.PITCH_UP -> playback.tune(1)
             Command.SHUFFLE_ON, Command.SHUFFLE_OFF -> playback.shuffle(command == Command.SHUFFLE_ON)
             Command.REPEAT_ALL -> playback.controls.repeatMode = Player.REPEAT_MODE_ALL
             Command.REPEAT_ONE -> playback.controls.repeatMode = Player.REPEAT_MODE_ONE

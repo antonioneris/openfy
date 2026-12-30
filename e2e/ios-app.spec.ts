@@ -38,6 +38,8 @@ test.describe('iPhone app', () => {
     expect((await nativeState(page)).calls).toContainEqual(['setPlayerOptions', { verse: true }]);
     await page.getByRole('tab', { name: 'Integrações' }).click();
     await expect(page.getByText('Android Auto')).toHaveCount(0);
+    await page.getByRole('switch', { name: 'Ativar modo guitarrista' }).click();
+    expect((await nativeState(page)).calls).toContainEqual(['setPlayerOptions', { guitar: true }]);
     await page.getByRole('tab', { name: 'Aplicativo' }).click();
     await expect(page.getByText('Código aberto sob licença MIT.')).toBeVisible();
     await expect(page.getByText('· iPhone')).toBeVisible();

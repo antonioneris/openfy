@@ -20,6 +20,7 @@ object Validation {
     /** Public and unlisted lists only: mixes (RD) never end and LM, WL and LL need an account. */
     private val PLAYLIST_ID = Regex("(PL|OLAK5uy_)[A-Za-z0-9_-]{10,62}|(UU|FL)[A-Za-z0-9_-]{22}")
     private const val MAX_DURATION = 86_400.0
+    const val MAX_PITCH = 12
     private val AUDIO_HOSTS = listOf(".googlevideo.com")
     private val IMAGE_HOSTS = listOf(".googleusercontent.com", ".ytimg.com", ".ggpht.com")
 
@@ -140,8 +141,20 @@ object Validation {
                 else -> invalid("repeat")
             } else null,
             if (value.has("shuffle")) flag(value, "shuffle") else null,
-            gains, value.has("sleep"), sleep
+            gains, value.has("sleep"), sleep,
+            if (value.has("guitar")) flag(value, "guitar") else null,
+            if (value.has("pitch")) {
+                val pitch = number(value, "pitch", MAX_PITCH.toDouble(), -MAX_PITCH.toDouble())
+                if (pitch != pitch.toInt().toDouble()) invalid("pitch")
+                pitch.toInt()
+            } else null
         )
+    }
+
+    /** The start and the end of a loop in milliseconds. */
+    fun loop(value: JSONObject): Pair<Long, Long?> {
+        fun time(name: String) = (number(value, name, MAX_DURATION) * 1000).toLong()
+        return time("a") to if (value.isNull("b")) null else time("b")
     }
 
     fun base64(value: JSONObject, name: String, limit: Int): ByteArray {

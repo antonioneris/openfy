@@ -13,6 +13,7 @@ import { canImportFolder } from '../../../utils/folderImport';
 import { OpenFyOnline, type MusicFolder } from '../../../services/online/nativePlugin';
 import { folderChanged } from '../../../services/online/useAndroidLibrary';
 import { DownloadLimit } from './DownloadLimit';
+import { GuitarSwitch } from './GuitarSwitch';
 import { VerseSwitch } from './VerseSwitch';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
@@ -412,6 +413,8 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'integrations' && <GuitarSwitch />}
+
       {activeTab === 'integrations' && isAndroid() && hasNativePlugin() && (
         <section className={styles.settingsSection} aria-labelledby="android-auto-title">
           <h2 id="android-auto-title" className={styles.settingsSectionTitle}>
@@ -430,6 +433,7 @@ export const SettingsView: React.FC = () => {
           </ol>
           <p className={styles.settingsSectionDesc}>
             No player do carro, o botão de letra mostra o verso cantado no lugar do nome do artista, nas músicas com letra sincronizada.
+            Com o modo guitarrista ativado, aparecem também os botões de A-B e de tom.
           </p>
         </section>
       )}

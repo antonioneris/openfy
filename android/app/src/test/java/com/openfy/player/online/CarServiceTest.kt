@@ -221,6 +221,60 @@ class CarServiceTest {
     }
 
     @Test
+    fun theGuitarModeRepeatsAPartAndChangesTheKey() {
+        val files = listOf("video000001.m4a", "video000002.m4a", "video000003.m4a").map(graph.store::resolve)
+        for (file in files) {
+            file.parentFile!!.mkdirs()
+            file.writeBytes(silence(10))
+        }
+        fun offers(name: String) = browser.mediaButtonPreferences.any { it.sessionCommand?.customAction == "com.openfy.player.$name" }
+        fun ask(name: String) = wait(browser.sendCustomCommand(SessionCommand("com.openfy.player.$name", Bundle.EMPTY), Bundle.EMPTY))
+        val player = (service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder).player
+        fun seek(seconds: Double) = player.command(JSONObject().put("action", "seek").put("position", seconds))
+        fun loop() = player.state().opt("loop") as? JSONObject
+        browser.setMediaItem(children(children(CarTree.ALBUMS).single().mediaId)[0])
+        until { player.queue.duration() == 10_000L }
+        assertFalse(offers("LOOP_A"))
+        player.options(PlayerOptions(guitar = true, pitch = 3))
+        until { offers("LOOP_A") && offers("PITCH_UP") }
+        assertEquals(1.1892f, player.controls.playbackParameters.pitch, 0.001f)
+        assertEquals(1f, player.controls.playbackParameters.speed)
+        ask("PITCH_DOWN")
+        assertEquals(2, player.state().getInt("pitch"))
+
+        seek(2.0)
+        ask("LOOP_A")
+        until { offers("LOOP_B") }
+        assertEquals(2.0, loop()!!.getDouble("a"), 0.01)
+        seek(4.0)
+        ask("LOOP_B")
+        until { offers("LOOP_OFF") }
+        assertEquals(4.0, loop()!!.getDouble("b"), 0.01)
+        // The end of the loop turns back to its start, also after a seek past it.
+        until { player.controls.currentPosition in 2000..2100 }
+        seek(9.0)
+        until { player.controls.currentPosition in 2000..2100 }
+
+        expectError(ErrorCode.INVALID_INPUT) {
+            player.command(JSONObject().put("action", "setLoop").put("a", 3).put("b", 3.1))
+        }
+        player.command(JSONObject().put("action", "setLoop").put("a", 1).put("b", 3))
+        assertEquals(1.0, loop()!!.getDouble("a"), 0.01)
+        // Another song has no loop, and the first one comes back without it.
+        player.command(JSONObject().put("action", "next"))
+        until { player.queue.current!!.trackId == "t2" && offers("LOOP_A") }
+        assertEquals(null, loop())
+        // Off, the key is the song's own; the choice is kept.
+        player.options(PlayerOptions(guitar = false))
+        until { !offers("LOOP_A") }
+        assertEquals(1f, player.controls.playbackParameters.pitch)
+        player.options(PlayerOptions(guitar = true))
+        assertEquals(2, player.state().getInt("pitch"))
+        graph.settings.edit().clear().commit()
+        files.forEach { it.delete() }
+    }
+
+    @Test
     fun onlyCoversLeaveTheProvider() {
         val key = "b".repeat(40)
         val row = JSONObject().put("trackId", "t1").put("audioFile", "video000001.m4a").put("title", "Um")

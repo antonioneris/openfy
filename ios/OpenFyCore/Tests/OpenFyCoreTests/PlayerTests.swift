@@ -10,6 +10,9 @@ private final class FakeOutput: AudioOutput {
     var position = 0.0
     var volume = 1.0
     var equalizer = [Double](repeating: 0, count: 8)
+    var pitch = 0
+    var loop: ClosedRange<Double>?
+    var onLoop: () -> Void = {}
     var onEnd: () -> Void = {}
     var onStopped: (Bool) -> Void = { _ in }
     var onResumable: () -> Void = {}
@@ -254,19 +257,91 @@ final class PlayerTests: TemporaryTests {
         XCTAssertEqual(screen.info?.artist, "Band")
     }
 
+    private func loop() -> JSON? { player.state()["loop"] as? JSON }
+
+    func testOneButtonMarksTheLoop() throws {
+        start()
+        output.position = 10
+        // Off until the guitar mode is on.
+        try command("markLoop")
+        XCTAssertNil(loop())
+        try set(["guitar": true])
+        try command("markLoop")
+        XCTAssertEqual(loop()?["a"] as? Double, 10)
+        XCTAssertTrue(loop()?["b"] is NSNull)
+        XCTAssertNil(output.loop)
+        output.position = 25
+        try command("markLoop")
+        XCTAssertEqual(loop()?["b"] as? Double, 25)
+        XCTAssertEqual(output.loop, 10...25)
+        // Kept by a seek and a pause.
+        try command("seek", ["position": 12])
+        try command("pause")
+        try command("play")
+        XCTAssertEqual(output.loop, 10...25)
+        try command("markLoop")
+        XCTAssertNil(loop())
+        XCTAssertNil(output.loop)
+    }
+
+    func testTheLoopIsAdjustedAndEndsWithTheSong() throws {
+        start()
+        try set(["guitar": true])
+        try command("setLoop", ["a": 30, "b": 40.5])
+        XCTAssertEqual(output.loop, 30...40.5)
+        XCTAssertThrowsError(try command("setLoop", ["a": 30, "b": 30.1]))
+        XCTAssertThrowsError(try command("setLoop", ["a": -1]))
+        XCTAssertThrowsError(try command("setLoop", ["a": "x"]))
+        XCTAssertEqual(output.loop, 30...40.5)
+        try command("next")
+        XCTAssertNil(loop())
+        XCTAssertNil(output.loop)
+        // Not back with the song either.
+        try command("previous")
+        XCTAssertNil(loop())
+        try command("setLoop", ["a": 1, "b": 2])
+        try set(["guitar": false])
+        XCTAssertNil(loop())
+        XCTAssertNil(output.loop)
+    }
+
+    func testThePitchIsKeptAndFollowsTheGuitarMode() throws {
+        start()
+        try set(["pitch": 3])
+        XCTAssertEqual(output.pitch, 0)
+        try set(["guitar": true])
+        XCTAssertEqual(output.pitch, 3)
+        for wrong in [13, -13, 1.5, "3", true] as [Any] { XCTAssertThrowsError(try set(["pitch": wrong])) }
+        open()
+        XCTAssertEqual(output.pitch, 3)
+        XCTAssertEqual(player.state()["pitch"] as? Int, 3)
+        try set(["guitar": false])
+        XCTAssertEqual(output.pitch, 0)
+        try set(["guitar": true])
+        XCTAssertEqual(output.pitch, 3)
+    }
+
+    func testReadsTheSettingsOfAnOlderVersion() throws {
+        try write(#"{"volume":0.5,"equalizer":[1,0,0,0,0,0,0,0],"verse":true}"#, "player/player.json")
+        open()
+        XCTAssertEqual(output.volume, 0.5)
+        XCTAssertEqual(player.state()["verse"] as? Bool, true)
+        XCTAssertEqual(player.state()["guitar"] as? Bool, false)
+    }
+
     func testLrc() {
         XCTAssertEqual(Lrc.parse("[ar:x]\n[00:12.5][01:02.345]hey\n[00:01]a"),
                        [Verse(time: 1, text: "a"), Verse(time: 12.5, text: "hey"), Verse(time: 62.345, text: "hey")])
     }
 
-    /// A tone of 1 kHz with this many seconds.
-    private func tone(_ name: String, _ seconds: Int, rate: Double = 44_100) throws -> URL {
+    /// A tone of 1 kHz with this many seconds, some of them louder.
+    private func tone(_ name: String, _ seconds: Int, rate: Double = 44_100, loud: Range<Int> = 0..<0) throws -> URL {
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
         let frames = AVAudioFrameCount(rate) * AVAudioFrameCount(seconds)
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
         buffer.frameLength = frames
         for channel in 0..<2 {
-            for frame in 0..<Int(frames) { buffer.floatChannelData![channel][frame] = 0.1 * sinf(Float(2 * Double.pi * 1000 * Double(frame) / rate)) }
+            for frame in 0..<Int(frames) { buffer.floatChannelData![channel][frame] = (loud.contains(frame / Int(rate)) ? 0.2 : 0.1) * sinf(Float(2 * Double.pi * 1000 * Double(frame) / rate)) }
         }
         try autoreleasepool {
             var settings = format.settings
@@ -320,5 +395,56 @@ final class PlayerTests: TemporaryTests {
         wait(for: [ended], timeout: 5)
         XCTAssertEqual(output.position, 1, accuracy: 0.001)
         XCTAssertThrowsError(try output.load(path("none.m4a"), at: 0))
+    }
+
+    func testTheEngineLoopsWithoutAGapAndChangesThePitch() throws {
+        let engine = AVAudioEngine()
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 441)
+        let output = EngineOutput(engine: engine)
+        func render(_ seconds: Double) throws -> [Float] {
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441)!
+            var all: [Float] = []
+            for _ in 0..<Int(seconds * 100) {
+                XCTAssertEqual(try engine.renderOffline(441, to: buffer), .success)
+                all += UnsafeBufferPointer(start: buffer.floatChannelData![0], count: 441)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.0005))
+            }
+            return all
+        }
+        func hertz(_ sound: [Float]) -> Double {
+            Double(zip(sound, sound.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count) / (Double(sound.count) / 44_100)
+        }
+
+        var loops = 0
+        output.onLoop = { loops += 1 }
+        output.onEnd = { XCTFail("a loop has no end") }
+        _ = try output.load(try tone("c.wav", 4, loud: 1..<2), at: 0.5)
+        output.loop = 1...1.5
+        try output.play()
+        // The way to the loop, and then only the loud part of the file, without a silence.
+        XCTAssertEqual(try render(0.45).max() ?? 0, 0.1, accuracy: 0.01)
+        _ = try render(0.1)
+        let looped = try render(4)
+        for start in stride(from: 0, to: looped.count, by: 441) {
+            XCTAssertEqual(looped[start..<start + 441].max() ?? 0, 0.2, accuracy: 0.01)
+        }
+        XCTAssertGreaterThanOrEqual(loops, 7)
+        XCTAssertTrue((1...1.5).contains(output.position), "\(output.position)")
+
+        // From B to D, three semitones, at the same speed.
+        output.loop = nil
+        _ = try output.load(try tone("d.wav", 4), at: 0)
+        output.pitch = 3
+        try output.play()
+        _ = try render(0.5)
+        XCTAssertEqual(hertz(try render(1)), 1000 * pow(2, 3.0 / 12), accuracy: 12)
+        XCTAssertEqual(output.position, 1.5, accuracy: 0.15)
+        output.pitch = -12
+        _ = try render(0.5)
+        XCTAssertEqual(hertz(try render(1)), 500, accuracy: 8)
+        output.pitch = 0
+        _ = try render(0.3)
+        XCTAssertEqual(hertz(try render(0.5)), 1000, accuracy: 6)
     }
 }

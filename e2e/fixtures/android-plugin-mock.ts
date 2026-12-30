@@ -349,6 +349,7 @@ export async function installPlugin(page: Page, {
     const player: Player = keepPlaying && saved ? saved : {
       revision: 0, index: -1, itemId: null, trackId: null, playing: false, position: 0, at: Date.now(),
       duration: 0, repeat: 'none', shuffle: false, sleep: null, items: [], upNext: [], options: {}, starts: 0,
+      guitar: false, pitch: 0, loop: null,
     };
     let audio: HTMLAudioElement | undefined;
     let releaseCopy: (() => void) | undefined;
@@ -360,8 +361,10 @@ export async function installPlugin(page: Page, {
     let source = 0;
 
     function snapshot(): NativePlayerState {
-      const { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep } = player;
-      return { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep, ...(ios && { verse: !!player.options.verse }) };
+      const { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep, options, loop } = player;
+      const guitar = !!options.guitar;
+      return { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep,
+        guitar, pitch: guitar ? options.pitch ?? 0 : 0, loop: guitar ? loop : null, ...(ios && { verse: !!player.options.verse }) };
     }
 
     function publish() {
@@ -410,6 +413,7 @@ export async function installPlugin(page: Page, {
       const item = player.items[player.index];
       player.itemId = item?.itemId ?? null;
       player.trackId = item?.trackId ?? null;
+      player.loop = null;
       player.duration = item?.duration ?? 0;
       player.playing = false;
       counted = false;
@@ -509,6 +513,17 @@ export async function installPlugin(page: Page, {
         case 'seek':
           audio.currentTime = value.position;
           last = audio.currentTime;
+          break;
+        case 'markLoop':
+          if (!player.options.guitar) break;
+          if (!player.loop) player.loop = { a: audio.currentTime, b: null };
+          else player.loop = player.loop.b === null ? { a: player.loop.a, b: audio.currentTime } : null;
+          break;
+        case 'setLoop':
+          player.loop = { a: value.a, b: value.b };
+          break;
+        case 'clearLoop':
+          player.loop = null;
           break;
         case 'previous':
           if (audio.currentTime > 3) audio.currentTime = 0;

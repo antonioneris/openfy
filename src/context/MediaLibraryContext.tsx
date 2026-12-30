@@ -113,6 +113,8 @@ interface MediaLibraryContextType {
   // Controls
   listeningHistory: ReturnType<typeof useListeningHistory>['history'];
   sleep: ReturnType<typeof useSleepTimer>;
+  /** Null where there is no native player. */
+  guitar: ReturnType<typeof useNativePlayer>['guitar'] | null;
   playTrack: (track: Track, newQueue?: Track[], preserveQueue?: boolean, position?: number) => Promise<void>;
   togglePlay: () => void;
   playNext: () => void;
@@ -2613,6 +2615,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       
       listeningHistory: listening.history,
       sleep,
+      guitar: native ? android.guitar : null,
       playTrack,
       togglePlay,
       playNext,

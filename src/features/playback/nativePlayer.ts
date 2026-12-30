@@ -149,7 +149,9 @@ export function createNativePlayer(access: PlayerAccess) {
     if (state && (event.revision < state.revision || (event.revision === state.revision && event.at < state.at))) return;
     if (event.revision === state?.revision && event.at === state.at) {
       if (event.itemId !== state.itemId || event.playing !== state.playing || event.position !== state.position ||
-          event.sleep !== state.sleep || event.repeat !== state.repeat || event.shuffle !== state.shuffle) void refresh();
+          event.sleep !== state.sleep || event.repeat !== state.repeat || event.shuffle !== state.shuffle ||
+          event.guitar !== state.guitar || event.pitch !== state.pitch ||
+          event.loop?.a !== state.loop?.a || event.loop?.b !== state.loop?.b) void refresh();
       return;
     }
     if (event.revision === state?.revision && !writes) {

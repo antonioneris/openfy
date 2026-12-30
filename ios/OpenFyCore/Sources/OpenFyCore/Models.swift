@@ -131,5 +131,9 @@ public struct PlayerOptions: Equatable {
     public var sleep: Sleep?
     /// Whether the verse being sung shows on the lock screen and in the car.
     public var verse: Bool?
+    /// Turns on the loop and the pitch.
+    public var guitar: Bool?
+    /// Semitones.
+    public var pitch: Int?
     public init() {}
 }

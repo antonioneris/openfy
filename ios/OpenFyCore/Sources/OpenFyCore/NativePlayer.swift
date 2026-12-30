@@ -32,6 +32,18 @@ public final class NativePlayer {
         var volume = 1.0
         var equalizer = [Double](repeating: 0, count: 8)
         var verse = false
+        // Optional: files saved by older versions do not have them.
+        var guitar: Bool?
+        var pitch: Int?
+    }
+
+    /// A part of one song to repeat, in seconds; without its end until it is marked.
+    struct Loop: Equatable {
+        /// Shorter than this is a mistake of the finger.
+        static let shortest = 0.5
+        var itemId: String
+        var a: Double
+        var b: Double?
     }
 
     private let output: AudioOutput
@@ -59,6 +71,7 @@ public final class NativePlayer {
     private var recent: [String] = []
     private var sleep = Sleep.off
     private var settings: Settings
+    private var marks: Loop?
     private var covers: [String: Data] = [:]
     private var verses: [Verse] = []
     private var line: String?
@@ -71,6 +84,8 @@ public final class NativePlayer {
 
     /// "playerChanged" and "playerError" of the contract.
     public var onEvent: (String, JSON) -> Void = { _, _ in }
+    /// The same, for the widgets.
+    public var onChange: () -> Void = {}
 
     public convenience init(store: AudioStore, library: LibraryCopy, listening: ListeningLog, directory: URL) {
         self.init(output: EngineOutput(), screen: SystemNowPlaying(), store: store, library: library,
@@ -92,7 +107,9 @@ public final class NativePlayer {
         listening = Listening { track, seconds, play in log.record(track, seconds: seconds, play: play, at: clock() * 1000) }
         output.volume = settings.volume
         output.equalizer = settings.equalizer
+        output.pitch = pitch
         output.onEnd = { [weak self] in self?.finished() }
+        output.onLoop = { [weak self] in self?.changed() }
         output.onStopped = { [weak self] canResume in self?.stopped(canResume) }
         output.onResumable = { [weak self] in
             guard let self, self.resumes else { return }
@@ -106,6 +123,11 @@ public final class NativePlayer {
 
     var current: QueueItem? { items.indices.contains(index) ? items[index] : nil }
     private var position: Double { loaded ? output.position : place }
+    private var guitar: Bool { settings.guitar ?? false }
+    private var pitch: Int { guitar ? settings.pitch ?? 0 : 0 }
+    /// Only of the current song.
+    private var loop: Loop? { marks?.itemId == current?.itemId ? marks : nil }
+    private var range: ClosedRange<Double>? { loop.flatMap { loop in loop.b.map { loop.a...$0 } } }
     private var duration: Double { length ?? current?.duration ?? 0 }
 
     public func state(includeItems: Bool = false) -> JSON {
@@ -114,7 +136,8 @@ public final class NativePlayer {
             "revision": revision, "index": item == nil ? -1 : index, "itemId": orNull(item?.itemId),
             "trackId": orNull(item?.trackId), "playing": playing, "position": item == nil ? 0 : position,
             "at": (clock() * 1000).rounded(), "duration": duration, "repeat": repeats.rawValue,
-            "shuffle": shuffle, "sleep": sleep.json, "verse": settings.verse,
+            "shuffle": shuffle, "sleep": sleep.json, "verse": settings.verse, "guitar": guitar, "pitch": pitch,
+            "loop": orNull(loop.map { ["a": $0.a, "b": orNull($0.b)] as JSON }),
         ]
         if includeItems { state["items"] = items.map(\.json) }
         return state
@@ -128,12 +151,14 @@ public final class NativePlayer {
             recent = (recent + [item.trackId]).suffix(10)
         }
         lastItem = item?.itemId
+        if loop == nil { marks = nil }
         store.folder?.pin(item?.audioFile)
         follow()
         schedule()
         save()
         show()
         onEvent("playerChanged", state())
+        onChange()
     }
 
     private func show() {
@@ -195,6 +220,7 @@ public final class NativePlayer {
                 loaded = true
             }
             output.volume = settings.volume
+            output.loop = range
             try output.play()
             playing = true
         } catch {
@@ -335,8 +361,35 @@ public final class NativePlayer {
             guard let index = items.firstIndex(where: { $0.itemId == id }) else { throw OnlineError.invalid("itemId") }
             playing = true
             go(to: index)
+        case "markLoop": mark()
+        case "setLoop":
+            guard guitar, let item = current else { return }
+            let a = try Validation.number(row, "a", max: Validation.maxDuration)
+            let b = Validation.has(row, "b") ? min(try Validation.number(row, "b", max: Validation.maxDuration), duration) : nil
+            if let b, b < a + Loop.shortest { throw OnlineError.invalid("b") }
+            repeatPart(Loop(itemId: item.itemId, a: a, b: b))
+        case "clearLoop": repeatPart(nil)
         default: throw OnlineError.invalid("action")
         }
+    }
+
+    // MARK: Practising
+
+    /// One button: marks the start, marks the end, and turns it off.
+    public func mark() {
+        guard guitar, let item = current else { return }
+        let now = position
+        guard let loop else { return repeatPart(Loop(itemId: item.itemId, a: now)) }
+        if loop.b != nil { return repeatPart(nil) }
+        // Before the start, or right after it: the start moves here.
+        repeatPart(now < loop.a + Loop.shortest ? Loop(itemId: item.itemId, a: now)
+            : Loop(itemId: item.itemId, a: loop.a, b: now))
+    }
+
+    private func repeatPart(_ next: Loop?) {
+        marks = next
+        if loaded { output.loop = range }
+        changed()
     }
 
     private func seek(_ position: Double) { go(to: index, at: duration > 0 ? min(position, duration) : position) }
@@ -375,7 +428,18 @@ public final class NativePlayer {
             output.equalizer = gains
         }
         if let verse = options.verse { settings.verse = verse }
-        if options.volume != nil || options.equalizer != nil || options.verse != nil { saveSettings() }
+        if let guitar = options.guitar {
+            settings.guitar = guitar
+            if !guitar {
+                marks = nil
+                if loaded { output.loop = nil }
+            }
+        }
+        if let pitch = options.pitch { settings.pitch = pitch }
+        output.pitch = pitch
+        if options.volume != nil || options.equalizer != nil || options.verse != nil || options.guitar != nil || options.pitch != nil {
+            saveSettings()
+        }
         if let shuffle = options.shuffle { self.shuffle = shuffle }
         if let repeats = options.repeats { self.repeats = repeats }
         if let sleep = options.sleep { self.sleep = sleep }
@@ -433,7 +497,8 @@ public final class NativePlayer {
         switch sleep {
         case .off: return .infinity
         case .at(let time): return time / 1000 - clock()
-        case .end: return duration > 0 ? duration - position : .infinity
+        // A song in a loop has no end.
+        case .end: return duration > 0 && range == nil ? duration - position : .infinity
         }
     }
 

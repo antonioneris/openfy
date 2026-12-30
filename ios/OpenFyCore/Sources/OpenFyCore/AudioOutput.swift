@@ -11,6 +11,12 @@ protocol AudioOutput: AnyObject {
     var volume: Double { get set }
     /// Eight gains in dB.
     var equalizer: [Double] { get set }
+    /// Semitones up or down, at the same speed.
+    var pitch: Int { get set }
+    /// In seconds: goes back to the start of it at its end, without a gap.
+    var loop: ClosedRange<Double>? { get set }
+    /// The sound went back to the start of the loop.
+    var onLoop: () -> Void { get set }
     /// The song played to its end.
     var onEnd: () -> Void { get set }
     /// The sound stopped by itself, and whether it should come back.
@@ -26,18 +32,22 @@ final class EngineOutput: AudioOutput {
     private let engine: AVAudioEngine
     private let node = AVAudioPlayerNode()
     private let filter = AVAudioUnitEQ(numberOfBands: bands.count)
+    private let tone = AVAudioUnitTimePitch()
     private var file: AVAudioFile?
     /// What the nodes are connected with; nil until the first song.
     private var connected: AVAudioFormat?
-    /// The frame the node started from, and where it is while it does not run.
-    private var start: AVAudioFramePosition = 0
+    /// Where it is while the node does not run.
     private var place: AVAudioFramePosition = 0
+    /// What the node was given and has not finished, and the frames it played before that.
+    private var pieces: [Range<AVAudioFramePosition>] = []
+    private var played: AVAudioFramePosition = 0
     private var scheduled = false
     /// Grows with every schedule: the end of an older one no longer counts.
     private var turn = 0
     private var observers: [NSObjectProtocol] = []
 
     var onEnd: () -> Void = {}
+    var onLoop: () -> Void = {}
     var onStopped: (Bool) -> Void = { _ in }
     var onResumable: () -> Void = {}
 
@@ -45,6 +55,8 @@ final class EngineOutput: AudioOutput {
         self.engine = engine
         engine.attach(node)
         engine.attach(filter)
+        engine.attach(tone)
+        tone.bypass = true
         for (band, frequency) in zip(filter.bands, Self.bands) {
             band.filterType = .parametric
             band.frequency = frequency
@@ -84,9 +96,14 @@ final class EngineOutput: AudioOutput {
 
     private var frame: AVAudioFramePosition {
         guard scheduled, node.isPlaying, let time = node.lastRenderTime, time.isSampleTimeValid,
-              let played = node.playerTime(forNodeTime: time) else { return place }
+              let now = node.playerTime(forNodeTime: time) else { return place }
         // The node counts in the rate of its output format, which is the file's.
-        return min(start + max(0, played.sampleTime), file?.length ?? 0)
+        var left = max(0, now.sampleTime - played)
+        for piece in pieces {
+            if left < piece.upperBound - piece.lowerBound { return piece.lowerBound + left }
+            left -= piece.upperBound - piece.lowerBound
+        }
+        return pieces.last?.upperBound ?? place
     }
 
     var position: Double { Double(frame) / rate }
@@ -101,13 +118,35 @@ final class EngineOutput: AudioOutput {
         }
     }
 
+    var pitch = 0 {
+        didSet {
+            tone.pitch = Float(pitch * 100)
+            tone.bypass = pitch == 0
+        }
+    }
+    var loop: ClosedRange<Double>? {
+        didSet {
+            guard loop != oldValue, scheduled else { return }
+            place = frame
+            halt()
+            do { try play() } catch { onStopped(false) }
+        }
+    }
+    private var round: Range<AVAudioFramePosition>? {
+        guard let loop, let file else { return nil }
+        let from = AVAudioFramePosition(loop.lowerBound * rate), to = min(AVAudioFramePosition(loop.upperBound * rate), file.length)
+        return from < to ? from..<to : nil
+    }
+
     /// The equalizer refuses a new rate on one side while the other has the old one.
     private func connect(_ format: AVAudioFormat) {
         engine.stop()
         engine.disconnectNodeOutput(node)
         engine.disconnectNodeOutput(filter)
+        engine.disconnectNodeOutput(tone)
         engine.connect(node, to: filter, format: format)
-        engine.connect(filter, to: engine.mainMixerNode, format: format)
+        engine.connect(filter, to: tone, format: format)
+        engine.connect(tone, to: engine.mainMixerNode, format: format)
         connected = format
     }
 
@@ -137,31 +176,57 @@ final class EngineOutput: AudioOutput {
         if !scheduled {
             turn += 1
             let mine = turn
-            let left = file.length - place
-            guard left > 0 else {
+            let round = round
+            if let round, place >= round.upperBound { place = round.lowerBound }
+            let end = round?.upperBound ?? file.length
+            guard place < end else {
                 DispatchQueue.main.async { [weak self] in if self?.turn == mine { self?.onEnd() } }
                 return
             }
-            start = place
             scheduled = true
-            // Rendered to memory, as in the tests, nothing is ever played back.
-            node.scheduleSegment(file, startingFrame: place, frameCount: AVAudioFrameCount(left), at: nil,
-                                 completionCallbackType: engine.isInManualRenderingMode ? .dataRendered : .dataPlayedBack) { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self, self.turn == mine else { return }
-                    self.place = file.length
-                    self.halt()
-                    self.onEnd()
-                }
-            }
+            played = 0
+            give(place..<end)
+            giveRounds()
         }
         node.play()
+    }
+
+    /// Two seconds ahead, so that nothing is heard between two rounds, however short or late.
+    private func giveRounds() {
+        guard let round else { return }
+        while pieces.dropFirst().reduce(0, { $0 + $1.count }) < Int(rate * 2) { give(round) }
+    }
+
+    private func give(_ piece: Range<AVAudioFramePosition>) {
+        guard let file else { return }
+        let mine = turn
+        pieces.append(piece)
+        // Rendered to memory, as in the tests, nothing is ever played back.
+        node.scheduleSegment(file, startingFrame: piece.lowerBound, frameCount: AVAudioFrameCount(piece.count), at: nil,
+                             completionCallbackType: engine.isInManualRenderingMode ? .dataRendered : .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.turn == mine else { return }
+                self.finished()
+            }
+        }
+    }
+
+    private func finished() {
+        played += AVAudioFramePosition(pieces.removeFirst().count)
+        if round != nil, !pieces.isEmpty {
+            giveRounds()
+            return onLoop()
+        }
+        place = file?.length ?? 0
+        halt()
+        onEnd()
     }
 
     /// Stops the node without counting it as the end of the song.
     private func halt() {
         turn += 1
         scheduled = false
+        pieces = []
         node.stop()
     }
 
