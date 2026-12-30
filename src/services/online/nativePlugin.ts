@@ -242,8 +242,13 @@ export interface NativeQueueItem {
   /** Unique in the queue, also when the same song is in it twice. */
   itemId: string;
   trackId: string;
-  /** Opaque audio name, resolved to a file only when it is about to play. */
+  /**
+   * Opaque audio name, resolved to a file only when it is about to play. Empty
+   * only for a song chosen in the car that is still downloading: see videoId.
+   */
   audioFile: string;
+  /** The song being downloaded; required when audioFile is empty. */
+  videoId?: string;
   title: string;
   artist: string;
   album: string;
@@ -299,6 +304,41 @@ export interface NativeListening {
   /** 1 once the song passed 10 seconds, otherwise 0. */
   plays: number;
   seconds: number;
+  /** Epoch milliseconds. */
+  at: number;
+}
+
+/** What Android Auto needs to show and play the library with the page closed. */
+export interface CarTrack {
+  trackId: string;
+  audioFile: string;
+  videoId?: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** Seconds; 0 when unknown. */
+  duration: number;
+  trackNumber?: number;
+  favorite: boolean;
+  playCount: number;
+  /** Epoch milliseconds; 0 when never played. */
+  lastPlayed: number;
+  /** SHA-1 (hex) of the cover's data URL or address, shared by a whole album; empty without cover. */
+  coverKey: string;
+}
+
+export interface CarLibrary {
+  tracks: CarTrack[];
+  playlists: { id: string; name: string; trackIds: string[] }[];
+  autoplay: boolean;
+}
+
+/** Something changed in the car; kept on disk until acknowledged. */
+export interface NativeLibraryChange {
+  entryId: string;
+  type: 'favorite';
+  trackId: string;
+  favorite: boolean;
   /** Epoch milliseconds. */
   at: number;
 }
@@ -383,6 +423,21 @@ export interface OpenFyOnlinePlugin {
   /** Oldest first. */
   listListening(): Promise<{ entries: NativeListening[] }>;
   acknowledgeListening(options: { entryIds: string[] }): Promise<void>;
+
+  /**
+   * Replaces the native copy of the library, in one atomic write. Unacknowledged
+   * changes made in the car and finished downloads not yet in it still show on
+   * top. Answers with the covers the native side does not have; covers no longer
+   * used are deleted.
+   */
+  saveCarLibrary(options: { library: CarLibrary }): Promise<{ missingCovers: string[] }>;
+  /** JPEG in base64, up to 320x320, for every song with this coverKey. */
+  saveCarCover(options: { coverKey: string; cover: string }): Promise<void>;
+  /** Oldest first. */
+  listLibraryChanges(): Promise<{ changes: NativeLibraryChange[] }>;
+  acknowledgeLibraryChanges(options: { entryIds: string[] }): Promise<void>;
+  /** A change was made in the car while the page is open. */
+  addListener(event: 'libraryChanged', listener: () => void): Promise<PluginListenerHandle>;
 
   /**
    * Moves an imported song from the WebView's storage to a file. Starting again
