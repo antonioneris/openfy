@@ -25,7 +25,11 @@ data class CarTrack(
     /** Address of the cover, for a download the page has not saved yet. */
     val coverUrl: String = "",
     /** Who the album belongs to, when known. */
-    val albumArtist: String = ""
+    val albumArtist: String = "",
+    /** Names the synced lyrics the page sent apart; empty without them. */
+    val lyricsKey: String = "",
+    /** The synced lyrics of a download the page has not saved yet. */
+    val lyrics: String? = null
 ) {
     val searchText: String by lazy { plain("$title $artist $album $albumArtist") }
 }
@@ -64,6 +68,12 @@ class CarLibrary(
     private val disk = QueueFile(file)
     private val changesDisk = QueueFile(File(directory, "car-changes.json"))
     private val covers = File(directory, "car-covers")
+    private val words = File(directory, "car-lyrics")
+
+    /** Grows when lyrics arrive. */
+    @Volatile
+    var lyricsRevision = 0
+        private set
     private val changes = LinkedHashMap<String, JSONObject>()
     private var saved = CarSnapshot.EMPTY
     private var loaded = false
@@ -128,7 +138,8 @@ class CarLibrary(
             CarTrack(
                 downloadId(result.file.audioFile), result.file.audioFile, job.videoId, request.title,
                 request.artist, request.album, (result.duration ?: request.duration ?: 0L).toDouble(),
-                0, false, 0, 0, "", request.coverUrl, request.albumArtist
+                0, false, 0, 0, "", request.coverUrl, request.albumArtist,
+                "", result.lyrics?.synced
             )
         }
         val tracks = (saved.tracks + downloads).map { track ->
@@ -153,7 +164,44 @@ class CarLibrary(
         build()
         val wanted = next.tracks.mapNotNullTo(LinkedHashSet()) { it.coverKey.ifEmpty { null } }
         covers.listFiles()?.forEach { if (it.name.removeSuffix(".jpg") !in wanted) it.delete() }
+        val lyrics = next.tracks.mapNotNullTo(HashSet()) { it.lyricsKey.ifEmpty { null } }
+        words.listFiles()?.forEach { if (it.name.removeSuffix(".lrc") !in lyrics) it.delete() }
         return wanted.filter { !cover(it).isFile }
+    }
+
+    private fun lyricsFile(key: String) = File(words, "$key.lrc")
+
+    /** The lyrics the page still has to send. */
+    @Synchronized
+    fun missingLyrics(): List<String> {
+        load()
+        return saved.tracks.map { it.lyricsKey }.distinct().filter { it.isNotEmpty() && !lyricsFile(it).isFile }
+    }
+
+    fun saveLyrics(texts: Map<String, String>) {
+        storeLyrics(texts)
+        changed(false)
+    }
+
+    @Synchronized
+    private fun storeLyrics(texts: Map<String, String>) {
+        if (texts.keys.any { !COVER_KEY.matches(it) }) Validation.invalid("lyricsKey")
+        for ((key, text) in texts) write(words, lyricsFile(key), text.toByteArray())
+        lyricsRevision++
+    }
+
+    /** Reads the disk: never on the main thread. */
+    fun lyrics(track: CarTrack): String? = track.lyrics
+        ?: if (COVER_KEY.matches(track.lyricsKey)) lyricsFile(track.lyricsKey).takeIf { it.isFile }?.readText() else null
+
+    private fun write(directory: File, file: File, bytes: ByteArray) {
+        if (!directory.isDirectory && !directory.mkdirs()) throw java.io.IOException(directory.name)
+        val part = File(directory, "${file.name}.part")
+        part.writeBytes(bytes)
+        if (!part.renameTo(file)) {
+            part.delete()
+            throw java.io.IOException(file.name)
+        }
     }
 
     private fun cover(key: String) = File(covers, "$key.jpg")
@@ -164,13 +212,7 @@ class CarLibrary(
     @Synchronized
     fun saveCover(key: String, bytes: ByteArray) {
         if (!COVER_KEY.matches(key)) Validation.invalid("coverKey")
-        if (!covers.isDirectory && !covers.mkdirs()) throw java.io.IOException("covers")
-        val part = File(covers, "$key.part")
-        part.writeBytes(bytes)
-        if (!part.renameTo(cover(key))) {
-            part.delete()
-            throw java.io.IOException("cover")
-        }
+        write(covers, cover(key), bytes)
     }
 
     fun like(trackId: String, favorite: Boolean, at: Long) {
@@ -234,6 +276,8 @@ class CarLibrary(
                 if (!ids.add(id)) Validation.invalid("trackId")
                 val key = row.opt("coverKey") as? String ?: ""
                 if (key.isNotEmpty() && !COVER_KEY.matches(key)) Validation.invalid("coverKey")
+                val lyrics = if (row.isNull("lyricsKey")) "" else Validation.id(row, "lyricsKey")
+                if (lyrics.isNotEmpty() && !COVER_KEY.matches(lyrics)) Validation.invalid("lyricsKey")
                 CarTrack(
                     id, Validation.audioFile(row.opt("audioFile") as? String),
                     if (row.isNull("videoId")) null else Validation.videoId(row.opt("videoId") as? String),
@@ -243,7 +287,7 @@ class CarLibrary(
                     Validation.flag(row, "favorite"),
                     Validation.number(row, "playCount", max.toDouble()).toLong(),
                     Validation.number(row, "lastPlayed", max.toDouble()).toLong(),
-                    key, "", if (row.isNull("albumArtist")) "" else Validation.text(row, "albumArtist")
+                    key, "", if (row.isNull("albumArtist")) "" else Validation.text(row, "albumArtist"), lyrics
                 )
             }
             val playlists = List(lists.length()) { i ->
@@ -266,6 +310,7 @@ class CarLibrary(
                     .put("trackNumber", it.trackNumber).put("favorite", it.favorite)
                     .put("playCount", it.playCount).put("lastPlayed", it.lastPlayed).put("coverKey", it.coverKey)
                     .put("albumArtist", it.albumArtist)
+                    .apply { if (it.lyricsKey.isNotEmpty()) put("lyricsKey", it.lyricsKey) }
             }))
             .put("playlists", JSONArray(value.playlists.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("trackIds", JSONArray(it.trackIds))

@@ -49,6 +49,8 @@ class CarSession(
         DOWNLOADED("Baixada", CommandButton.ICON_CHECK_CIRCLE_FILLED, R.drawable.car_downloaded, "car_downloaded"),
         LIKE("Curtir", CommandButton.ICON_HEART_UNFILLED, R.drawable.car_heart_outline, "car_heart_outline"),
         UNLIKE("Descurtir", CommandButton.ICON_HEART_FILLED, R.drawable.car_heart, "car_heart"),
+        LYRICS_ON("Mostrar letra", CommandButton.ICON_SUBTITLES_OFF, R.drawable.car_lyrics_off, "car_lyrics_off"),
+        LYRICS_OFF("Ocultar letra", CommandButton.ICON_SUBTITLES, R.drawable.car_lyrics, "car_lyrics"),
         SHUFFLE_ON("Ligar aleatório", CommandButton.ICON_SHUFFLE_OFF, R.drawable.car_shuffle_off, "car_shuffle_off"),
         SHUFFLE_OFF("Desligar aleatório", CommandButton.ICON_SHUFFLE_ON, R.drawable.car_shuffle, "car_shuffle"),
         REPEAT_ALL("Repetir tudo", CommandButton.ICON_REPEAT_OFF, R.drawable.car_repeat_off, "car_repeat_off"),
@@ -88,6 +90,7 @@ class CarSession(
     fun refresh() {
         val session = session ?: return
         opened.forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+        playback.verses.update()
         showButtons()
     }
 
@@ -97,6 +100,8 @@ class CarSession(
         val track = playback.queue.current?.trackId?.let { library.latest.byId[it] }
         val next = listOfNotNull(
             track?.let { if (it.favorite) Command.UNLIKE else Command.LIKE },
+            if (!playback.verses.available) null
+                else if (playback.verses.on) Command.LYRICS_OFF else Command.LYRICS_ON,
             if (playback.queue.shuffle) Command.SHUFFLE_OFF else Command.SHUFFLE_ON,
             when (playback.controls.repeatMode) {
                 Player.REPEAT_MODE_ALL -> Command.REPEAT_ONE
@@ -369,6 +374,7 @@ class CarSession(
             ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
         val id = args.getString(MediaConstants.EXTRA_KEY_MEDIA_ID)
         when (command) {
+            Command.LYRICS_ON, Command.LYRICS_OFF -> playback.verses.show(command == Command.LYRICS_ON)
             Command.SHUFFLE_ON, Command.SHUFFLE_OFF -> playback.shuffle(command == Command.SHUFFLE_ON)
             Command.REPEAT_ALL -> playback.controls.repeatMode = Player.REPEAT_MODE_ALL
             Command.REPEAT_ONE -> playback.controls.repeatMode = Player.REPEAT_MODE_ONE

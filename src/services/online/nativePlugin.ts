@@ -331,6 +331,8 @@ export interface CarTrack {
   lastPlayed: number;
   /** SHA-1 (hex) of the cover's data URL or address, shared by a whole album; empty without cover. */
   coverKey: string;
+  /** SHA-1 (hex) of the synced lyrics, when there are any. */
+  lyricsKey?: string;
 }
 
 export interface CarLibrary {
@@ -439,9 +441,11 @@ export interface OpenFyOnlinePlugin {
    * top. Answers with the covers the native side does not have; covers no longer
    * used are deleted.
    */
-  saveCarLibrary(options: { library: CarLibrary }): Promise<{ missingCovers: string[] }>;
+  saveCarLibrary(options: { library: CarLibrary }): Promise<{ missingCovers: string[]; missingLyrics: string[] }>;
   /** JPEG in base64, up to 320x320, for every song with this coverKey. */
   saveCarCover(options: { coverKey: string; cover: string }): Promise<void>;
+  /** Synced lyrics (LRC), up to 100 songs of 60,000 characters at a time. */
+  saveCarLyrics(options: { lyrics: { lyricsKey: string; text: string }[] }): Promise<void>;
   /** Oldest first. */
   listLibraryChanges(): Promise<{ changes: NativeLibraryChange[] }>;
   acknowledgeLibraryChanges(options: { entryIds: string[] }): Promise<void>;

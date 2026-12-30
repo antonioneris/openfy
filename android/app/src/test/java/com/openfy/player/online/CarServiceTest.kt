@@ -156,6 +156,50 @@ class CarServiceTest {
     }
 
     @Test
+    fun theVerseTakesThePlaceOfTheArtistOnlyWhileAsked() {
+        val key = "d".repeat(40)
+        val tracks = JSONArray()
+        for (i in 1..2) tracks.put(
+            JSONObject().put("trackId", "t$i").put("audioFile", "video00000$i.m4a").put("title", "Canção $i")
+                .put("artist", "Ana").put("album", "Disco").put("duration", 100).put("trackNumber", i)
+                .put("favorite", false).put("playCount", 0).put("lastPlayed", 0).put("coverKey", "")
+                .apply { if (i == 1) put("lyricsKey", key) }
+        )
+        graph.library.save(JSONObject().put("tracks", tracks).put("playlists", JSONArray()).put("autoplay", false))
+        graph.library.saveLyrics(mapOf(key to "[00:00.00] Primeiro verso\n[00:20.00]\n[00:30.00] Outro verso"))
+        fun artist() = browser.mediaMetadata.artist?.toString()
+        fun offers(name: String) = browser.mediaButtonPreferences.any { it.sessionCommand?.customAction == "com.openfy.player.$name" }
+        fun ask(name: String) = wait(browser.sendCustomCommand(SessionCommand("com.openfy.player.$name", Bundle.EMPTY), Bundle.EMPTY))
+        browser.setMediaItem(children(children(CarTree.ALBUMS).single().mediaId)[0])
+        until { offers("LYRICS_ON") }
+        assertEquals("Ana", artist())
+        ask("LYRICS_ON")
+        until { artist() == "Primeiro verso" }
+        assertTrue(offers("LYRICS_OFF"))
+        assertEquals("Canção 1", browser.mediaMetadata.title.toString())
+        // Nobody sings here, so the artist is back.
+        browser.seekTo(25_000)
+        until { artist() == "Ana" }
+        browser.seekTo(31_000)
+        until { artist() == "Outro verso" }
+        // The queue of the page keeps the artist.
+        val binder = service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
+        assertEquals("Ana", binder.player.queue.current!!.artist)
+        // The next song has no lyrics: no button and no verse of the one before.
+        browser.seekToNext()
+        until { browser.mediaMetadata.title.toString() == "Canção 2" && !offers("LYRICS_OFF") }
+        assertEquals("Ana", artist())
+        assertFalse(offers("LYRICS_ON"))
+        // The choice is kept.
+        browser.seekToPrevious()
+        until { artist() == "Primeiro verso" }
+        ask("LYRICS_OFF")
+        until { artist() == "Ana" }
+        assertTrue(offers("LYRICS_ON"))
+        graph.settings.edit().clear().commit()
+    }
+
+    @Test
     fun onlyCoversLeaveTheProvider() {
         val key = "b".repeat(40)
         val row = JSONObject().put("trackId", "t1").put("audioFile", "video000001.m4a").put("title", "Um")

@@ -425,6 +425,9 @@ export const SettingsView: React.FC = () => {
             <li>Reconecte o telefone ao carro.</li>
             <li>Em "Personalizar tela de apps", marque o OpenFy.</li>
           </ol>
+          <p className={styles.settingsSectionDesc}>
+            No player do carro, o botão de letra mostra o verso cantado no lugar do nome do artista, nas músicas com letra sincronizada.
+          </p>
         </section>
       )}
 

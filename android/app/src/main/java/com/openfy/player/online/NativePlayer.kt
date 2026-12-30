@@ -6,11 +6,13 @@ import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.FileNotFoundException
+import java.util.concurrent.CopyOnWriteArraySet
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,6 +49,9 @@ class NativePlayer(
     val active get() = engine.playWhenReady && engine.playbackState != Player.STATE_ENDED &&
         engine.playbackState != Player.STATE_IDLE
 
+    /** Who hears of the verse, which the engine knows nothing about. */
+    private val watching = CopyOnWriteArraySet<Player.Listener>()
+
     val controls: Player = object : ForwardingPlayer(engine) {
         override fun seekToPrevious() = queue.previous()
         override fun seekToPreviousMediaItem() = queue.previous()
@@ -58,10 +63,30 @@ class NativePlayer(
         override fun setMediaItem(item: MediaItem, position: Long) = queue.load(listOf(item), 0, position)
         override fun setShuffleModeEnabled(on: Boolean) = shuffle(on)
         override fun getShuffleModeEnabled() = queue.shuffle
+        override fun addListener(listener: Player.Listener) {
+            super.addListener(listener)
+            watching.add(listener)
+        }
+        override fun removeListener(listener: Player.Listener) {
+            super.removeListener(listener)
+            watching.remove(listener)
+        }
+        override fun getMediaMetadata(): MediaMetadata {
+            val metadata = super.getMediaMetadata()
+            return verses.line?.let { metadata.buildUpon().setArtist(it).build() } ?: metadata
+        }
         override fun setVolume(volume: Float) {
             timer.volume = volume
             tick()
         }
+    }
+
+    /** Shown by the session, so in the car and in the notification. */
+    val verses = Verses(graph.library, graph.settings, graph.carWorker, engine, { queue.current }, ::showVerse, onState)
+
+    private fun showVerse() {
+        val metadata = controls.mediaMetadata
+        watching.forEach { it.onMediaMetadataChanged(metadata) }
     }
 
     private val pulse = Runnable { tick() }
@@ -151,6 +176,7 @@ class NativePlayer(
 
     private fun changed() {
         save()
+        verses.update()
         onState()
         if (listeners.isEmpty()) return
         val state = state()
@@ -300,6 +326,8 @@ class NativePlayer(
             events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
             events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
             events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+        // The engine just told everyone the song's own artist.
+        if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) && verses.line != null) showVerse()
         if (timingChanged) tick()
         if (timingChanged || events.contains(Player.EVENT_TIMELINE_CHANGED) ||
             events.contains(Player.EVENT_REPEAT_MODE_CHANGED) ||
@@ -327,6 +355,7 @@ class NativePlayer(
 
     fun release() {
         handler.removeCallbacks(pulse)
+        verses.release()
         engine.removeListener(this)
         listening.update(SystemClock.elapsedRealtime(), System.currentTimeMillis(), false, null)
         engine.release()

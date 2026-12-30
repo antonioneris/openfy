@@ -10,7 +10,7 @@ import type { Track } from '../../../shared/types';
 
 jest.mock('../nativePlugin', () => ({
   OpenFyOnline: {
-    saveCarLibrary: jest.fn(), saveCarCover: jest.fn(), listLibraryChanges: jest.fn(), acknowledgeLibraryChanges: jest.fn(),
+    saveCarLibrary: jest.fn(), saveCarCover: jest.fn(), saveCarLyrics: jest.fn(), listLibraryChanges: jest.fn(), acknowledgeLibraryChanges: jest.fn(),
   },
 }));
 jest.mock('../../../utils/libraryEngine', () => ({
@@ -47,7 +47,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.useFakeTimers();
   tracks = [track('a'), track('b')];
-  save.mockResolvedValue({ missingCovers: [] });
+  save.mockResolvedValue({ missingCovers: [], missingLyrics: [] });
   favorites.mockResolvedValue(true);
   jest.mocked(getAppSetting).mockResolvedValue([]);
 });
@@ -93,7 +93,7 @@ it('waits, sends once for a burst and not again while nothing changes', async ()
 
 it('tries a cover that failed only once', async () => {
   tracks = [track('a', { coverArt: 'abc' })];
-  save.mockImplementation(async ({ library }) => ({ missingCovers: [library.tracks[0].coverKey] }));
+  save.mockImplementation(async ({ library }) => ({ missingCovers: [library.tracks[0].coverKey], missingLyrics: [] }));
   jest.mocked(thumbnail).mockRejectedValue(new Error('broken'));
   const car = sync();
   car.schedule();
@@ -142,4 +142,24 @@ it('does not confirm what could not be saved', async () => {
   await calls(favorites as jest.Mock, 1);
   await settle();
   expect(acknowledge).not.toHaveBeenCalled();
+});
+
+it('sends synced lyrics in batches, only the ones asked for', async () => {
+  tracks = [
+    ...Array.from({ length: 41 }, (_, i) => track(`s${i}`, { lrcContent: `[00:0${i % 10}.00] Verso ${i}` })),
+    track('plain', { lrcContent: 'Letra sem tempos' }),
+    track('huge', { lrcContent: '[00:01.00] ' + 'a'.repeat(60_001) }),
+  ];
+  save.mockImplementation(async ({ library }) => ({
+    missingCovers: [], missingLyrics: library.tracks.flatMap(item => item.lyricsKey ?? []),
+  }));
+  const send = jest.mocked(OpenFyOnline.saveCarLyrics);
+  const car = sync();
+  car.schedule();
+  car.flush();
+  await calls(send as unknown as jest.Mock, 2);
+  const sent = send.mock.calls.flatMap(([{ lyrics }]) => lyrics);
+  expect(send.mock.calls[0][0].lyrics).toHaveLength(40);
+  expect(sent.map(item => item.text)).toEqual(tracks.slice(0, 41).map(item => item.lrcContent));
+  expect(sent.every(item => /^[0-9a-f]{40}$/.test(item.lyricsKey))).toBe(true);
 });

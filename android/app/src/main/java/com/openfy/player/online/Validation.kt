@@ -13,6 +13,7 @@ object Validation {
     private val FILE_ID = Regex("[0-9a-f]{8}-[0-9]{1,6}")
     private const val MAX_QUERY_LENGTH = 200
     private const val MAX_TEXT_LENGTH = 1000
+    private const val MAX_LYRICS_LENGTH = 60_000
     private const val MAX_URL_LENGTH = 2048
     /** One whole collection, the most getCollection returns. */
     const val MAX_ITEMS = 5000
@@ -47,6 +48,17 @@ object Validation {
             val row = values.optJSONObject(it) ?: invalid("items")
             MoveItem(audioFile(row.opt("audioFile") as? String), text(row, "title"),
                 text(row, "artist"), text(row, "album"))
+        }
+    }
+
+    /** Synced lyrics by their key. */
+    fun carLyrics(values: JSONArray?): Map<String, String> {
+        if (values == null || values.length() > 100) invalid("lyrics")
+        return (0 until values.length()).associate {
+            val row = values.optJSONObject(it) ?: invalid("lyrics")
+            val text = row.opt("text") as? String ?: invalid("text")
+            if (text.length > MAX_LYRICS_LENGTH) invalid("text")
+            id(row, "lyricsKey") to text
         }
     }
 

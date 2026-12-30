@@ -413,7 +413,15 @@ class OpenFyOnlinePlugin : Plugin() {
     @PluginMethod
     fun saveCarLibrary(call: PluginCall) = answer(call) {
         val missing = graph.library.save(call.data.optJSONObject("library") ?: Validation.invalid("library"))
+        val lyrics = graph.library.missingLyrics()
         JSObject().put("missingCovers", JSArray().also { list -> missing.forEach { list.put(it) } })
+            .put("missingLyrics", JSArray().also { list -> lyrics.forEach { list.put(it) } })
+    }
+
+    @PluginMethod
+    fun saveCarLyrics(call: PluginCall) = answer(call) {
+        graph.library.saveLyrics(Validation.carLyrics(call.data.optJSONArray("lyrics")))
+        JSObject()
     }
 
     @PluginMethod

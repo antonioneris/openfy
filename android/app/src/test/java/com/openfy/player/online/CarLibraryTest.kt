@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -52,6 +53,33 @@ class CarLibraryTest {
         assertEquals(emptyList<String>(), read.save(library(track("2", "Dois"))))
         assertNull(read.coverFile(key))
         assertNull(read.coverFile("../car-library.json"))
+    }
+
+    @Test
+    fun lyricsAreAskedOnceAndLeaveWithTheirSong() {
+        val saved = open()
+        saved.save(library(track("1", "Um").put("lyricsKey", key), track("2", "Dois")))
+        assertEquals(listOf(key), saved.missingLyrics())
+        val before = saved.lyricsRevision
+        saved.saveLyrics(mapOf(key to "[00:01.00] Olá"))
+        assertTrue(saved.lyricsRevision > before)
+        val read = open()
+        assertEquals(emptyList<String>(), read.missingLyrics())
+        assertEquals("[00:01.00] Olá", read.lyrics(read.current().byId.getValue("1")))
+        assertNull(read.lyrics(read.current().byId.getValue("2")))
+        assertThrows(OnlineException::class.java) { read.saveLyrics(mapOf("../x" to "a")) }
+        assertThrows(OnlineException::class.java) { read.save(library(track("1", "Um").put("lyricsKey", "../x"))) }
+        read.save(library(track("2", "Dois")))
+        read.save(library(track("1", "Um").put("lyricsKey", key)))
+        assertEquals(listOf(key), read.missingLyrics())
+    }
+
+    @Test
+    fun aDownloadKeepsItsLyricsBeforeThePageSavesIt() {
+        val job = done(VIDEO_ID)
+        jobs = listOf(job.copy(result = job.result!!.copy(lyrics = Lyrics("[00:02.00] Oi", "Oi"))))
+        val library = open()
+        assertEquals("[00:02.00] Oi", library.lyrics(library.current().tracks.single()))
     }
 
     @Test

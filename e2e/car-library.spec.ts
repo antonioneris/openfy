@@ -9,7 +9,7 @@ const songs: Track[] = ['Uma', 'Duas'].map(title => {
   const id = 'Importado/' + fileName;
   return {
     id, filePath: id, fileName, title, artist: 'Grupo', album: 'Disco', duration: 4, coverArt: COVER,
-    audioFile: fileName, lastModified: 1, hasLrcFile: false, isFavorite: true, playCount: 3, lastPlayed: 10,
+    audioFile: fileName, lastModified: 1, hasLrcFile: false, lrcContent: title === 'Uma' ? '[00:01.00] Verso' : 'Sem tempos', isFavorite: true, playCount: 3, lastPlayed: 10,
   };
 });
 const bar = (page: Page) => page.getByRole('region', { name: 'Reprodutor de áudio' });
@@ -71,6 +71,10 @@ test.describe('Android Auto', () => {
     expect(library.playlists).toEqual([{ id: 'list', name: 'Lista', trackIds: songs.map(s => s.id) }]);
     expect(library.tracks[0].coverKey).toMatch(/^[0-9a-f]{40}$/);
     await expect.poll(async () => (await nativeState(page)).carCovers).toEqual([library.tracks[0].coverKey]);
+    // Only synced lyrics go to the car.
+    expect(library.tracks[1].lyricsKey).toBeUndefined();
+    await expect.poll(async () => (await nativeState(page)).carLyrics)
+      .toEqual({ [library.tracks[0].lyricsKey!]: '[00:01.00] Verso' });
     const before = await saves(page);
     await page.waitForTimeout(2500);
     expect(await saves(page)).toBe(before);

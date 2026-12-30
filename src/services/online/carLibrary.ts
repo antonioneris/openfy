@@ -10,6 +10,11 @@ import type { LibraryAccess } from './saveDownload';
 import { thumbnail } from './useMediaControls';
 
 const SAVE_DELAY = 2000;
+const MAX_LYRICS = 60_000;
+const LYRICS_BATCH = 40;
+/** Only lyrics with times can follow the song in the car. */
+const synced = (text: string | undefined): text is string =>
+  !!text && text.length <= MAX_LYRICS && /\[\d{1,2}:\d{1,2}/.test(text);
 
 async function sha1(text: string) {
   const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
@@ -20,10 +25,11 @@ const positive = (value: number | undefined) => (value && Number.isFinite(value)
 
 /**
  * `keys` caches the hash of each cover, so thousands are not hashed again.
- * `covers` gives the image behind each coverKey of the result.
+ * `covers` gives the image behind each coverKey of the result, `lyrics` the text of each lyricsKey.
  */
 export async function buildCarLibrary(tracks: Track[], playlists: Playlist[], autoplay: boolean, keys: Map<string, string>) {
   const covers = new Map<string, string>();
+  const lyrics = new Map<string, string>();
   const sent: CarTrack[] = [];
   for (const track of tracks) {
     if (!track.audioFile) continue;
@@ -33,6 +39,12 @@ export async function buildCarLibrary(tracks: Track[], playlists: Playlist[], au
       keys.set(track.coverArt, coverKey);
       covers.set(coverKey, track.coverArt);
     }
+    let lyricsKey = '';
+    if (synced(track.lrcContent)) {
+      lyricsKey = keys.get(track.lrcContent) ?? await sha1(track.lrcContent);
+      keys.set(track.lrcContent, lyricsKey);
+      lyrics.set(lyricsKey, track.lrcContent);
+    }
     const videoId = getYouTubeIdFromTrack(track);
     sent.push({
       trackId: track.id, audioFile: track.audioFile, ...(videoId && { videoId }),
@@ -41,7 +53,7 @@ export async function buildCarLibrary(tracks: Track[], playlists: Playlist[], au
       duration: positive(track.duration),
       ...(track.trackNumber !== undefined && { trackNumber: track.trackNumber }),
       favorite: !!track.isFavorite, playCount: positive(track.playCount), lastPlayed: positive(track.lastPlayed),
-      coverKey,
+      coverKey, ...(lyricsKey && { lyricsKey }),
     });
   }
   const ids = new Set(sent.map(track => track.trackId));
@@ -50,7 +62,7 @@ export async function buildCarLibrary(tracks: Track[], playlists: Playlist[], au
     playlists: playlists.map(({ id, name, trackIds }) => ({ id, name, trackIds: trackIds.filter(track => ids.has(track)) })),
     autoplay,
   };
-  return { library, covers };
+  return { library, covers, lyrics };
 }
 
 export function createCarSync(access: () => { library: LibraryAccess; autoplay: boolean }) {
@@ -100,11 +112,11 @@ export function createCarSync(access: () => { library: LibraryAccess; autoplay: 
     run(async () => {
       queued = false;
       const current = access();
-      const { library, covers } = await buildCarLibrary(
+      const { library, covers, lyrics } = await buildCarLibrary(
         current.library.getTracks(), current.library.getPlaylists(), current.autoplay, keys);
       const json = JSON.stringify(library);
       if (json === sent) return;
-      const { missingCovers } = await OpenFyOnline.saveCarLibrary({ library });
+      const { missingCovers, missingLyrics } = await OpenFyOnline.saveCarLibrary({ library });
       sent = json;
       waiting.clear();
       for (const key of missingCovers) {
@@ -112,6 +124,13 @@ export function createCarSync(access: () => { library: LibraryAccess; autoplay: 
         if (source && !failed.has(key)) waiting.set(key, source);
       }
       void sendCovers();
+      const texts = missingLyrics.flatMap(lyricsKey => {
+        const text = lyrics.get(lyricsKey);
+        return text ? [{ lyricsKey, text }] : [];
+      });
+      for (let i = 0; i < texts.length && !stopped; i += LYRICS_BATCH) {
+        await OpenFyOnline.saveCarLyrics({ lyrics: texts.slice(i, i + LYRICS_BATCH) });
+      }
     });
   }
 

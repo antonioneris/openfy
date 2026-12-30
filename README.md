@@ -95,6 +95,8 @@ Como o app é instalado fora da Play Store, é preciso liberar uma vez:
 4. Reconecte o telefone ao carro.
 5. Em **Personalizar tela de apps**, marque o **OpenFy**.
 
+O botão de letra, no player do carro, mostra o verso que está sendo cantado no lugar do nome do artista. Ele só aparece nas músicas com letra sincronizada e começa desligado; a escolha fica salva. Com a letra ligada, o verso também aparece na notificação do telefone. Use com o carro parado ou no banco do passageiro.
+
 Limites:
 
 - Só Android Auto; não há CarPlay.

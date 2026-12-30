@@ -136,6 +136,7 @@ export interface NativeState {
   forgottenCollections: string[];
   carLibrary?: CarLibrary;
   carCovers?: string[];
+  carLyrics?: Record<string, string>;
   libraryChanges?: NativeLibraryChange[];
 }
 
@@ -189,10 +190,10 @@ export async function installPlugin(page: Page, {
       calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[];
       musicFolder?: MusicFolder; downloadLimit?: number; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
       collections: Collection[]; forgottenCollections: string[];
-      carLibrary?: CarLibrary; carCovers: string[]; libraryChanges: NativeLibraryChange[];
+      carLibrary?: CarLibrary; carCovers: string[]; carLyrics: Record<string, string>; libraryChanges: NativeLibraryChange[];
     };
     const load = (): State => ({
-      listening: [], sizes: {}, calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '', carCovers: [], libraryChanges: [],
+      listening: [], sizes: {}, calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '', carCovers: [], carLyrics: {}, libraryChanges: [],
       ...JSON.parse(localStorage.getItem('mock-native') || '{}'),
     });
     const update = <T>(change: (state: State) => T): T => {
@@ -719,11 +720,20 @@ export async function installPlugin(page: Page, {
         return update(state => {
           state.carLibrary = library as CarLibrary;
           const keys = new Set(tracks.map(track => track.coverKey).filter(Boolean));
-          return { missingCovers: [...keys].filter(key => !state.carCovers.includes(key)) };
+          const words = new Set(tracks.flatMap(track => track.lyricsKey ?? []));
+          return {
+            missingCovers: [...keys].filter(key => !state.carCovers.includes(key)),
+            missingLyrics: [...words].filter(key => !(key in state.carLyrics)),
+          };
         });
       },
       async saveCarCover({ coverKey }) {
         update(state => { state.carCovers.push(coverKey as string); });
+      },
+      async saveCarLyrics({ lyrics }) {
+        update(state => {
+          for (const { lyricsKey, text } of lyrics as { lyricsKey: string; text: string }[]) state.carLyrics[lyricsKey] = text;
+        });
       },
       async listLibraryChanges() { return { changes: load().libraryChanges }; },
       async acknowledgeLibraryChanges({ entryIds }) {

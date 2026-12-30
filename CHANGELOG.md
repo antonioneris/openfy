@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.4.1] - 2026-12-30
+
+### Android
+
+- Android Auto: um botão no player do carro mostra a letra. O verso que está sendo cantado aparece no lugar do nome do artista e troca junto com a música, mesmo sem internet. Vale para músicas com letra sincronizada e começa desligado.
+
 ## [1.4.0] - 2026-12-30
 
 ### Android
