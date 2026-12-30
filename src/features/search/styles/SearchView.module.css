@@ -499,3 +499,50 @@
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+.downloadFailure {
+  color: #ff8a8a;
+  font-size: 12px;
+  line-height: 1.4;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+
+.downloadFailure summary {
+  color: var(--text-subdued);
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+/* Android only: room for the title on a phone. */
+@media (max-width: 600px) {
+  .appTable .trackColumnAlbum {
+    display: none;
+  }
+
+  .appTable th,
+  .appTable td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .appTable th:first-child,
+  .appTable td:first-child {
+    width: 32px;
+  }
+
+  .appTable th:nth-child(4) {
+    width: 52px;
+  }
+
+  .appTable th:last-child {
+    width: 72px !important;
+  }
+
+  .appTable.appResults th:last-child {
+    width: 48px !important;
+    overflow: hidden;
+    font-size: 0;
+  }
+}

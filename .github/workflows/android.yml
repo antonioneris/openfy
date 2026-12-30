@@ -38,7 +38,12 @@ jobs:
       - run: npx cap sync android
       - name: Android unit tests
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace --continue :app:testDebugUnitTest
+        run: |
+          ./gradlew --no-daemon --stacktrace --continue :app:testDebugUnitTest
+          # Prove that the tests ran: a build without tests would also succeed.
+          TOTAL=$(grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/*.xml | sed -E 's/.* tests="([0-9]+)".*/\1/' | awk '{n+=$1} END {print n+0}')
+          echo "Android unit tests: ${TOTAL:-0}"
+          test "${TOTAL:-0}" -gt 0
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v7

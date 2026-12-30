@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { getPlatform } from '../services/platformService';
+import { getPlatform, isOnlineCapable } from '../services/platformService';
 import type { Platform } from '../services/platformService';
 
 export function usePlatform() {
@@ -14,6 +14,6 @@ export function usePlatform() {
     isElectron: platform === 'electron',
     isAndroid: platform === 'android',
     isBrowser: platform === 'browser',
-    isOnlineCapable: platform === 'electron',
+    isOnlineCapable: isOnlineCapable(),
   };
 }

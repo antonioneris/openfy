@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, MoreHorizontal, Play, User, Heart, MonitorSmartphone } from 'lucide-react';
 import type { Track } from '../../../shared/types';
 import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
-import { isAndroid, isOnlineCapable } from '../../../services/platformService';
+import { isAndroid } from '../../../services/platformService';
+import { getOnlineServices, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
+import type { DownloadState } from '../../../services/online';
 import styles from '../styles/SearchView.module.css';
 
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -22,6 +24,10 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<
     );
   });
 }
+
+const NO_DOWNLOAD_STATES: Readonly<Record<string, DownloadState>> = {};
+const noDownloadStates = () => NO_DOWNLOAD_STATES;
+const subscribeToNothing = () => () => {};
 
 const getPlaylistIdFromUrl = (url: string): string | null => {
   try {
@@ -105,6 +111,14 @@ export const SearchView: React.FC = () => {
   const searchRequestIdRef = useRef(0);
   const [downloadStatuses, setDownloadStatuses] = useState<{ [key: string]: 'idle' | 'downloading' | 'completed' | 'error' }>({});
 
+  const online = getOnlineServices();
+  const { capabilities } = online;
+  const inAppDownloads = capabilities.download.target === 'app-storage';
+  const appStates = useSyncExternalStore(
+    online.app?.subscribe ?? subscribeToNothing,
+    online.app?.getStates ?? noDownloadStates,
+  );
+
   const [autocompleteData, setAutocompleteData] = useState<{
     suggestions: string[];
     artists: any[];
@@ -118,7 +132,7 @@ export const SearchView: React.FC = () => {
     const requestId = ++autocompleteRequestIdRef.current;
     const searchTerm = query.trim();
 
-    if (searchMode !== 'youtube' || searchTerm.length < 2) {
+    if (searchMode !== 'youtube' || searchTerm.length < 2 || !capabilities.search.autocomplete) {
       setAutocompleteData(null);
       return;
     }
@@ -126,9 +140,10 @@ export const SearchView: React.FC = () => {
     const playlistId = getPlaylistIdFromUrl(searchTerm);
     if (playlistId) {
       const delayDebounceFn = setTimeout(async () => {
-        if (window.electronAPI?.getPlaylistDetails) {
+        const { getPlaylistDetails } = getOnlineServices();
+        if (getPlaylistDetails) {
           try {
-            const details = await window.electronAPI.getPlaylistDetails(playlistId);
+            const details = await getPlaylistDetails(playlistId);
             if (details && requestId === autocompleteRequestIdRef.current) {
               setAutocompleteData({
                 suggestions: [],
@@ -157,10 +172,11 @@ export const SearchView: React.FC = () => {
     // Spotify playlist URL check
     if (searchTerm.includes('spotify.com/playlist/')) {
       const delayDebounceFn = setTimeout(async () => {
-        if (window.electronAPI?.resolveSpotifyUrl) {
+        const { resolveSpotifyUrl } = getOnlineServices();
+        if (resolveSpotifyUrl) {
           try {
             const credentials = await getSpotifyCredentials();
-            const spotifyData = await window.electronAPI.resolveSpotifyUrl(searchTerm, credentials);
+            const spotifyData = await resolveSpotifyUrl(searchTerm, credentials);
             if (spotifyData && requestId === autocompleteRequestIdRef.current) {
               setAutocompleteData({
                 suggestions: [],
@@ -187,9 +203,10 @@ export const SearchView: React.FC = () => {
     }
 
     const delayDebounceFn = setTimeout(async () => {
-      if (window.electronAPI?.getSearchAutocomplete) {
+      const { autocomplete } = getOnlineServices();
+      if (autocomplete) {
         try {
-          const data = await window.electronAPI.getSearchAutocomplete(searchTerm);
+          const data = await autocomplete(searchTerm);
           if (requestId === autocompleteRequestIdRef.current) {
             setAutocompleteData(normalizeAutocompleteData(data));
           }
@@ -201,7 +218,7 @@ export const SearchView: React.FC = () => {
     }, 400);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [query, searchMode]);
+  }, [query, searchMode, capabilities.search.autocomplete]);
 
   const normalizedQuery = query.trim();
   const filteredTracks = tracks.filter(track => {
@@ -234,18 +251,26 @@ export const SearchView: React.FC = () => {
   };
 
   const handleYtSearchDirect = async (searchQuery: string) => {
-    if (!window.electronAPI) return;
+    if (!capabilities.search.songs) return;
     searchQuery = searchQuery.trim();
     if (!searchQuery) return;
 
+    const isLink = searchQuery.includes('spotify.com/') || !!getPlaylistIdFromUrl(searchQuery);
+    if (isLink && inAppDownloads) {
+      setLastSearchQuery(searchQuery);
+      setSearchError('Links ainda não são aceitos aqui. Busque pelo nome da música ou do artista.');
+      return;
+    }
+
     // Check if it's a Spotify URL
     if (searchQuery.includes('spotify.com/')) {
-      if (!window.electronAPI.resolveSpotifyUrl) return;
+      const { resolveSpotifyUrl } = online;
+      if (!resolveSpotifyUrl) return;
       
       setIsSearchingYt(true);
       try {
         const credentials = await getSpotifyCredentials();
-        const spotifyData = await window.electronAPI.resolveSpotifyUrl(searchQuery, credentials);
+        const spotifyData = await resolveSpotifyUrl(searchQuery, credentials);
         if (spotifyData) {
           // Send it directly to the playlist view since it has the tracks
           // For single tracks, we could send it to a different view, but playlist view handles 'SONG' arrays fine
@@ -291,7 +316,8 @@ export const SearchView: React.FC = () => {
       return;
     }
 
-    if (!window.electronAPI.searchYouTubeMusic) return;
+    const { search, getPlaylistDetails } = online;
+    if (!search) return;
 
     if (navigator.onLine === false) {
       setLastSearchQuery(searchQuery);
@@ -301,10 +327,10 @@ export const SearchView: React.FC = () => {
     }
 
     const playlistId = getPlaylistIdFromUrl(searchQuery);
-    if (playlistId && window.electronAPI.getPlaylistDetails) {
+    if (playlistId && getPlaylistDetails) {
       setIsSearchingYt(true);
       try {
-        const details = await window.electronAPI.getPlaylistDetails(playlistId);
+        const details = await getPlaylistDetails(playlistId);
         if (details) {
           setView('playlist', {
             id: playlistId,
@@ -333,7 +359,7 @@ export const SearchView: React.FC = () => {
     setIsSearchingYt(true);
     setSelectedCategory('all');
     try {
-      const results = await withTimeout(window.electronAPI.searchYouTubeMusic(searchQuery), 15000);
+      const results = await withTimeout(search(searchQuery), 15000);
       if (requestId !== searchRequestIdRef.current) return;
       // Ensure we get structured object { songs, artists, albums, playlists }
       if (results && (results.songs || results.artists || results.albums || results.playlists)) {
@@ -353,20 +379,23 @@ export const SearchView: React.FC = () => {
       console.error('Erro ao buscar no YouTube Music:', err);
       setSearchError(err instanceof Error && err.message === 'SEARCH_TIMEOUT'
         ? 'A busca demorou mais que o esperado.'
-        : 'Não foi possível buscar no YouTube Music. Verifique sua conexão.');
+        : inAppDownloads
+          ? errorMessage(err)
+          : 'Não foi possível buscar no YouTube Music. Verifique sua conexão.');
     } finally {
       if (requestId === searchRequestIdRef.current) setIsSearchingYt(false);
     }
   };
 
   const handleYtSelectArtist = async (artistId: string, artistName: string) => {
-    if (!window.electronAPI || !window.electronAPI.getYtArtistDetails) return;
+    const { getArtist } = online;
+    if (!getArtist) return;
     setIsSearchingYt(true);
     setQuery(artistName);
     setYtResults(null);
     setSelectedCategory('all');
     try {
-      const results = await window.electronAPI.getYtArtistDetails(artistId);
+      const results = await getArtist(artistId);
       if (results && results.artist) {
         setYtResults({
           songs: results.songs || [],
@@ -394,6 +423,22 @@ export const SearchView: React.FC = () => {
       return;
     }
 
+    if (online.app) {
+      const outcome = await online.app.download({
+        videoId: item.videoId,
+        name: item.name,
+        artist: item.artist?.name || 'Artista Desconhecido',
+        album: item.album?.name || 'Singles',
+        coverUrl: item.thumbnails && item.thumbnails.length > 0 ? item.thumbnails[item.thumbnails.length - 1].url : '',
+        duration: item.duration || null,
+      });
+      if (outcome.ok && autoPlay) {
+        const saved = (await loadCachedLibrary()).find(t => getYouTubeIdFromTrack(t) === item.videoId);
+        if (saved) playTrack(saved, [saved]);
+      }
+      return;
+    }
+
     const downloadDir = folders[0] || '';
     if (!downloadDir || downloadDir.trim() === '') {
       showAlert(
@@ -406,7 +451,7 @@ export const SearchView: React.FC = () => {
     setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'downloading' }));
 
     try {
-      const response = await window.electronAPI!.downloadSong({
+      const response = await online.downloadToFolder!({
         id: item.videoId,
         title: item.name,
         artist: item.artist?.name || 'Artista Desconhecido',
@@ -445,6 +490,7 @@ export const SearchView: React.FC = () => {
   };
 
   const handleYtRowClick = async (item: any) => {
+    if (appStates[item.videoId]?.status === 'downloading') return;
     const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
     if (localMatch) {
       if (currentTrack && currentTrack.id === localMatch.id) {
@@ -465,12 +511,16 @@ export const SearchView: React.FC = () => {
 
   const topArtist = ytResults?.artists?.[0];
   const topTracks = ytResults?.songs?.slice(0, 3) || [];
-  const songsToShow = selectedCategory === 'all' ? (ytResults?.songs?.slice(3) || []) : (ytResults?.songs || []);
+  // The first three are in the top block, which only exists next to an artist.
+  const hasTopBlock = !!topArtist || capabilities.search.artists;
+  const songsToShow = selectedCategory === 'all' && hasTopBlock ? (ytResults?.songs?.slice(3) || []) : (ytResults?.songs || []);
+  const categories = ['all', 'artists', 'songs', 'albums', 'playlists']
+    .filter(cat => cat === 'all' || capabilities.search[cat as 'artists' | 'songs' | 'albums' | 'playlists']);
   const artistsToShow = ytResults?.artists || [];
   const albumsToShow = ytResults?.albums || [];
   const playlistsToShow = ytResults?.playlists || [];
 
-  if (isAndroid()) {
+  if (isAndroid() && !capabilities.search.songs) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh', gap: '16px' }}>
         <MonitorSmartphone size={64} color="#727272" />
@@ -486,14 +536,14 @@ export const SearchView: React.FC = () => {
     <div>
       <h1 className="section-title">Buscar</h1>
 
-      {!isOnlineCapable() && (
+      {!capabilities.search.songs && (
         <p role="note" style={{ color: 'var(--text-subdued)', fontSize: '13px', marginBottom: '16px' }}>
           A busca na internet e os downloads estão disponíveis apenas na versão desktop. Aqui a busca cobre a sua biblioteca local.
         </p>
       )}
 
       {/* Tabs */}
-      {window.electronAPI?.isElectron && (
+      {capabilities.search.songs && (
         <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
           <button 
             onClick={() => {
@@ -773,7 +823,7 @@ export const SearchView: React.FC = () => {
             Nenhum resultado encontrado para “{normalizedQuery}”.
           </div>
         ) : (
-          <table className={styles.tracksTable}>
+          <table className={inAppDownloads ? `${styles.tracksTable} ${styles.appTable}` : styles.tracksTable}>
             <thead>
               <tr>
                 <th className={styles.trackRowNum}>#</th>
@@ -863,7 +913,7 @@ export const SearchView: React.FC = () => {
           {/* YouTube Category pills */}
           {ytResults && (
             <div className={styles.ytPillsContainer} style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
-              {['all', 'artists', 'songs', 'albums', 'playlists'].map(cat => {
+              {categories.map(cat => {
                 const label = cat === 'all' ? 'Tudo' : cat === 'artists' ? 'Artistas' : cat === 'songs' ? 'Músicas' : cat === 'albums' ? 'Álbuns' : 'Playlists';
                 return (
                   <button
@@ -981,8 +1031,8 @@ export const SearchView: React.FC = () => {
               {/* Songs lists table */}
               {(selectedCategory === 'all' || selectedCategory === 'songs') && songsToShow.length > 0 && (
                 <div style={{ marginTop: '20px' }}>
-                  {selectedCategory === 'all' && <h3 style={{ marginBottom: '16px' }}>Outras Músicas</h3>}
-                  <table className={styles.tracksTable}>
+                  {selectedCategory === 'all' && <h3 style={{ marginBottom: '16px' }}>{hasTopBlock ? 'Outras Músicas' : 'Músicas'}</h3>}
+                  <table className={inAppDownloads ? `${styles.tracksTable} ${styles.appTable} ${styles.appResults}` : styles.tracksTable}>
                     <thead>
                       <tr>
                         <th className={styles.trackRowNum}>#</th>
@@ -997,7 +1047,14 @@ export const SearchView: React.FC = () => {
                         const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
                         const isDownloaded = !!localMatch;
                         const queueItem = downloadQueue.find(q => q.videoId === item.videoId);
-                        const status = isDownloaded ? 'completed' : (queueItem ? queueItem.status : (downloadStatuses[item.videoId] || 'idle'));
+                        const appState = appStates[item.videoId];
+                        // A running download wins: a lost file is downloaded again while the track exists.
+                        const status = appState?.status === 'downloading' ? 'downloading'
+                          : isDownloaded ? 'completed'
+                          : queueItem ? queueItem.status
+                          : appState?.status === 'failed' ? 'error'
+                          : (downloadStatuses[item.videoId] || 'idle');
+                        const failure = !isDownloaded && appState?.status === 'failed' ? appState.error : null;
                         const isYtActive = localMatch && currentTrack?.id === localMatch.id;
 
                         return (
@@ -1047,6 +1104,15 @@ export const SearchView: React.FC = () => {
                                   <span className={styles.trackRowArtist} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
                                     {item.artist?.name || 'Artista Desconhecido'}
                                   </span>
+                                  {failure && (
+                                    <div className={styles.downloadFailure} onClick={(e) => e.stopPropagation()}>
+                                      <span role="alert">{ONLINE_ERROR_MESSAGES[failure.code]}</span>
+                                      <details>
+                                        <summary>detalhes</summary>
+                                        {errorDetails(failure).map(line => <div key={line}>{line}</div>)}
+                                      </details>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -1059,13 +1125,15 @@ export const SearchView: React.FC = () => {
                             <td onClick={(e) => e.stopPropagation()}>
                               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
                                 {status === 'downloading' || status === 'resolving' || status === 'packaging' ? (
-                                  <Loader2 
-                                    size={16} 
-                                    style={{ 
-                                      animation: 'spin 1s infinite linear', 
-                                      color: 'var(--spotify-green)' 
-                                    }} 
-                                  />
+                                  <span role="status" aria-label="Baixando" title="Baixando">
+                                    <Loader2 
+                                      size={16} 
+                                      style={{ 
+                                        animation: 'spin 1s infinite linear', 
+                                        color: 'var(--spotify-green)' 
+                                      }} 
+                                    />
+                                  </span>
                                 ) : isDownloaded && localMatch ? (
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                     <button 
@@ -1078,6 +1146,15 @@ export const SearchView: React.FC = () => {
                                     </button>
                                     <span title="Música na Biblioteca (Local)"><Check size={16} color="var(--spotify-green)" /></span>
                                   </div>
+                                ) : failure ? (
+                                  <button
+                                    className={styles.addToPlaylistBtn}
+                                    onClick={() => handleDownload(item)}
+                                    title="Tentar baixar novamente"
+                                    aria-label="Tentar baixar novamente"
+                                  >
+                                    <AlertCircle size={16} color="#e91429" />
+                                  </button>
                                 ) : status === 'error' ? (
                                   <span title="Erro no download"><AlertCircle size={16} color="#e91429" /></span>
                                 ) : (
