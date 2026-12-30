@@ -1,0 +1,65 @@
+package com.openfy.player.online
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ExtrasTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val urls = mutableListOf<String>()
+    private val agents = mutableListOf<String>()
+
+    private fun http(answer: (String) -> AudioResponse) = AudioHttp { url, headers, _ ->
+        urls.add(url)
+        agents.add(headers.getValue("User-Agent"))
+        answer(url)
+    }
+
+    private val image = "https://lh3.googleusercontent.com/a"
+
+    @Test
+    fun refusesCoversThatAreNotSmallImagesFromGoogle() {
+        fun cover(url: String, answer: AudioResponse) =
+            CoverStore(folder.root, http { answer }).fetch(VIDEO_ID, url, Abort())
+        val jpeg = mapOf("Content-Type" to "image/jpeg")
+
+        assertNull(cover("https://evil.test/a", status(200, jpeg, ByteArray(1))))
+        assertNull(cover("http://lh3.googleusercontent.com/a", status(200, jpeg, ByteArray(1))))
+        assertEquals(0, urls.size)
+        assertNull(cover(image, status(200, mapOf("Content-Type" to "text/html"), ByteArray(1))))
+        assertNull(cover(image, status(200, jpeg, ByteArray(5 * 1024 * 1024 + 1))))
+        assertNull(cover(image, status(302, mapOf("Location" to "https://evil.test/a"))))
+        assertEquals("$VIDEO_ID.jpg", cover(image, status(200, jpeg, ByteArray(1)))!!.name)
+    }
+
+    @Test
+    fun asksForLyricsWithoutTheAlbumWhenNeeded() {
+        val client = LyricsClient(
+            http { url ->
+                if ("album_name" in url) status(404)
+                else status(200, body = """{"syncedLyrics":null,"plainLyrics":"la"}""".toByteArray())
+            }
+        )
+
+        val lyrics = client.fetch("Song (Official Video)", "Some One", "Disc", 125, Abort())
+
+        assertEquals(Lyrics(null, "la"), lyrics)
+        assertEquals(
+            "https://lrclib.net/api/get?track_name=Song&artist_name=Some+One&duration=125",
+            urls.last()
+        )
+        assertEquals(listOf("OpenFy", "OpenFy"), agents)
+    }
+
+    @Test
+    fun badLyricsAnswersMeanNoLyrics() {
+        for (answer in listOf("not json", "{}", """{"instrumental":true,"plainLyrics":null}""")) {
+            val client = LyricsClient(http { status(200, body = answer.toByteArray()) })
+            assertNull(answer, client.fetch("Song", "Some One", "", null, Abort()))
+        }
+    }
+}

@@ -21,7 +21,7 @@ class AudioDownloaderTest {
     private lateinit var store: AudioStore
     private val cdn = FakeCdn()
     private var resolutions = 0
-    private var cancelled = false
+    private val abort = Abort()
     private var space = Long.MAX_VALUE
 
     @Before
@@ -38,7 +38,7 @@ class AudioDownloaderTest {
         VIDEO_ID,
         allowWebm,
         resolve = { ResolvedAudio(125, candidates(++resolutions)) },
-        isCancelled = { cancelled }
+        abort = abort
     )
 
     private fun assertNothingLeft() = assertEquals(emptyList<String>(), directory.list()!!.toList())
@@ -127,10 +127,33 @@ class AudioDownloaderTest {
     @Test
     fun cancellingRemovesThePartialFile() {
         cdn.intercept = {
-            if (it == 2) cancelled = true
+            if (it == 2) abort.cancel()
             null
         }
         expectError(ErrorCode.CANCELLED) { download() }
+        assertNothingLeft()
+    }
+
+    @Test
+    fun cancellingClosesABlockedConnection() {
+        // What the connection does once disconnected from another thread.
+        var closed = false
+        cdn.intercept = { request ->
+            if (request != 2) null else {
+                abort.onAbort { closed = true }
+                cdn.partial("bytes=1000-1999") {
+                    object : InputStream() {
+                        override fun read(): Int = -1
+                        override fun read(b: ByteArray, off: Int, len: Int): Int {
+                            abort.cancel()?.invoke()
+                            throw SocketException("Socket closed")
+                        }
+                    }
+                }
+            }
+        }
+        expectError(ErrorCode.CANCELLED) { download() }
+        assertTrue(closed)
         assertNothingLeft()
     }
 

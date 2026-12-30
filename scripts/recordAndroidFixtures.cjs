@@ -1,19 +1,30 @@
 #!/usr/bin/env node
 /**
  * Records the anonymous YouTube responses used by the Android unit tests
- * (android/app/src/test/resources/fixtures). Three requests, no login, no cookies.
+ * (android/app/src/test/resources/fixtures). A few requests, no login, no cookies.
  *
  * The repository is public, so nothing is copied as received: each fixture is
  * rebuilt from a short list of fields. Stream URLs (they carry the IP address),
  * visitorData, tracking parameters and continuation tokens never reach the disk.
  *
- * Usage: node scripts/recordAndroidFixtures.cjs ["search terms"]
+ * Usage: node scripts/recordAndroidFixtures.cjs [songs|catalog]
+ *   songs    search_songs.json and player_visionos.json
+ *   catalog  artist, album and playlist searches and one artist channel
  */
 const fs = require('fs');
 const path = require('path');
 
 const OUT = path.join(__dirname, '..', 'android', 'app', 'src', 'test', 'resources', 'fixtures');
-const QUERY = process.argv[2] || 'Kevin MacLeod Monkeys Spinning Monkeys';
+const QUERY = 'Kevin MacLeod Monkeys Spinning Monkeys';
+const ARTIST = 'Kevin MacLeod';
+const ARTIST_ID = 'UCBqb0wSlWVFBnSuTI3Tcxig';
+const WEB_VERSION = '2.20260804.00.00';
+const SEARCH_PARAMS = {
+  songs: 'Eg-KAQwIARAAGAAgACgAMABqChAEEAUQAxAKEAk%3D',
+  albums: 'Eg-KAQwIABAAGAEgACgAMABqChAEEAUQAxAKEAk%3D',
+  playlists: 'Eg-KAQwIABAAGAAgACgBMABqChAEEAUQAxAKEAk%3D',
+  artists: 'Eg-KAQwIABAAGAAgASgAMABqChAEEAUQAxAKEAk%3D'
+};
 
 // Same values as ClientsConstants.java at the pinned NewPipeExtractor tag (v0.27.2).
 const VISIONOS = { name: 'VISIONOS', version: '1.04', model: 'RealityDevice17,1', os: '26.6.0.23O770', ua: '26_6_0' };
@@ -93,6 +104,94 @@ function searchFixture(raw) {
   };
 }
 
+/** Artists, albums and playlists: the fields the extractor reads, at the same positions. */
+function cleanListItem(renderer, index, kind) {
+  const columns = renderer.flexColumns.slice(0, 2).map((column) => ({
+    musicResponsiveListItemFlexColumnRenderer: {
+      text: { runs: (column.musicResponsiveListItemFlexColumnRenderer.text.runs || []).map(cleanRun) }
+    }
+  }));
+  const item = {
+    thumbnail: {
+      musicThumbnailRenderer: {
+        thumbnail: { thumbnails: thumbnails(renderer.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails) }
+      }
+    },
+    flexColumns: columns
+  };
+  const browse = renderer.navigationEndpoint?.browseEndpoint?.browseId;
+  if (browse) item.navigationEndpoint = { browseEndpoint: { browseId: browse } };
+  if (kind === 'artists') return { musicResponsiveListItemRenderer: item };
+
+  const menu = (renderer.menu?.menuRenderer.items || []).map((entry) => {
+    const toggle = entry.toggleMenuServiceItemRenderer?.toggledServiceEndpoint?.likeEndpoint?.target?.playlistId;
+    if (toggle) {
+      return { toggleMenuServiceItemRenderer: { toggledServiceEndpoint: { likeEndpoint: { target: { playlistId: toggle } } } } };
+    }
+    const navigation = entry.menuNavigationItemRenderer;
+    if (navigation?.icon.iconType === 'ARTIST') {
+      return {
+        menuNavigationItemRenderer: {
+          icon: { iconType: 'ARTIST' },
+          navigationEndpoint: { browseEndpoint: { browseId: navigation.navigationEndpoint.browseEndpoint.browseId } }
+        }
+      };
+    }
+    return {};
+  });
+  item.menu = { menuRenderer: { items: menu } };
+
+  if (kind === 'playlists') {
+    // Other people's playlists: their names and channels are replaced.
+    const fake = `PLfixture${index}0000000000000000`;
+    const runs = columns[1].musicResponsiveListItemFlexColumnRenderer.text.runs;
+    runs[0] = { text: `Dono ${index + 1}`, navigationEndpoint: { browseEndpoint: { browseId: `UCfixtureOwner00000000${index}x` } } };
+    columns[0].musicResponsiveListItemFlexColumnRenderer.text.runs = [{ text: `Lista ${index + 1}` }];
+    delete item.navigationEndpoint;
+    for (const entry of menu) {
+      if (entry.toggleMenuServiceItemRenderer) {
+        entry.toggleMenuServiceItemRenderer.toggledServiceEndpoint.likeEndpoint.target.playlistId = fake;
+      }
+    }
+    item.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails =
+      [192, 576].map((size) => ({ url: `https://yt3.googleusercontent.com/fixture-${index}=s${size}`, width: size, height: size }));
+  }
+  return { musicResponsiveListItemRenderer: item };
+}
+
+function shelf(raw) {
+  const contents = raw.contents.tabbedSearchResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents;
+  return contents.find((content) => content.musicShelfRenderer).musicShelfRenderer.contents
+    .filter((item) => item.musicResponsiveListItemRenderer);
+}
+
+const listFixture = (items) => ({
+  contents: {
+    tabbedSearchResultsRenderer: {
+      tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: items } }] } } } }]
+    }
+  }
+});
+
+function channelFixture(raw) {
+  const page = raw.header.pageHeaderRenderer;
+  const sources = page.content.pageHeaderViewModel.image.decoratedAvatarViewModel.avatar.avatarViewModel.image.sources;
+  return {
+    header: {
+      pageHeaderRenderer: {
+        pageTitle: page.pageTitle,
+        content: {
+          pageHeaderViewModel: {
+            image: { decoratedAvatarViewModel: { avatar: { avatarViewModel: { image: { sources: thumbnails(sources) } } } } }
+          }
+        }
+      }
+    },
+    metadata: { channelMetadataRenderer: pick(raw.metadata.channelMetadataRenderer, ['title', 'externalId']) },
+    contents: { twoColumnBrowseResultsRenderer: { tabs: [] } }
+  };
+}
+
 const FAKE_STREAM = 'https://rr1---sn-fixture.googlevideo.com/videoplayback';
 
 function playerFixture(raw) {
@@ -143,24 +242,43 @@ function write(name, value) {
   console.log(`gravado ${name}: ${text.length} bytes, varredura sem ocorrências`);
 }
 
-async function main() {
-  fs.mkdirSync(OUT, { recursive: true });
-  const context = (client) => ({ context: { client, request: { internalExperimentFlags: [], useSsl: true }, user: { lockedSafetyMode: false } } });
+const context = (client) => ({ context: { client, request: { internalExperimentFlags: [], useSsl: true }, user: { lockedSafetyMode: false } } });
 
-  const search = await post('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+function search(query, kind) {
+  return post('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
     Origin: 'https://music.youtube.com',
     Referer: 'https://music.youtube.com',
     'X-YouTube-Client-Name': '67',
     'X-YouTube-Client-Version': REMIX_VERSION
   }, {
     ...context({ clientName: 'WEB_REMIX', clientVersion: REMIX_VERSION, hl: 'en-GB', gl: 'BR', platform: 'DESKTOP', utcOffsetMinutes: 0 }),
-    query: QUERY,
-    params: decodeURIComponent('Eg-KAQwIARAAGAAgACgAMABqChAEEAUQAxAKEAk%3D')
+    query,
+    params: decodeURIComponent(SEARCH_PARAMS[kind])
   });
-  const fixture = searchFixture(search);
+}
+
+async function recordCatalog() {
+  for (const kind of ['artists', 'albums', 'playlists']) {
+    const items = shelf(await search(ARTIST, kind)).slice(0, 4);
+    write(`search_${kind}.json`, listFixture(items.map((item, index) => cleanListItem(item.musicResponsiveListItemRenderer, index, kind))));
+  }
+  const channel = await post('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+    Origin: 'https://www.youtube.com',
+    Referer: 'https://www.youtube.com',
+    'X-YouTube-Client-Name': '1',
+    'X-YouTube-Client-Version': WEB_VERSION
+  }, {
+    ...context({ clientName: 'WEB', clientVersion: WEB_VERSION, hl: 'en-GB', gl: 'BR', platform: 'DESKTOP', utcOffsetMinutes: 0 }),
+    browseId: ARTIST_ID,
+    params: decodeURIComponent('EgZ2aWRlb3PyBgQKAjoA')
+  });
+  write('channel_artist.json', channelFixture(channel));
+}
+
+async function recordSongs() {
+  const fixture = searchFixture(await search(QUERY, 'songs'));
   const videoId = fixture.contents.tabbedSearchResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer
     .contents[0].musicShelfRenderer.contents[0].musicResponsiveListItemRenderer.playlistItemData.videoId;
-
   const client = {
     clientName: VISIONOS.name, clientVersion: VISIONOS.version, clientScreen: 'WATCH', platform: 'MOBILE',
     deviceMake: 'Apple', deviceModel: VISIONOS.model, osName: 'visionOS', osVersion: VISIONOS.os,
@@ -179,6 +297,13 @@ async function main() {
 
   write('search_songs.json', fixture);
   write('player_visionos.json', playerFixture(player));
+}
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  const what = process.argv[2];
+  if (what !== 'catalog') await recordSongs();
+  if (what !== 'songs') await recordCatalog();
 }
 
 main().catch((error) => {

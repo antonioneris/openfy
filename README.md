@@ -85,7 +85,14 @@ Eles ficam em `userData/bin`, a pasta privada da aplicação. O OpenFy não inst
 
 ## Android: downloads do YouTube Music (experimental)
 
-No APK Android, a busca e o download de músicas do YouTube Music estão **em fase experimental**. O YouTube muda com frequência: a busca ou o download podem parar de funcionar até o app ser atualizado, e algumas músicas falham (indisponíveis, pagas, restritas por idade ou região). O app não faz login, não usa contas nem cookies do navegador e não tenta contornar verificações anti-robô, DRM ou conteúdo pago. Nas buscas e nos downloads, o extrator envia apenas um cookie anônimo de consentimento e um identificador de visitante gerado pelo próprio YouTube.
+No APK Android, a busca e o download do YouTube Music estão **em fase experimental**. O YouTube muda com frequência: a busca ou o download podem parar de funcionar até o app ser atualizado, e algumas músicas falham (indisponíveis, pagas, restritas por idade ou região). O app não faz login, não usa contas nem cookies do navegador e não tenta contornar verificações anti-robô, DRM ou conteúdo pago. Nas buscas e nos downloads, o extrator envia apenas um cookie anônimo de consentimento e um identificador de visitante gerado pelo próprio YouTube.
+
+- **Busca:** mostra músicas, artistas, álbuns e playlists (a primeira página de cada). Na página de um artista, as músicas e os álbuns vêm de uma busca pelo nome dele, então não são a discografia completa.
+- **Download:** uma música por vez. Baixar álbuns e playlists inteiros ainda não é possível no Android.
+- **Segundo plano:** os downloads continuam com o app fechado ou a tela apagada, com uma notificação de progresso e o botão de cancelar. Se o sistema encerrar o app, a fila continua quando você o abrir de novo. No Android 15 ou mais novo, o sistema limita esse trabalho a 6 horas por dia; abrir o app reinicia a contagem.
+- **Notificações:** no Android 13 ou mais novo, o app pede a permissão no primeiro download. Se você negar, o download funciona do mesmo jeito, só sem o aviso na barra.
+- **Capa e letra:** a capa vem dos servidores de imagem do Google. A letra é procurada no [lrclib.net](https://lrclib.net), que recebe o título, o artista, o álbum e a duração da música. Se não houver capa ou letra, o download termina assim mesmo.
+- **Importar pasta:** o seletor do sistema pede a pasta, e o app lê apenas os arquivos de áudio e `.lrc` dela e das subpastas, sem pedir acesso ao armazenamento do aparelho.
 
 Os áudios ficam na área privada do app, fora do backup automático do Android: desinstalar o app os apaga.
 

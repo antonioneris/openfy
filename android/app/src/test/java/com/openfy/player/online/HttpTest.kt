@@ -57,7 +57,10 @@ class HttpTest {
             }
         }
         val handler = NoYouTubeCookies(jar)
-        for (host in listOf("www.youtube.com", "music.youtube.com", "youtubei.googleapis.com", "rr1.googlevideo.com")) {
+        for (host in listOf(
+            "www.youtube.com", "music.youtube.com", "youtubei.googleapis.com", "rr1.googlevideo.com",
+            "lh3.googleusercontent.com", "i.ytimg.com", "yt3.ggpht.com"
+        )) {
             val uri = URI("https://$host/")
             assertEquals(host, 0, handler.get(uri, emptyMap()).size)
             handler.put(uri, emptyMap())

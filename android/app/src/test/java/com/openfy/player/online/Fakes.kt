@@ -2,6 +2,7 @@ package com.openfy.player.online
 
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.util.Collections
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -16,7 +17,9 @@ fun fixture(name: String): String =
 
 /** Answers the extractor from recorded and hand written responses; anything else fails the test. */
 class FakeDownloader(private val player: String = fixture("player_visionos.json")) : Downloader() {
-    val unexpected = mutableListOf<String>()
+    val unexpected: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val searched: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    var failing = emptySet<String>()
 
     override fun execute(request: Request): Response {
         val url = request.url()
@@ -24,7 +27,8 @@ class FakeDownloader(private val player: String = fixture("player_visionos.json"
         val body = when {
             url.startsWith("https://music.youtube.com/youtubei/v1/music/get_search_suggestions") ->
                 """{"padding":"$padding"}"""
-            url.startsWith("https://music.youtube.com/youtubei/v1/search") -> fixture("search_songs.json")
+            url.startsWith("https://music.youtube.com/youtubei/v1/search") -> searchResponse(request)
+            url.startsWith("https://www.youtube.com/youtubei/v1/browse") -> fixture("channel_artist.json")
             url.startsWith("https://youtubei.googleapis.com/youtubei/v1/player") -> player
             url.startsWith("https://www.youtube.com/youtubei/v1/visitor_id") ->
                 """{"responseContext":{"visitorData":"fixture-visitor-data-for-tests"}}"""
@@ -42,8 +46,24 @@ class FakeDownloader(private val player: String = fixture("player_visionos.json"
         return response(url, 200, body)
     }
 
+    /** One recorded page per YouTube Music filter, told apart by the request's params. */
+    private fun searchResponse(request: Request): String {
+        val body = String(request.dataToSend()!!, Charsets.UTF_8)
+        val section = FILTERS.entries.first { body.contains(it.key) }.value
+        searched.add(section)
+        if (section in failing) return "not json " + "x".repeat(60)
+        return fixture("search_$section.json")
+    }
+
     private fun response(url: String, status: Int, body: String) = Response(status, "", emptyMap(), body, url)
 }
+
+private val FILTERS = mapOf(
+    "Eg-KAQwIARAAGAAgACgAMABqChAEEAUQAxAKEAk%3D" to "songs",
+    "Eg-KAQwIABAAGAEgACgAMABqChAEEAUQAxAKEAk%3D" to "albums",
+    "Eg-KAQwIABAAGAAgACgBMABqChAEEAUQAxAKEAk%3D" to "playlists",
+    "Eg-KAQwIABAAGAAgASgAMABqChAEEAUQAxAKEAk%3D" to "artists"
+)
 
 fun audioBytes(size: Int) = ByteArray(size) { (it % 251).toByte() }
 
@@ -62,7 +82,7 @@ class FakeCdn(val data: ByteArray = audioBytes(3500)) : AudioHttp {
     val urls = mutableListOf<String>()
     var intercept: (request: Int) -> AudioResponse? = { null }
 
-    override fun get(url: String, headers: Map<String, String>): AudioResponse {
+    override fun get(url: String, headers: Map<String, String>, abort: Abort): AudioResponse {
         val range = headers.getValue("Range")
         urls.add(url)
         ranges.add(range)

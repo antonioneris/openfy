@@ -1,0 +1,58 @@
+package com.openfy.player.online
+
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+/** The objects shared by the plugin and the download service, one per process. */
+class OnlineGraph private constructor(context: Context) {
+    private val audioDirectory = File(context.noBackupFilesDir, "audio")
+
+    val source = NewPipeSource(OpenFyDownloader())
+    val store = AudioStore(audioDirectory)
+    val covers = CoverStore(File(context.noBackupFilesDir, "covers"), UrlConnectionAudioHttp())
+    val catalog = Catalog(source, Executors.newCachedThreadPool())
+
+    /** Plugin and service register here; called with the queue locked, so only hand off. */
+    val jobListeners = java.util.concurrent.CopyOnWriteArrayList<(Job) -> Unit>()
+
+    private val queue = DownloadQueue(File(context.noBackupFilesDir, "download-queue.json")) { job ->
+        jobListeners.forEach { it(job) }
+    }
+
+    val engine = DownloadEngine(
+        queue,
+        source,
+        store,
+        AudioDownloader(
+            http = UrlConnectionAudioHttp(),
+            store = store,
+            freeSpace = { audioDirectory.usableSpace },
+            userAgent = { source.streamUserAgent() }
+        ),
+        covers,
+        LyricsClient(UrlConnectionAudioHttp()),
+        worker = Executors.newSingleThreadExecutor(),
+        closer = Executors.newSingleThreadExecutor(),
+        // Capacitor installs its cookie jar again whenever the activity is recreated.
+        beforeJob = { NoYouTubeCookies.install() }
+    )
+
+    fun audioUri(name: String): String = Uri.fromFile(File(audioDirectory, name)).toString()
+
+    fun toWire(job: Job): JSONObject =
+        JobJson.toWire(job, ::audioUri) { Uri.fromFile(covers.file(it)).toString() }
+
+    companion object {
+        private var instance: OnlineGraph? = null
+
+        /** Reads the queue from disk the first time: call it off the main thread when possible. */
+        @Synchronized
+        fun get(context: Context): OnlineGraph {
+            NoYouTubeCookies.install()
+            return instance ?: OnlineGraph(context.applicationContext).also { instance = it }
+        }
+    }
+}
