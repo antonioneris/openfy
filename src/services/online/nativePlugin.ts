@@ -60,9 +60,9 @@ export interface NativeSong {
 }
 
 export interface NativeAudioFile {
-  /** Opaque name inside the app's private audio folder; this is what gets stored. */
+  /** Opaque audio name; this is what gets stored. */
   audioFile: string;
-  /** file:// URI for Capacitor.convertFileSrc. Resolve it when playing, never store it. */
+  /** file:// or content:// URI for Capacitor.convertFileSrc. Resolve it when playing, never store it. */
   uri: string;
   mimeType: string;
   sizeBytes: number;
@@ -197,6 +197,60 @@ export interface NativePickedFile {
   lastModified: number;
 }
 
+export interface MusicFolder {
+  name: string;
+  available: boolean;
+}
+
+export interface MoveItem {
+  audioFile: string;
+  title: string;
+  artist: string;
+  album: string;
+}
+
+export interface BackupTrack {
+  id: string;
+  favorite: boolean;
+  playCount: number;
+  lastPlayed: number;
+  path?: string;
+  audioFile?: string;
+  videoId?: string;
+  title?: string;
+  artist?: string;
+  album?: string;
+  duration?: number;
+  lyrics?: string;
+  missing?: boolean;
+}
+
+export interface LibraryBackup {
+  version: 1;
+  tracks: BackupTrack[];
+  playlists: { id: string; name: string; trackIds: string[]; ytPlaylistId?: string }[];
+}
+
+export interface BackupRead {
+  backupError?: boolean;
+  revision: string;
+  backup: LibraryBackup | null;
+}
+
+export interface NativePlayback {
+  title: string;
+  artist: string;
+  album: string;
+  playing: boolean;
+  position: number;
+  duration: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  cover?: string;
+}
+
+export type MediaAction = { action: 'play' | 'pause' | 'next' | 'previous' | 'seek'; position?: number };
+
 export interface OpenFyOnlinePlugin {
   search(options: { query: string }): Promise<NativeSearchResult>;
   getArtist(options: { artistId: string }): Promise<NativeArtistPage>;
@@ -230,7 +284,7 @@ export interface OpenFyOnlinePlugin {
   addListener(event: 'downloadChanged', listener: (job: NativeJob) => void): Promise<PluginListenerHandle>;
 
   /** Rejects with NOT_FOUND if the file is gone. */
-  getAudioFile(options: { audioFile: string }): Promise<NativeAudioFile>;
+  getAudioFile(options: { audioFile: string; playing?: boolean }): Promise<NativeAudioFile>;
 
   /** Idempotent: a missing file frees 0 bytes. */
   deleteAudioFile(options: { audioFile: string }): Promise<{ freedBytes: number }>;
@@ -239,10 +293,19 @@ export interface OpenFyOnlinePlugin {
    * System folder picker, subfolders included. Lists only audio and .lrc files.
    * folder is null when the user cancels.
    */
-  pickFolder(): Promise<{ folder: { name: string; files: NativePickedFile[] } | null }>;
+  pickFolder(): Promise<{ folder: { name: string; files: NativePickedFile[] } | null } & Partial<BackupRead>>;
+  getMusicFolder(): Promise<{ folder: MusicFolder | null }>;
+  moveDownloads(options: { items: MoveItem[] }): Promise<void>;
+  readBackup(): Promise<BackupRead>;
+  writeBackup(options: { backup: LibraryBackup; revision: string }): Promise<{ revision: string }>;
+  updatePlayback(options: NativePlayback): Promise<void>;
+  stopPlayback(): Promise<void>;
+  minimizeApp(): Promise<void>;
+  addListener(event: 'mediaAction', listener: (event: MediaAction) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'backPressed', listener: () => void): Promise<PluginListenerHandle>;
   /** Copies one picked file to the cache; the previous copy is deleted. */
   readPickedFile(options: { fileId: string }): Promise<{ uri: string; mimeType: string }>;
-  /** Drops the copies and the access to the folder. */
+  /** Drops temporary copies and file ids. The persisted grant stays. */
   releaseFolder(): Promise<void>;
 }
 

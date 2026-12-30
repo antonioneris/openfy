@@ -1,6 +1,7 @@
+import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Play, Pause, Clock, Disc, Download, Loader2, Check, AlertCircle, ArrowLeft, FolderUp, Trash2 } from 'lucide-react';
+import { Play, Pause, Clock, Download, Loader2, Check, AlertCircle, ArrowLeft, FolderUp, Trash2 } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track } from '../../../shared/types';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
@@ -214,23 +215,7 @@ export const AlbumView: React.FC = () => {
 
       {/* Album Info Header */}
       <div className={styles.albumHeaderContainer}>
-        {isYoutube ? (
-          albumCover ? (
-            <img src={albumCover} alt={albumName} className={styles.albumCoverLg} />
-          ) : (
-            <div className={styles.albumCoverLg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-              <Disc size={96} color="#727272" />
-            </div>
-          )
-        ) : (
-          firstTrack && firstTrack.coverArt ? (
-            <img src={firstTrack.coverArt} alt={albumName} className={styles.albumCoverLg} />
-          ) : (
-            <div className={styles.albumCoverLg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-              <Disc size={96} color="#727272" />
-            </div>
-          )
-        )}
+        <Cover kind="album" src={isYoutube ? albumCover : firstTrack?.coverArt} className={styles.albumCoverLg} />
 
         <div className={styles.albumInfoContainer}>
           <span className={styles.albumTag}>{isYoutube ? 'Álbum Online' : 'Álbum'}</span>
@@ -449,6 +434,7 @@ export const AlbumView: React.FC = () => {
                   </td>
                   <td>
                     <div className={`track-info ${styles.trackRowTitleCol}`}>
+                      <Cover src={track.coverArt} className={`track-cover ${styles.trackRowArt}`} />
                       <div className={`track-details ${styles.trackRowDetails}`}>
                         <span className={styles.trackRowTitle}>{track.title}</span>
                         <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>

@@ -8,7 +8,7 @@ interface AddToPlaylistDropdownProps {
 }
 
 export const AddToPlaylistDropdown: React.FC<AddToPlaylistDropdownProps> = ({ trackId, onClose }) => {
-  const { playlists, addTrackToPlaylist, showAlert } = useMediaLibrary();
+  const { playlists, addTrackToPlaylist, showConfirm } = useMediaLibrary();
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on click outside
@@ -24,10 +24,10 @@ export const AddToPlaylistDropdown: React.FC<AddToPlaylistDropdownProps> = ({ tr
     };
   }, [onClose]);
 
-  const handlePlaylistSelect = async (playlistId: string, playlistName: string) => {
-    await addTrackToPlaylist(playlistId, trackId);
-    await showAlert('Música Adicionada', `Música adicionada à playlist "${playlistName}"!`);
+  const handlePlaylistSelect = async (playlistId: string, repeated: boolean) => {
     onClose();
+    if (repeated && !await showConfirm('Música repetida', 'Esta música já está na playlist. Adicionar mesmo assim?')) return;
+    await addTrackToPlaylist(playlistId, trackId, repeated);
   };
 
   return (
@@ -45,8 +45,7 @@ export const AddToPlaylistDropdown: React.FC<AddToPlaylistDropdownProps> = ({ tr
               <button
                 key={p.id}
                 className={`add-playlist-item ${isAlreadyAdded ? 'added' : ''}`}
-                onClick={() => handlePlaylistSelect(p.id, p.name)}
-                disabled={isAlreadyAdded}
+                onClick={() => handlePlaylistSelect(p.id, isAlreadyAdded)}
                 title={isAlreadyAdded ? 'Já adicionada a esta playlist' : `Adicionar a ${p.name}`}
               >
                 <Music size={14} className="icon" />

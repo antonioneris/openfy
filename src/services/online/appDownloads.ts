@@ -63,6 +63,7 @@ export function createAppDownloads() {
   const touched = new Map<string, number>();
   let clock = 0;
   let saveDownloads: SaveDownloads | null = null;
+  let beforeDownload: (() => Promise<void>) | null = null;
   let playlistsStale = false;
   /** Whether the queue was read: until then the collections of a finished job are unknown. */
   let hasListed = false;
@@ -285,6 +286,7 @@ export function createAppDownloads() {
       setState(request, { status: 'queued', attempts: 0, retryAt: null });
     }
     try {
+      if (batch.length && beforeDownload) await beforeDownload();
       await OpenFyOnline.enqueueDownloads({ requests: batch, ...(collection && { collection }) });
     } finally {
       batch.forEach(request => enqueuing.delete(request.videoId));
@@ -358,7 +360,8 @@ export function createAppDownloads() {
       return () => { listeners.delete(listener); };
     },
     /** Call only once the library has loaded: finished jobs are saved into it. */
-    setSaveHandler(handler: SaveDownloads | null): Promise<void> {
+    setSaveHandler(handler: SaveDownloads | null, prepare?: () => Promise<void>): Promise<void> {
+      beforeDownload = prepare ?? null;
       saveDownloads = handler;
       if (!handler) {
         document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -419,7 +422,7 @@ export function createAppDownloads() {
       removeCollection(collectionId);
       await acknowledgeCollections([collectionId]);
     },
-    getAudioFile: (audioFile: string): Promise<NativeAudioFile> => OpenFyOnline.getAudioFile({ audioFile }),
+    getAudioFile: (audioFile: string): Promise<NativeAudioFile> => OpenFyOnline.getAudioFile({ audioFile, playing: true }),
     async deleteAudioFile(audioFile: string): Promise<void> {
       await OpenFyOnline.deleteAudioFile({ audioFile });
     },

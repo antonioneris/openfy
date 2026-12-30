@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { Page } from '@playwright/test';
+import type { LibraryBackup, MediaAction, MusicFolder, MoveItem } from '../../src/services/online/nativePlugin';
 
 /**
  * Simulates the app's WebView with the OpenFyOnline plugin: the Capacitor bridge,
@@ -93,11 +94,17 @@ export interface NativeControls {
   /** The download service finishes the queue without telling the page, as when the app is closed. */
   finishSilently: () => void;
   progress: (count: number) => Promise<number>;
+  mediaAction: (event: MediaAction) => void;
+  backPressed: () => void;
 }
 
 export interface NativeState {
   calls: [string, Record<string, unknown>][];
   files: string[];
+  musicFolder?: MusicFolder;
+  paths?: Record<string, string>;
+  backup?: LibraryBackup;
+  revision?: string;
   jobs: { request: Record<string, string>; state: string }[];
   acknowledged: string[];
   collections: { collectionId: string; videoIds: string[] }[];
@@ -108,13 +115,14 @@ export type NativeWindow = Window & { __native: NativeControls; __players: HTMLA
 
 export async function installPlugin(page: Page, {
   folder = [] as PickedFile[],
+  askForFolder = false,
   pages = [collectionPage(PLAYLIST), collectionPage(ALBUM)] as ReturnType<typeof collectionPage>[],
 } = {}) {
   const ranges: string[] = [];
   await page.route('https://i.ytimg.com/**', route => route.fulfill({
     body: COVER, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' },
   }));
-  await page.route('**/_capacitor_file_/**', route => {
+  const serveAudio = (route: import('@playwright/test').Route) => {
     const range = route.request().headers().range;
     if (!range) return route.fulfill({ body: AUDIO, contentType: 'audio/mpeg', headers: { 'Accept-Ranges': 'bytes' } });
     ranges.push(range);
@@ -127,7 +135,9 @@ export async function installPlugin(page: Page, {
       contentType: 'audio/mpeg',
       headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${AUDIO.length}` },
     });
-  });
+  };
+  await page.route('**/_capacitor_file_/**', serveAudio);
+  await page.route('**/_capacitor_content_/**', serveAudio);
   await page.route('**/_capacitor_file_/data/covers/**', route => route.fulfill({ body: SAVED_COVER, contentType: 'image/gif' }));
   await page.route('**/_capacitor_file_/pick/**', route => {
     const file = folder[Number(route.request().url().split('/').pop())];
@@ -138,7 +148,8 @@ export async function installPlugin(page: Page, {
     fileId: String(index), name: file.name, folder: file.folder ?? '', sizeBytes: file.body.length, lastModified: 1_700_000_000_000 + index,
   }));
 
-  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked }) => {
+  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked, askForFolder }) => {
+    if (!askForFolder) localStorage.setItem('openfy.musicFolder.asked', '1');
     type Job = {
       request: Record<string, string>; state: string; bytes: number; totalBytes: number | null;
       result: Record<string, unknown> | null; error: unknown; attempts: number; retryAt: number | null;
@@ -146,10 +157,11 @@ export async function installPlugin(page: Page, {
     type Collection = { collectionId: string; videoIds: string[] };
     type State = {
       calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[];
+      musicFolder?: MusicFolder; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
       collections: Collection[]; forgottenCollections: string[];
     };
     const load = (): State => ({
-      calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [],
+      calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '',
       ...JSON.parse(localStorage.getItem('mock-native') || '{}'),
     });
     const update = <T>(change: (state: State) => T): T => {
@@ -159,12 +171,29 @@ export async function installPlugin(page: Page, {
       return result;
     };
 
-    const callbacks: ((job: Job) => void)[] = [];
-    const emit = (job: Job) => callbacks.forEach(callback => callback(JSON.parse(JSON.stringify(job))));
+    const callbacks = new Map<string, { name: string; callback: (data: unknown) => void }>();
+    let callbackId = 0;
+    const dispatch = (name: string, data: unknown) => {
+      callbacks.forEach(listener => {
+        if (listener.name === name) listener.callback(JSON.parse(JSON.stringify(data)));
+      });
+    };
+    const emit = (job: Job) => dispatch('downloadChanged', job);
     let waiting: (() => void)[] = [];
     let waitingRead: (() => void)[] = [];
 
-    const file = (audioFile: string) => ({ audioFile, uri: `file:///data/audio/${audioFile}`, mimeType: 'audio/mpeg', sizeBytes: size });
+    const file = (audioFile: string) => ({
+      audioFile, mimeType: 'audio/mpeg', sizeBytes: size,
+      uri: load().paths[audioFile] ? `content://mock/audio/${audioFile}` : `file:///data/audio/${audioFile}`,
+    });
+    const move = (state: State, item: MoveItem) => {
+      if (!state.musicFolder?.available || state.paths[item.audioFile] || !state.files.includes(item.audioFile)) return;
+      const name = [item.artist, item.album || 'Álbum desconhecido', item.title].join('/');
+      let path = name + '.m4a';
+      let copy = 2;
+      while (Object.values(state.paths).includes(path)) path = name + ' (' + copy++ + ').m4a';
+      state.paths[item.audioFile] = path;
+    };
     const setJob = (videoId: string, change: Partial<Job>) => {
       const job = update(state => {
         const found = state.jobs.find(j => j.request.videoId === videoId);
@@ -173,8 +202,12 @@ export async function installPlugin(page: Page, {
       if (job) emit(job);
     };
     const finish = (videoId: string) => {
-      const audioFile = `${videoId}.mp3`;
-      update(state => { if (!state.files.includes(audioFile)) state.files.push(audioFile); });
+      const audioFile = videoId + (load().musicFolder ? '.m4a' : '.mp3');
+      update(state => {
+        if (!state.files.includes(audioFile)) state.files.push(audioFile);
+        const request = state.jobs.find(job => job.request.videoId === videoId)?.request;
+        if (request) move(state, { audioFile, title: request.title, artist: request.artist, album: request.album });
+      });
       return {
         state: 'done',
         bytes: size,
@@ -213,6 +246,8 @@ export async function installPlugin(page: Page, {
     };
 
     const controls: NativeControls = {
+      mediaAction: event => dispatch('mediaAction', event),
+      backPressed: () => dispatch('backPressed', {}),
       hold: false,
       fail: null,
       searchFail: null,
@@ -322,14 +357,51 @@ export async function installPlugin(page: Page, {
       async deleteAudioFile({ audioFile }) {
         const freedBytes = update(state => {
           const had = state.files.includes(audioFile);
+          delete state.paths[audioFile];
           state.files = state.files.filter(name => name !== audioFile);
           return had ? size : 0;
         });
         return { freedBytes };
       },
-      async pickFolder() {
-        return { folder: controls.cancelPicker ? null : { name: 'Minhas Músicas', files: picked } };
+      async getMusicFolder() {
+        return { folder: load().musicFolder ?? null };
       },
+      async moveDownloads({ items }) {
+        update(state => (items as MoveItem[]).forEach(item => move(state, item)));
+      },
+      async readBackup() {
+        const state = load();
+        return { backup: state.backup ?? null, revision: state.revision };
+      },
+      async writeBackup({ backup, revision }) {
+        return update(state => {
+          if (revision !== state.revision) throw new Error('revisão antiga');
+          const data = backup as LibraryBackup;
+          const tracks = data.tracks.filter(track => !track.audioFile || state.paths[track.audioFile])
+            .map(track => track.audioFile ? { ...track, path: state.paths[track.audioFile] } : track);
+          if (!tracks.length && state.backup?.tracks.length) throw new Error('cópia vazia');
+          state.backup = { ...data, tracks };
+          state.revision = String(Number(state.revision) + 1);
+          return { revision: state.revision };
+        });
+      },
+      async pickFolder() {
+        if (controls.cancelPicker) return { folder: null };
+        return update(state => {
+          state.musicFolder = { name: 'Minhas Músicas', available: true };
+          for (const row of state.backup?.tracks ?? []) {
+            if (row.audioFile && row.path && state.files.includes(row.audioFile)) state.paths[row.audioFile] = row.path;
+          }
+          const files = picked.filter(item => !Object.values(state.paths).includes(
+            item.folder ? item.folder + '/' + item.name : item.name,
+          ));
+          return { folder: { name: state.musicFolder.name, files }, backup: state.backup ?? null, revision: state.revision };
+        });
+      },
+      async updatePlayback() {},
+      async stopPlayback() {},
+      async minimizeApp() {},
+      async removeListener({ callbackId }) { callbacks.delete(String(callbackId)); },
       async readPickedFile({ fileId }) {
         if (controls.holdRead) await new Promise<void>(resolve => waitingRead.push(resolve));
         return { uri: `file:///pick/${fileId}`, mimeType: '' };
@@ -352,12 +424,13 @@ export async function installPlugin(page: Page, {
           update(state => { state.calls.push([method, options ?? {}]); });
           return methods[method](options);
         },
-        nativeCallback(_plugin: string, method: string, options: { eventName: string }, callback: (job: Job) => void) {
+        nativeCallback(_plugin: string, method: string, options: { eventName: string }, callback: (data: unknown) => void) {
           update(state => { state.calls.push([method, options]); });
-          if (method === 'addListener') callbacks.push(callback);
-          return String(callbacks.length);
+          const id = String(++callbackId);
+          if (method === 'addListener') callbacks.set(id, { name: options.eventName, callback });
+          return id;
         },
-        convertFileSrc: (uri: string) => uri.replace('file://', '/_capacitor_file_'),
+        convertFileSrc: (uri: string) => uri.replace('file://', '/_capacitor_file_').replace('content://', '/_capacitor_content_/'),
       },
     });
 
@@ -378,7 +451,7 @@ export async function installPlugin(page: Page, {
     } as unknown as typeof Audio;
 
     if (load().jobs.some(j => j.state === 'queued' || j.state === 'running')) void work();
-  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked });
+  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked, askForFolder });
 
   return { ranges };
 }

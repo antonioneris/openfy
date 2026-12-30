@@ -1,9 +1,12 @@
+import { SleepButton } from './SleepButton';
+import { Heart } from 'lucide-react';
+import { Cover } from '../../../components/ui/Cover';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   Play, Pause, SkipForward, SkipBack, Shuffle, Repeat,
-  Volume2, Volume1, VolumeX, Mic2, Maximize2, PictureInPicture2, Disc, ListMusic,
+  Volume2, Volume1, VolumeX, Mic2, Maximize2, PictureInPicture2, ListMusic,
   Cast, Tv, RefreshCw, Loader2, CheckCircle2, XCircle, MonitorPlay
 } from 'lucide-react';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
@@ -20,6 +23,8 @@ interface CastDevice {
 export const PlayerBar: React.FC = () => {
   const {
     currentTrack,
+    tracks,
+    toggleTrackFavorite,
     isPlaying,
     currentTime,
     duration,
@@ -39,6 +44,32 @@ export const PlayerBar: React.FC = () => {
     setIsCasting,
     enterMiniPlayer
   } = useMediaLibrary();
+
+  const touch = useRef<{ x: number; y: number; id: number } | null>(null);
+  const swiped = useRef(false);
+  const liked = tracks.find(track => track.id === currentTrack?.id)?.isFavorite;
+
+  function onPointerDown(event: React.PointerEvent) {
+    swiped.current = false;
+    if (!window.matchMedia("(max-width: 768px)").matches || !currentTrack || event.pointerType !== 'touch' || !event.isPrimary) return;
+    touch.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  }
+
+  function onPointerUp(event: React.PointerEvent) {
+    const start = touch.current;
+    touch.current = null;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      swiped.current = true;
+      if (dx < 0) playNext();
+      else playPrev();
+    } else if (dy <= -32 && Math.abs(dy) > Math.abs(dx)) {
+      swiped.current = true;
+      setView('fullscreen');
+    }
+  }
 
   const [localVolume, setLocalVolume] = useState(volume);
   const [prevVolume, setPrevVolume] = useState(volume);
@@ -215,28 +246,21 @@ export const PlayerBar: React.FC = () => {
   };
 
   return (
-    <div className={styles.playerBar} hidden={currentView === 'fullscreen'} role="region" aria-label="Reprodutor de áudio">
+    <div className={styles.playerBar} hidden={currentView === 'fullscreen'} role="region" aria-label="Reprodutor de áudio"
+      onPointerDown={onPointerDown} onPointerUp={onPointerUp}
+      onPointerCancel={() => { touch.current = null; }}
+      onClickCapture={event => {
+        if (swiped.current && event.detail) {
+          event.stopPropagation();
+          swiped.current = false;
+        }
+      }}>
       {/* Current Song metadata */}
       <div className={styles.trackInfo}>
         {currentTrack ? (
           <>
-            {currentTrack.coverArt ? (
-              <img 
-                src={currentTrack.coverArt} 
-                alt={currentTrack.title} 
-                className={styles.trackArt}
-                onClick={handleLyricsToggle}
-                style={{ cursor: 'pointer' }}
-              />
-            ) : (
-              <div 
-                className={styles.trackArt} 
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}
-                onClick={handleLyricsToggle}
-              >
-                <Disc size={24} color="#727272" />
-              </div>
-            )}
+            <Cover src={currentTrack.coverArt} alt={currentTrack.title} className={styles.trackArt}
+              onClick={handleLyricsToggle} />
             <div className={styles.trackMeta}>
               <div className={styles.trackTitle} onClick={handleLyricsToggle}>
                 {currentTrack.title}
@@ -246,6 +270,10 @@ export const PlayerBar: React.FC = () => {
               </div>
             </div>
 
+            <button className={styles.like} onClick={() => toggleTrackFavorite(currentTrack.id)}
+              aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} aria-pressed={!!liked}>
+              <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
+            </button>
             <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} title="Opções da música atual" />
           </>
         ) : (
@@ -269,7 +297,7 @@ export const PlayerBar: React.FC = () => {
           </button>
           
           <button 
-            className={styles.controlBtn} 
+            className={`${styles.controlBtn} ${styles.skip}`}
             onClick={playPrev}
             disabled={!currentTrack}
             aria-label="Faixa anterior"
@@ -289,7 +317,7 @@ export const PlayerBar: React.FC = () => {
           </button>
 
           <button 
-            className={styles.controlBtn} 
+            className={`${styles.controlBtn} ${styles.skip}`}
             onClick={playNext}
             disabled={!currentTrack}
             aria-label="Próxima faixa"
@@ -365,6 +393,7 @@ export const PlayerBar: React.FC = () => {
           <ListMusic size={16} />
         </button>
 
+        <SleepButton className={styles.controlBtn} />
         <div className={styles.volumeContainer}>
           <button className={styles.controlBtn} onClick={toggleMute} aria-label={localVolume === 0 ? 'Ativar som' : 'Silenciar'} aria-keyshortcuts="M" title={localVolume === 0 ? 'Ativar som' : 'Silenciar'}>
             {localVolume === 0 ? <VolumeX size={18} /> : localVolume < 0.4 ? <Volume1 size={18} /> : <Volume2 size={18} />}
@@ -438,7 +467,7 @@ export const PlayerBar: React.FC = () => {
               {/* Header */}
               <div style={{ 
                 padding: '20px 24px 16px', 
-                background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)',
+                background: 'linear-gradient(180deg, #133524 0%, #102219 100%)',
                 borderBottom: '1px solid rgba(255,255,255,0.08)',
                 display: 'flex', 
                 justifyContent: 'space-between', 

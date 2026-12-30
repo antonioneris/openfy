@@ -1,15 +1,13 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Disc, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import type { RecommendationSection } from '../../../utils/recommendations';
 import type { Track } from '../../../shared/types';
 import styles from '../styles/HomeView.module.css';
 
-export function Cover({ src }: { src?: string }) {
-  return (
-    <span className={styles.cover} aria-hidden="true">
-      {src ? <img src={src} loading="lazy" alt="" /> : <Disc />}
-    </span>
-  );
+import { Cover as Artwork } from '../../../components/ui/Cover';
+
+export function Cover({ src, kind }: { src?: string; kind?: 'track' | 'playlist' }) {
+  return <Artwork src={src} kind={kind} className={styles.cover} />;
 }
 
 export function HomeShelf({ title, reason, action, children }: {

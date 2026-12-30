@@ -131,6 +131,7 @@ export interface LooseSource {
   /** Path inside the picked folder, '/' separated; '' for its root. */
   folder: string;
   load: () => Promise<File>;
+  restore?: { id: string; favorite: boolean; playCount: number; lastPlayed: number };
 }
 
 const toSource = (file: File | LooseSource): LooseSource => (
@@ -145,6 +146,7 @@ export interface LooseImportResult {
   /** The whole library after the import. */
   tracks: Track[];
   imported: number;
+  restoredIds: Map<string, string>;
   /** Ids created by this import whose audio was stored; remove them if the library save fails. */
   newBlobIds: string[];
   /** Lyrics files with no selected song of the same name. */
@@ -174,7 +176,7 @@ export async function importLooseFiles(
   const library = new Map(currentTracks.map(track => [track.id, track]));
   const usedPaths = new Set(currentTracks.flatMap(track => [track.id.toLowerCase(), track.filePath.toLowerCase()]));
   const result: LooseImportResult = {
-    tracks: [], imported: 0, newBlobIds: [], unmatchedLyrics: [], ignored: [], failed: [], outOfSpace: false,
+    tracks: [], imported: 0, restoredIds: new Map(), newBlobIds: [], unmatchedLyrics: [], ignored: [], failed: [], outOfSpace: false,
   };
 
   const freePath = (name: string) => {
@@ -246,6 +248,11 @@ export async function importLooseFiles(
       } else {
         const path = freePath(relativeName(source));
         track = { ...await read(), id: path, filePath: path };
+        if (source.restore) {
+          track.isFavorite = source.restore.favorite;
+          track.playCount = source.restore.playCount;
+          track.lastPlayed = source.restore.lastPlayed;
+        }
       }
 
       const lrc = lyrics.get(lyricsKey(source));
@@ -267,6 +274,7 @@ export async function importLooseFiles(
       // Stored audio is read back on playback; only unsaved imports stay in memory.
       if (persist || existing?.stored) delete track.fileBlob;
       else track.fileBlob = new File([audio], file.name, { type, lastModified: file.lastModified });
+      if (source.restore) result.restoredIds.set(source.restore.id, track.id);
       library.set(track.id, track);
       result.imported++;
     } catch (err) {

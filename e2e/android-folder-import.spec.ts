@@ -72,8 +72,7 @@ test('a folder is imported with subfolders and lyrics, and a bad file does not s
 test('importing the same folder again adds nothing', async ({ page }) => {
   await importButton(page).click();
   await page.getByRole('button', { name: 'OK' }).click();
-  await nav(page, 'Sua biblioteca');
-  await page.getByTitle('Adicionar').locator('visible=true').click();
+  await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
   await importButton(page).locator('visible=true').click();
   await page.getByRole('button', { name: 'OK' }).click();
   await library(page, 'a');

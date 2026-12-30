@@ -25,6 +25,50 @@ object Validation {
     private fun invalid(detail: String): Nothing =
         throw OnlineException(ErrorCode.INVALID_INPUT, ErrorData(detail = detail))
 
+    private fun text(value: JSONObject, name: String): String {
+        val raw = value.opt(name) as? String ?: invalid(name)
+        if (raw.length > MAX_TEXT_LENGTH) invalid(name)
+        return raw.filterNot { it.isISOControl() }
+    }
+
+    fun playingFile(value: JSONObject): Boolean =
+        if (value.has("playing")) value.opt("playing") as? Boolean ?: invalid("playing") else false
+
+    fun moveItems(values: JSONArray?): List<MoveItem> {
+        if (values == null || values.length() > MAX_ITEMS) invalid("items")
+        return (0 until values.length()).map {
+            val row = values.optJSONObject(it) ?: invalid("items")
+            MoveItem(audioFile(row.opt("audioFile") as? String), text(row, "title"),
+                text(row, "artist"), text(row, "album"))
+        }
+    }
+
+    fun backup(value: JSONObject): Pair<JSONObject, String> {
+        val data = value.optJSONObject("backup") ?: invalid("backup")
+        val revision = value.opt("revision") as? String ?: invalid("revision")
+        if (revision.isNotEmpty() && !Regex("[a-f0-9]{64}").matches(revision)) invalid("revision")
+        if (data.toString().toByteArray().size > LibraryBackup.MAX_BYTES) invalid("backup")
+        return LibraryBackup.validate(data, false) to revision
+    }
+
+    fun playback(value: JSONObject): Playback {
+        fun seconds(name: String): Long {
+            val number = (value.opt(name) as? Number)?.toDouble() ?: invalid(name)
+            if (number !in 0.0..MAX_DURATION) invalid(name)
+            return (number * 1000).toLong()
+        }
+        fun flag(name: String) = value.opt(name) as? Boolean ?: invalid(name)
+        val cover = if (value.has("cover")) {
+            val data = value.opt("cover") as? String ?: invalid("cover")
+            if (data.length > 200000 || data.any { it !in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" }) {
+                invalid("cover")
+            }
+            data
+        } else null
+        return Playback(text(value, "title"), text(value, "artist"), text(value, "album"),
+            flag("playing"), seconds("position"), seconds("duration"), flag("hasPrevious"), flag("hasNext"), cover)
+    }
+
     fun videoId(value: String?): String {
         if (value == null || !VIDEO_ID.matches(value)) invalid("videoId")
         return value

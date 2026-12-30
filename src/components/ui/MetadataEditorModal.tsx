@@ -1,7 +1,8 @@
+import { Cover } from './Cover';
 import { createPortal } from 'react-dom';
 import React, { useState, useRef, useCallback } from 'react';
 import type { Track, Playlist } from '../../shared/types/track';
-import { Disc, Image, X, Save } from 'lucide-react';
+import { Image, X, Save } from 'lucide-react';
 import './MetadataEditorModal.css';
 
 interface MetadataEditorModalProps<T extends 'track' | 'playlist'> {
@@ -135,13 +136,7 @@ export function MetadataEditorModal<T extends 'track' | 'playlist'>({
         <div className="system-modal-title">{isTrack ? 'Editar música' : 'Editar playlist'}</div>
 
         <button type="button" className="meta-editor-cover" onClick={handleSelectImage}>
-          {cover ? (
-            <img src={cover} alt="Capa" className="meta-editor-cover-img" />
-          ) : (
-            <div className="meta-editor-cover-placeholder">
-              <Disc size={48} color="#727272" />
-            </div>
-          )}
+          <Cover src={cover ?? undefined} kind={isTrack ? "track" : "playlist"} className="meta-editor-cover-img" />
           <div className="meta-editor-cover-overlay">
             <Image size={24} />
             <span>Alterar capa</span>

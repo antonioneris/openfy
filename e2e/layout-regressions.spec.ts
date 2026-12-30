@@ -58,9 +58,16 @@ test.describe('Android', () => {
     await main.getByRole('button', { name: /Tocar Faixa 1 —/ }).first().tap();
     const title = player.locator('[class*="trackTitle"]');
     await expect(title).toBeVisible();
-    expect((await title.boundingBox())!.width).toBeGreaterThan(140);
-    await checkTarget(player.getByRole('button', { name: 'Pausar' }));
-    await checkTarget(player.getByRole('button', { name: 'Abrir tela cheia' }));
+    const titleBox = (await title.boundingBox())!;
+    expect(titleBox.width).toBeGreaterThan(80);
+    let right = titleBox.x + titleBox.width;
+    for (const name of ['Remover dos favoritos', 'Faixa anterior', 'Pausar', 'Próxima faixa', 'Abrir tela cheia']) {
+      const control = player.getByRole('button', { name, exact: true });
+      await checkTarget(control);
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(right);
+      right = box.x + box.width;
+    }
     const active = pills.getByRole('button', { name: 'Mais tocadas' });
     await active.tap();
     await expect(active).toBeInViewport({ ratio: 1 });
@@ -167,5 +174,5 @@ test('desktop abre o submenu por teclado fora da área rolável e permite escolh
   await expect(choice).toBeInViewport({ ratio: 1 });
   await expect(choice).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Música Adicionada', { exact: true })).toBeVisible();
+  await expect(page.getByText('Adicionada a Playlist de teste 1', { exact: true })).toBeVisible();
 });

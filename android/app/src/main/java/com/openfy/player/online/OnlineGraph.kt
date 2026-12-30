@@ -11,7 +11,8 @@ class OnlineGraph private constructor(context: Context) {
     private val audioDirectory = File(context.noBackupFilesDir, "audio")
 
     val source = NewPipeSource(OpenFyDownloader())
-    val store = AudioStore(audioDirectory)
+    val folder = MusicFolder(context)
+    val store = AudioStore(audioDirectory, folder)
     val covers = CoverStore(File(context.noBackupFilesDir, "covers"), UrlConnectionAudioHttp())
     val catalog = Catalog(source, Executors.newCachedThreadPool())
 
@@ -40,7 +41,11 @@ class OnlineGraph private constructor(context: Context) {
         beforeJob = { NoYouTubeCookies.install() }
     )
 
-    fun audioUri(name: String): String = Uri.fromFile(File(audioDirectory, name)).toString()
+    fun audioUri(name: String): String {
+        val file = store.resolve(name)
+        return if (file.isFile) Uri.fromFile(file).toString()
+        else folder.uri(name)?.toString() ?: Uri.fromFile(file).toString()
+    }
 
     fun toWire(job: Job): JSONObject =
         JobJson.toWire(job, ::audioUri) { Uri.fromFile(covers.file(it)).toString() }

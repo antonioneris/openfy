@@ -7,6 +7,7 @@ test.use({ userAgent: ANDROID_UA, isMobile: true, hasTouch: true, viewport: { wi
 test('without the plugin there is no online search', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.mobile-bottom-nav')).toBeVisible();
-  await expect(page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Buscar' })).toHaveCount(0);
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Buscar' }).click();
+  await expect(page.getByPlaceholder(/O que você quer ouvir/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Buscar na internet' })).toHaveCount(0);
 });

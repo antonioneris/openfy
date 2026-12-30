@@ -1,7 +1,9 @@
+import { SleepButton } from '../../playback/components/SleepButton';
+import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect, useState, useRef } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
-  Disc, X, Play, Pause, SkipForward, SkipBack, 
+  X, Play, Pause, SkipForward, SkipBack,
   Shuffle, Repeat, Volume2, VolumeX, Heart, Mic2, ListMusic
 } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
@@ -11,7 +13,8 @@ import styles from '../styles/FullscreenView.module.css';
 
 export const FullscreenView: React.FC = () => {
   const { 
-    currentTrack, 
+    currentTrack,
+    tracks,
     currentTime,
     lyrics,
     seek,
@@ -32,6 +35,7 @@ export const FullscreenView: React.FC = () => {
   } = useMediaLibrary();
 
   const [bgColor, setBgColor] = useState('rgb(18, 18, 18)');
+  const liked = tracks.find(track => track.id === currentTrack?.id)?.isFavorite;
   const [prevVolume, setPrevVolume] = useState(1);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -139,10 +143,10 @@ export const FullscreenView: React.FC = () => {
             <button
               className={styles.fullscreenIconBtn}
               onClick={() => toggleTrackFavorite(currentTrack.id)}
-              aria-label={currentTrack.isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-              aria-pressed={currentTrack.isFavorite}
+              aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              aria-pressed={!!liked}
             >
-              <Heart size={20} fill={currentTrack.isFavorite ? 'currentColor' : 'none'} />
+              <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
             </button>
             <button className={styles.fullscreenIconBtn} onClick={() => setView('lyrics')} aria-label="Mostrar letras da música">
               <Mic2 size={20} />
@@ -150,6 +154,7 @@ export const FullscreenView: React.FC = () => {
             <button className={styles.fullscreenIconBtn} onClick={() => setView('queue')} aria-label="Mostrar fila de reprodução">
               <ListMusic size={20} />
             </button>
+            <SleepButton className={styles.fullscreenIconBtn} />
             <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} className={styles.fullscreenIconBtn} title="Opções da música atual" />
           </>
         )}
@@ -167,17 +172,7 @@ export const FullscreenView: React.FC = () => {
         {/* Left Panel: Cover and Info */}
         <div className={styles.fullscreenLeftPanel}>
           <div className={styles.fullscreenCoverWrapper}>
-            {currentTrack?.coverArt ? (
-              <img 
-                src={currentTrack.coverArt} 
-                alt={currentTrack.title} 
-                className={styles.fullscreenCover}
-              />
-            ) : (
-              <div className={styles.fullscreenCoverPlaceholder}>
-                <Disc size={128} color="#727272" />
-              </div>
-            )}
+            <Cover src={currentTrack?.coverArt} className={styles.fullscreenCover} />
           </div>
 
           <div className={styles.fullscreenTrackDetails}>

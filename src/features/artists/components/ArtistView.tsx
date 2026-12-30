@@ -1,6 +1,9 @@
+import { buildRadio } from '../../../utils/recommendations';
+import { Radio } from 'lucide-react';
+import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Play, Pause, Clock, Disc, User, ArrowLeft } from 'lucide-react';
+import { Play, Pause, Clock, ArrowLeft } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track } from '../../../shared/types';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
@@ -93,13 +96,7 @@ export const ArtistView: React.FC = () => {
 
       {/* Artist Info Header */}
       <div className={styles.albumHeaderContainer}>
-        {firstTrack && firstTrack.coverArt ? (
-          <img src={firstTrack.coverArt} alt={artistName} className={styles.albumCoverLg} style={{ borderRadius: '50%' }} />
-        ) : (
-          <div className={styles.albumCoverLg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828', borderRadius: '50%' }}>
-            <User size={96} color="#727272" />
-          </div>
-        )}
+        <Cover src={firstTrack?.coverArt} kind="artist" className={styles.albumCoverLg} />
 
         <div className={styles.albumInfoContainer}>
           <span className={styles.albumTag}>Artista</span>
@@ -119,6 +116,12 @@ export const ArtistView: React.FC = () => {
           disabled={artistTracks.length === 0}
         >
           {isCurrentArtistPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" style={{ marginLeft: '4px' }} />}
+        </button>
+        <button className={styles.radio} disabled={!firstTrack} onClick={() => {
+          const radio = buildRadio(tracks, firstTrack, true);
+          void playTrack(radio[0], radio);
+        }}>
+          <Radio size={18} /> Rádio do artista
         </button>
       </div>
 
@@ -153,13 +156,7 @@ export const ArtistView: React.FC = () => {
                 </td>
                 <td>
                   <div className={`track-info ${styles.trackRowTitleCol}`}>
-                    {track.coverArt ? (
-                      <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
-                    ) : (
-                      <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                        <Disc size={18} color="#727272" />
-                      </div>
-                    )}
+                    <Cover src={track.coverArt} kind="track" className={`track-cover ${styles.trackRowArt}`} />
                     <div className={`track-details ${styles.trackRowDetails}`}>
                       <span className={styles.trackRowTitle}>{track.title}</span>
                       <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>

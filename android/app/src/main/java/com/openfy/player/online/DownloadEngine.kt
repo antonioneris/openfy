@@ -129,6 +129,7 @@ class DownloadEngine(
             val words = lyrics.fetch(
                 request.title, request.artist, request.album, download.duration ?: request.duration, run.abort
             )
+            store.move(MoveItem(download.file.audioFile, request.title, request.artist, request.album))
             val result = DownloadResult(download.file, download.itag, download.duration, cover?.name, words)
             if (!queue.complete(run, result)) discard(request.videoId, downloaded)
         } catch (error: Throwable) {

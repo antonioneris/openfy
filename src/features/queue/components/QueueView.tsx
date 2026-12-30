@@ -1,6 +1,7 @@
+import { Cover } from '../../../components/ui/Cover';
 import React from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Trash2, ChevronUp, ChevronDown, Clock, Disc, Play } from 'lucide-react';
+import { Trash2, ChevronUp, ChevronDown, Clock, Play } from 'lucide-react';
 import styles from '../styles/QueueView.module.css';
 import type { Track } from '../../../shared/types';
 
@@ -23,8 +24,8 @@ export const QueueView: React.FC = () => {
     return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
   };
 
-  const handleQueueTrackClick = (track: Track) => {
-    playTrack(track, queue);
+  const handleQueueTrackClick = (track: Track, index: number) => {
+    playTrack(track, queue, false, index);
   };
 
   const handleTrackKeyDown = (event: React.KeyboardEvent, action: () => void) => {
@@ -66,13 +67,7 @@ export const QueueView: React.FC = () => {
                 </td>
                 <td>
                   <div className={`track-info ${styles.trackRowTitleCol}`}>
-                    {currentTrack.coverArt ? (
-                      <img src={currentTrack.coverArt} alt={currentTrack.title} className={`track-cover ${styles.trackRowArt}`} />
-                    ) : (
-                      <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                        <Disc size={18} color="#727272" />
-                      </div>
-                    )}
+                    <Cover src={currentTrack.coverArt} kind="track" className={`track-cover ${styles.trackRowArt}`} />
                     <div className={`track-details ${styles.trackRowDetails}`}>
                       <span className={styles.trackRowTitle}>{currentTrack.title}</span>
                       <span className={styles.trackRowArtist} style={{ color: 'var(--spotify-green)' }}>
@@ -125,8 +120,8 @@ export const QueueView: React.FC = () => {
                   <tr 
                     key={`${track.id}_q_${absoluteIdx}`} 
                     className={styles.trackRow}
-                    onClick={() => handleQueueTrackClick(track)}
-                    onKeyDown={(event) => handleTrackKeyDown(event, () => handleQueueTrackClick(track))}
+                    onClick={() => handleQueueTrackClick(track, absoluteIdx)}
+                    onKeyDown={(event) => handleTrackKeyDown(event, () => handleQueueTrackClick(track, absoluteIdx))}
                     tabIndex={0}
                     role="button"
                     aria-label={`Tocar ${track.title}, de ${track.artist}`}
@@ -134,13 +129,7 @@ export const QueueView: React.FC = () => {
                     <td className={`track-number ${styles.trackRowNum}`}>{relativeIdx + 1}</td>
                     <td>
                       <div className={`track-info ${styles.trackRowTitleCol}`}>
-                        {track.coverArt ? (
-                          <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
-                        ) : (
-                          <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                            <Disc size={18} color="#727272" />
-                          </div>
-                        )}
+                        <Cover src={track.coverArt} kind="track" className={`track-cover ${styles.trackRowArt}`} />
                         <div className={`track-details ${styles.trackRowDetails}`}>
                           <span className={styles.trackRowTitle}>{track.title}</span>
                           <span className={styles.trackRowArtist}>{track.artist}</span>

@@ -1,7 +1,11 @@
+import { AddSongsSheet } from './AddSongsSheet';
+import { filterPlaylist, playlistRows } from '../playlistOrder';
+import { Plus } from 'lucide-react';
+import { Cover } from '../../../components/ui/Cover';
 import React, { useEffect, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { MetadataEditorModal } from '../../../components/ui/MetadataEditorModal';
-import { Play, Pause, Clock, Disc, Trash2, Edit2, Download, Loader2, Check, AlertCircle, ArrowLeft, RefreshCw, Heart, FolderUp } from 'lucide-react';
+import { Play, Pause, Clock, Edit2, Download, Loader2, Check, AlertCircle, ArrowLeft, RefreshCw, Heart, FolderUp } from 'lucide-react';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track, Playlist } from '../../../shared/types';
@@ -14,6 +18,7 @@ export const PlaylistView: React.FC = () => {
     tracks, 
     folders,
     playlists,
+    playlistAdditions,
     viewParams, 
     currentTrack, 
     isPlaying, 
@@ -46,48 +51,43 @@ export const PlaylistView: React.FC = () => {
   const playlist = playlists.find(p => p.id === playlistId);
 
   // Local tracks with auto-healing for Spotify paths
-  const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('own');
+  const rows = React.useMemo(() => playlistRows(playlist?.trackIds ?? [], tracks, playlistAdditions[playlistId]),
+    [playlist, tracks, playlistAdditions, playlistId]);
+  const playlistTracks = React.useMemo(() => rows.map(row => row.track), [rows]);
+  const visibleRows = React.useMemo(() => filterPlaylist(rows, query, sort), [rows, query, sort]);
+  const visibleTracks = React.useMemo(() => visibleRows.map(row => row.track), [visibleRows]);
+  const hasDates = rows.some(row => row.addedAt);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<{ current: number; total: number; title: string } | null>(null);
 
   useEffect(() => {
-    if (!playlist) {
-      setPlaylistTracks([]);
-      return;
-    }
+    if (!playlist || !playlist.trackIds.some(id => id.includes('[spotify-'))) return;
 
     let needsUpdate = false;
     const updatedIds = [...playlist.trackIds];
 
-    const resolved = playlist.trackIds
-      .map((id, index) => {
-        let match = tracks.find(t => t.id === id);
-        if (!match && id.includes('[spotify-')) {
-          // Attempt to match by title and artist from path
-          const filename = id.substring(id.lastIndexOf('/') + 1);
-          // Remove '[spotify-xxx].m4a'
-          const cleanTitle = filename.replace(/\s*\[spotify-[^\]]+\]\.m4a$/i, '').trim().toLowerCase();
-          const pathParts = id.split('/');
-          const folderArtist = pathParts[pathParts.length - 3]?.trim().toLowerCase();
+    playlist.trackIds.forEach((id, index) => {
+      if (!id.includes('[spotify-') || tracks.some(track => track.id === id)) return;
+      const filename = id.substring(id.lastIndexOf('/') + 1);
+      const cleanTitle = filename.replace(/\s*\[spotify-[^\]]+\]\.m4a$/i, '').trim().toLowerCase();
+      const pathParts = id.split('/');
+      const folderArtist = pathParts[pathParts.length - 3]?.trim().toLowerCase();
 
-          match = tracks.find(t => {
-            const tTitle = t.title.toLowerCase();
-            const tArtist = t.artist.toLowerCase();
-            return tTitle === cleanTitle && (tArtist === folderArtist || tArtist.includes(folderArtist) || folderArtist.includes(tArtist));
-          });
+      const match = tracks.find(t => {
+        const tTitle = t.title.toLowerCase();
+        const tArtist = t.artist.toLowerCase();
+        return tTitle === cleanTitle && (tArtist === folderArtist || tArtist.includes(folderArtist) || folderArtist.includes(tArtist));
+      });
 
-          if (match) {
-            updatedIds[index] = match.id;
-            needsUpdate = true;
-          }
-        }
-        return match;
-      })
-      .filter((t): t is Track => !!t);
-
-    setPlaylistTracks(resolved);
-
+      if (match) {
+        updatedIds[index] = match.id;
+        needsUpdate = true;
+      }
+    });
     if (needsUpdate) {
       console.log('[Playlist Auto-Heal] Updating playlist track IDs with resolved local paths:', updatedIds);
       updatePlaylistTrackIds(playlist.id, updatedIds).catch(err => {
@@ -264,22 +264,22 @@ export const PlaylistView: React.FC = () => {
     return `${mins} min`;
   };
 
-  const handleRowClick = (track: Track) => {
-    if (currentTrack && currentTrack.id === track.id) {
+  const handleRowClick = (track: Track, index: number) => {
+    if (currentTrack && currentTrack.id === track.id && visibleTracks.filter(item => item.id === track.id).length === 1) {
       togglePlay();
     } else {
-      playTrack(track, playlistTracks);
+      playTrack(track, visibleTracks, false, index);
     }
   };
 
   const handlePlayPlaylistClick = () => {
-    if (playlistTracks.length === 0) return;
+    if (visibleTracks.length === 0) return;
     
-    const isPlayingFromThisPlaylist = currentTrack && playlistTracks.some(t => t.id === currentTrack.id);
+    const isPlayingFromThisPlaylist = currentTrack && visibleTracks.some(t => t.id === currentTrack.id);
     if (isPlayingFromThisPlaylist) {
       togglePlay();
     } else {
-      playTrack(playlistTracks[0], playlistTracks);
+      playTrack(visibleTracks[0], visibleTracks);
     }
   };
 
@@ -465,23 +465,7 @@ export const PlaylistView: React.FC = () => {
 
       {/* Playlist Info Header */}
       <div className={styles.albumHeaderContainer}>
-        {isOnline ? (
-          playlistCover ? (
-            <img src={playlistCover} alt={playlistName} className={styles.albumCoverLg} />
-          ) : (
-            <div className={styles.albumCoverLg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-              <Disc size={96} color="#727272" />
-            </div>
-          )
-        ) : (
-          (playlist?.coverUrl || firstTrackWithArt?.coverArt) ? (
-            <img src={playlist?.coverUrl || firstTrackWithArt!.coverArt} alt={playlist?.name || playlistName} className={styles.albumCoverLg} />
-          ) : (
-            <div className={styles.albumCoverLg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-              <Disc size={96} color="#727272" />
-            </div>
-          )
-        )}
+        <Cover kind="playlist" src={isOnline ? playlistCover : playlist?.coverUrl || firstTrackWithArt?.coverArt} className={styles.albumCoverLg} />
 
         <div className={styles.albumInfoContainer}>
           <span className={styles.albumTag}>{isOnline ? 'Playlist Online' : 'Playlist'}</span>
@@ -534,11 +518,16 @@ export const PlaylistView: React.FC = () => {
               className={styles.playCircleLg} 
               onClick={handlePlayPlaylistClick}
               title={isCurrentPlaylistPlaying ? 'Pausar' : 'Tocar playlist'}
-              disabled={playlistTracks.length === 0}
+              disabled={visibleTracks.length === 0}
             >
               {isCurrentPlaylistPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" style={{ marginLeft: '4px' }} />}
             </button>
             
+            {playlist && (
+              <button className={styles.syncPlaylistBtn} onClick={() => setAdding(true)}>
+                <Plus size={18} /> Adicionar músicas
+              </button>
+            )}
             {isOnlineCapable() && playlist?.ytPlaylistId && (
               <button
                 className={styles.syncPlaylistBtn}
@@ -577,6 +566,21 @@ export const PlaylistView: React.FC = () => {
           </p>
         )}
       </div>
+
+      {playlist && adding && <AddSongsSheet playlist={playlist} songs={playlistTracks} onClose={() => setAdding(false)} />}
+      {!isOnline && playlistTracks.length > 0 && (
+        <div className={styles.playlistTools}>
+          <input className={styles.playlistInput} value={query} placeholder="Buscar na playlist"
+            onChange={event => setQuery(event.target.value)} />
+          <select className={styles.playlistInput} value={hasDates || sort !== 'recent' ? sort : 'own'}
+            aria-label="Ordenar playlist" onChange={event => setSort(event.target.value)}>
+            <option value="own">Ordem própria</option>
+            <option value="title">Título</option>
+            <option value="artist">Artista</option>
+            {hasDates && <option value="recent">Adicionadas recentemente</option>}
+          </select>
+        </div>
+      )}
 
       {/* Tracks Table */}
       {isOnline ? (
@@ -622,7 +626,8 @@ export const PlaylistView: React.FC = () => {
                     className={`${styles.trackRow} ${isTrackPlaying ? styles.active : ''}`}
                     onClick={() => {
                       if (isDownloaded && localMatch) {
-                        handleRowClick(localMatch);
+                        if (currentTrack?.id === localMatch.id) togglePlay();
+                        else void playTrack(localMatch);
                       }
                     }}
                     style={{ cursor: isDownloaded ? 'pointer' : 'default' }}
@@ -709,9 +714,11 @@ export const PlaylistView: React.FC = () => {
             </tbody>
           </table>
         )
+      ) : playlistTracks.length > 0 && !visibleRows.length ? (
+        <p>Nenhuma música encontrada. <button onClick={() => setQuery('')}>Limpar busca</button></p>
       ) : playlistTracks.length === 0 ? (
         <div style={{ color: 'var(--text-subdued)', padding: '40px 0', textAlign: 'center', fontSize: '14px' }}>
-          Esta playlist está vazia. Busque uma música, abra as opções e escolha “Adicionar à playlist”.
+          Esta playlist está vazia. Use “Adicionar músicas” para começar.
         </div>
       ) : (
         <table className={`track-list ${styles.tracksTable}`}>
@@ -725,13 +732,13 @@ export const PlaylistView: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {playlistTracks.map((track, idx) => {
+            {visibleRows.map(({ track, index }, idx) => {
               const isActive = currentTrack?.id === track.id;
               return (
                 <tr 
-                  key={track.id} 
+                  key={index}
                   className={`${styles.trackRow} ${isActive ? styles.active : ''}`}
-                  onClick={() => handleRowClick(track)}
+                  onClick={() => handleRowClick(track, idx)}
                 >
                   <td className={`track-number ${styles.trackRowNum}`} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                     {isActive && isPlaying ? (
@@ -744,13 +751,7 @@ export const PlaylistView: React.FC = () => {
                   </td>
                   <td>
                     <div className={`track-info ${styles.trackRowTitleCol}`}>
-                      {track.coverArt ? (
-                        <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
-                      ) : (
-                        <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                          <Disc size={18} color="#727272" />
-                        </div>
-                      )}
+                      <Cover src={track.coverArt} kind="track" className={`track-cover ${styles.trackRowArt}`} />
                       <div className={`track-details ${styles.trackRowDetails}`}>
                         <span className={styles.trackRowTitle}>{track.title}</span>
                         <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
@@ -775,18 +776,9 @@ export const PlaylistView: React.FC = () => {
                       >
                         <Heart size={14} fill={track.isFavorite ? "currentColor" : "none"} />
                       </button>
-                      <button 
-                        className={`track-remove ${styles.deleteBtn}`}
-                        title="Remover desta playlist"
-                        onClick={() => {
-                          removeTrackFromPlaylist(playlist?.id || '', track.id);
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
                       <TrackMenuButton
                         trackId={track.id}
-                        onRemove={() => removeTrackFromPlaylist(playlist?.id || '', track.id)}
+                        onRemove={() => removeTrackFromPlaylist(playlist?.id || '', track.id, index)}
                       />
                     </div>
                   </td>

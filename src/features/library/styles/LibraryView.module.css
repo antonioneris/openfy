@@ -160,15 +160,14 @@
 .mobileLibraryList {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 6px;
 }
 
 .mobileLibraryItem {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 6px 0;
+  gap: 8px;
+  padding: 4px 0;
   cursor: pointer;
 }
 
@@ -182,22 +181,6 @@
 
 .mobileLibraryItem .libraryAvatar.artist {
   border-radius: 50%;
-}
-
-.mobileLibraryItem .libraryAvatar.placeholder {
-  background-color: #282828;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #b3b3b3;
-}
-
-.mobileLibraryItem .libraryAvatar.folder {
-  background-color: rgba(29, 185, 84, 0.1);
-  color: var(--spotify-green);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .mobileLibraryItem .itemMeta {
@@ -218,14 +201,6 @@
 .mobileLibraryItem .itemSubtext {
   font-size: 12px;
   color: #b3b3b3;
-}
-
-.mobileLibraryItem .deleteBtn {
-  background: none;
-  border: none;
-  color: #b3b3b3;
-  padding: 8px;
-  cursor: pointer;
 }
 
 .libraryEmptyMessage {
@@ -250,14 +225,6 @@
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 650px) {
-  .mobileLibraryList {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
-}
-
 @media (max-width: 540px) {
   .libraryProfileAvatar {
     display: none;
@@ -275,5 +242,149 @@
 @media (max-height: 500px) {
   .mobileLibraryView {
     gap: 8px;
+  }
+}
+
+.toolbar, .itemLink, .liked, .more, .itemSubtext {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar {
+  justify-content: space-between;
+}
+
+.itemLink, .liked, .more {
+  color: inherit;
+  background: none;
+  text-align: left;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.itemLink {
+  flex: 1;
+  gap: 12px;
+}
+
+.more {
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.more:hover, .itemSubtext svg, .active .itemName {
+  color: var(--spotify-green-hover);
+}
+
+.itemName, .itemSubtext {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.itemSubtext svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+.likedArt {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 6px;
+  color: var(--spotify-green-hover);
+  background: #16432a;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(130px, 45%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.grid .mobileLibraryItem, .grid .itemLink {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 6px;
+}
+
+.grid .libraryAvatar, .grid .likedArt {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.grid .mobileLibraryItem {
+  position: relative;
+}
+
+.grid .itemMeta {
+  padding-right: 44px;
+  min-height: 44px;
+}
+
+.grid .more {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+}
+
+.grid .libraryEmptyMessage {
+  grid-column: 1 / -1;
+}
+
+.sidebarList .mobileLibraryItem {
+  gap: 0;
+}
+
+.sidebarList .itemLink {
+  gap: 8px;
+}
+
+.sidebarList .itemName {
+  font-size: 14px;
+}
+
+.sidebarList .more {
+  width: 32px;
+}
+
+.libraryEmptyMessage button {
+  display: block;
+  margin: 12px auto;
+  color: var(--spotify-green-hover);
+  border: 0;
+  background: none;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (any-pointer: coarse) {
+  .libraryHeaderBtn, .libraryMobileSearchBar :global(.clear-btn), .sort,
+  .mobileLibraryFilters .filterPill, .libraryPlusDropdown button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .sidebarList .more {
+    width: 44px;
+  }
+
+  .mobileLibraryFilters {
+    gap: 6px;
+  }
+
+  .mobileLibraryFilters .filterPill {
+    padding-inline: 10px;
   }
 }

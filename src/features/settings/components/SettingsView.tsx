@@ -7,6 +7,8 @@ import {
   Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal
 } from 'lucide-react';
 import { canImportFolder } from '../../../utils/folderImport';
+import { OpenFyOnline, type MusicFolder } from '../../../services/online/nativePlugin';
+import { folderChanged } from '../../../services/online/useAndroidLibrary';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
 import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
@@ -48,6 +50,21 @@ export const SettingsView: React.FC = () => {
   const [spotifyClientSecret, setSpotifyClientSecret] = useState('');
   const [performanceMetrics, setPerformanceMetrics] = useState(getPerformanceMetrics);
   const [activeTab, setActiveTab] = useState<SettingsTab>('library');
+  const [musicFolder, setMusicFolder] = useState<MusicFolder | null>(null);
+
+  useEffect(() => {
+    if (!isAndroid() || !canImportFolder()) return;
+    const refresh = () => {
+      void OpenFyOnline.getMusicFolder().then(({ folder }) => setMusicFolder(folder)).catch(console.error);
+    };
+    refresh();
+    window.addEventListener(folderChanged, refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener(folderChanged, refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -101,7 +118,7 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleImportFiles = () => {
-    // Android has no folder mode; share the context's file picker.
+    // The context handles the Android picker.
     if (isAndroid()) {
       void scanLocalFolder();
       return;
@@ -191,9 +208,27 @@ export const SettingsView: React.FC = () => {
         )}
         <p className={styles.settingsSectionDesc}>
           {isAndroid()
-            ? 'As músicas importadas são copiadas para dentro do app e ocupam espaço de armazenamento no celular.'
+            ? 'O app guarda uma cópia das músicas importadas para ouvir offline.'
             : 'Gerencie as pastas de onde suas músicas são carregadas. Adicione novas pastas ou remova as existentes.'}
         </p>
+
+        {isAndroid() && canImportFolder() && (
+          <div>
+            <h3>Pasta de músicas</h3>
+            <p className={styles.settingsSectionDesc} style={{ overflowWrap: 'anywhere' }}>
+              {musicFolder ? musicFolder.name : 'Nenhuma pasta escolhida'}
+              {musicFolder && !musicFolder.available && ' (sem acesso, escolha de novo)'}
+            </p>
+            <p className={styles.settingsSectionDesc}>
+              Os downloads e a cópia de segurança ficam na pasta escolhida. Sem acesso à pasta, os downloads ficam no app.
+            </p>
+            <button type="button" className={styles.settingsActionBtn} style={{ minHeight: 44 }}
+              disabled={libraryStatus.phase === 'selecting' || libraryStatus.phase === 'scanning'}
+              onClick={() => void scanLocalFolder()}>
+              {musicFolder ? 'Trocar pasta' : 'Escolher pasta'}
+            </button>
+          </div>
+        )}
 
         {folders.length === 0 ? (
           <div className={styles.settingsEmptyFolders}>
@@ -242,7 +277,7 @@ export const SettingsView: React.FC = () => {
               <span>{libraryStatus.phase === 'selecting' ? 'Selecionando pasta...' : 'Adicionar Pasta (PC)'}</span>
             </button>
           ) : null}
-          <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles}>
+          <button className={`${styles.settingsActionBtn} ${styles.secondary}`} onClick={handleImportFiles} style={isAndroid() ? { minHeight: 44 } : undefined}>
             <FolderUp size={18} />
             <span>{canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Importar Pasta (Celular)'}</span>
           </button>
@@ -561,7 +596,7 @@ export const SettingsView: React.FC = () => {
           <span>Sobre</span>
         </h2>
         <div className={styles.aboutHeader}>
-          <div className={styles.aboutLogo} aria-hidden="true">O</div>
+          <img className={styles.aboutLogo} src="/favicon.svg" alt="" />
           <div>
             <h3 className={styles.aboutAppName}>OpenFy</h3>
             <p className={styles.aboutTagline}>Seu player de música local.</p>
