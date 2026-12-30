@@ -3,6 +3,7 @@ import { electronServices } from './electron';
 import { androidServices, hasNativePlugin } from './android';
 import type { AppDownloads } from './appDownloads';
 import type { OnlineCapabilities } from './types';
+import type { NativeCollectionPage } from './nativePlugin';
 
 export interface OnlineServices {
   capabilities: OnlineCapabilities;
@@ -17,6 +18,8 @@ export interface OnlineServices {
   downloadToFolder?: ElectronAPI['downloadSong'];
   /** capabilities.download.target === 'app-storage' */
   app?: AppDownloads;
+  /** With `app`: an album or playlist with every track. */
+  getCollection?: (playlistId: string) => Promise<NativeCollectionPage>;
 }
 
 const unavailableServices: OnlineServices = {
@@ -35,3 +38,4 @@ export function getOnlineServices(): OnlineServices {
 
 export * from './types';
 export * from './errors';
+export type { NativeCollection, NativeCollectionPage, NativeSong } from './nativePlugin';

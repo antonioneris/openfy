@@ -7,6 +7,7 @@ import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
 import { isAndroid } from '../../../services/platformService';
 import { getOnlineServices, downloadLabel, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
 import type { DownloadState } from '../../../services/online';
+import { parseSharedLink } from '../../../utils/youtubeLink';
 import styles from '../styles/SearchView.module.css';
 
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -24,6 +25,10 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<
     );
   });
 }
+
+const SECTION_NAMES: Record<string, string> = {
+  songs: 'as músicas', artists: 'os artistas', albums: 'os álbuns', playlists: 'as playlists',
+};
 
 const NO_DOWNLOAD_STATES: Readonly<Record<string, DownloadState>> = {};
 const noDownloadStates = () => NO_DOWNLOAD_STATES;
@@ -255,10 +260,16 @@ export const SearchView: React.FC = () => {
     searchQuery = searchQuery.trim();
     if (!searchQuery) return;
 
-    const isLink = searchQuery.includes('spotify.com/') || !!getPlaylistIdFromUrl(searchQuery);
-    if (isLink && inAppDownloads) {
+    // The phone app opens album and playlist links, pasted with any text around them.
+    const link = inAppDownloads ? parseSharedLink(searchQuery) : null;
+    if (link) {
       setLastSearchQuery(searchQuery);
-      setSearchError('Links ainda não são aceitos aqui. Busque pelo nome da música ou do artista.');
+      if (link.kind === 'collection') {
+        setSearchError(null);
+        setView('playlist', { id: link.playlistId, source: 'youtube' });
+      } else {
+        setSearchError(link.message);
+      }
       return;
     }
 
@@ -618,7 +629,7 @@ export const SearchView: React.FC = () => {
             <Search size={18} color="var(--text-subdued)" />
             <input 
               type="text" 
-              placeholder="Pesquisar músicas e baixar da internet..." 
+              placeholder={inAppDownloads ? 'Pesquisar ou colar link de playlist' : 'Pesquisar músicas e baixar da internet...'} 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onFocus={() => setShowAutocomplete(true)}
@@ -962,7 +973,7 @@ export const SearchView: React.FC = () => {
 
           {failedSections.length > 0 && (
             <p className={styles.partialNotice} role="status">
-              Não foi possível carregar {failedSections.map(section => (section === 'artists' ? 'os artistas' : 'as músicas')).join(' e ')} agora. Busque novamente em instantes.
+              Não foi possível carregar {failedSections.map(section => SECTION_NAMES[section]).join(' e ')} agora. Busque novamente em instantes.
             </p>
           )}
 
@@ -1240,7 +1251,7 @@ export const SearchView: React.FC = () => {
               {(selectedCategory === 'albums' || (selectedCategory === 'all' && albumsToShow.length > 0)) && (
                 <div style={{ marginTop: '40px' }}>
                   <h3 style={{ marginBottom: '16px' }}>Álbuns</h3>
-                  <div className={styles.gridCards}>
+                  <div className={inAppDownloads ? `${styles.gridCards} ${styles.appGrid}` : styles.gridCards}>
                     {albumsToShow.map((album: any) => (
                       <div 
                         key={album.albumId} 
@@ -1264,7 +1275,7 @@ export const SearchView: React.FC = () => {
                           )}
                         </div>
                         <div className={styles.cardTitle}>{album.name}</div>
-                        <div className={styles.cardDesc}>Álbum • {album.artist?.name} • {album.year || ''}</div>
+                        <div className={styles.cardDesc}>{inAppDownloads ? `Álbum • ${album.artist?.name || ''}` : <>Álbum • {album.artist?.name} • {album.year || ''}</>}</div>
                       </div>
                     ))}
                   </div>
@@ -1275,7 +1286,7 @@ export const SearchView: React.FC = () => {
               {(selectedCategory === 'playlists' || (selectedCategory === 'all' && playlistsToShow.length > 0)) && (
                 <div style={{ marginTop: '40px' }}>
                   <h3 style={{ marginBottom: '16px' }}>Playlists</h3>
-                  <div className={styles.gridCards}>
+                  <div className={inAppDownloads ? `${styles.gridCards} ${styles.appGrid}` : styles.gridCards}>
                     {playlistsToShow.map((playlist: any) => (
                       <div 
                         key={playlist.playlistId} 

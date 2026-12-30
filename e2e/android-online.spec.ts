@@ -17,7 +17,7 @@ async function search(page: Page, term = 'canção', { artists = false } = {}) {
   await page.evaluate(hide => { (window as unknown as NativeWindow).__native.noArtists = hide; }, !artists);
   await nav(page, 'Buscar');
   const online = page.getByRole('button', { name: 'Buscar na internet' });
-  const input = page.getByPlaceholder(/pesquisar músicas/i);
+  const input = page.getByPlaceholder(/colar link de playlist/i);
   if (!await input.isVisible()) await online.click();
   await input.fill(term);
   await input.press('Enter');
@@ -64,13 +64,13 @@ const native = <T>(page: Page, change: T) => page.evaluate(
   value => { Object.assign((window as unknown as NativeWindow).__native, value); }, change,
 );
 
-test('search shows artists, but no album, playlist or Spotify offer', async ({ page }) => {
+test('search shows artists, albums and playlists, and no Spotify offer', async ({ page }) => {
   await search(page, 'canção', { artists: true });
   await expect(page.getByRole('heading', { name: 'Dream Theater' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mix', exact: true })).toHaveCount(0);
-  await expect(page.getByText('Álbum Escondido')).toHaveCount(0);
+  await expect(page.getByText('Álbum Escondido')).toBeVisible();
   for (const name of ['Primeira', 'Segunda', 'Terceira', 'Quarta']) await expect(page.getByText(`${name} Canção`)).toBeVisible();
-  for (const pill of ['Álbuns', 'Playlists']) await expect(page.getByRole('button', { name: pill, exact: true })).toHaveCount(0);
+  for (const pill of ['Álbuns', 'Playlists']) await expect(page.getByRole('button', { name: pill, exact: true })).toBeVisible();
   await expect(page.getByText(/spotify/i)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await shot(page, '1-busca-com-artista');
@@ -84,12 +84,12 @@ test('search shows artists, but no album, playlist or Spotify offer', async ({ p
   await expect(page.getByRole('heading', { name: 'Dream Evil' })).toBeVisible();
   await expect(page.getByText('Primeira Canção')).toBeVisible();
   await expect(page.getByText('Quarta Canção')).toHaveCount(0);
-  await expect(page.getByText('Álbum Escondido')).toHaveCount(0);
+  await expect(page.getByText('Álbum Escondido')).toBeVisible();
   await shot(page, '3-artista');
   expect((await nativeState(page)).calls).toContainEqual(['getArtist', { artistId: 'UCartist000000000000000002' }]);
 
   await search(page, 'https://open.spotify.com/playlist/abc');
-  await expect(page.getByRole('alert')).toContainText('Links ainda não são aceitos');
+  await expect(page.getByRole('alert')).toContainText('Links do Spotify funcionam só no computador');
 });
 
 test('without an artist every song is still listed, and a failed section is announced', async ({ page }) => {

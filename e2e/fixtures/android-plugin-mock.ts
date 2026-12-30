@@ -36,7 +36,7 @@ export const ARTISTS = ['Dream Theater', 'Dream Evil'].map((name, index) => ({
 }));
 
 const ALBUM = {
-  type: 'ALBUM', albumId: 'MPREb_album', playlistId: 'OLAK_album', name: 'Álbum Escondido',
+  type: 'ALBUM', albumId: 'OLAK_album_0001', playlistId: 'OLAK_album_0001', name: 'Álbum Escondido',
   artist: { artistId: null, name: 'Dream Theater' }, thumbnails: thumbnails('album'),
 };
 
@@ -49,6 +49,29 @@ export interface PickedFile {
   broken?: boolean;
 }
 
+export const COLLECTION_ALBUM = ALBUM;
+export const PLAYLIST = {
+  type: 'PLAYLIST', playlistId: 'PLminhalista0001', name: 'Minha Lista',
+  artist: { artistId: null, name: 'Antonio' }, thumbnails: thumbnails('playlist'),
+};
+
+/** What getCollection returns for a list with these songs. */
+export const collectionPage = (
+  head: { type: string; playlistId: string; name: string; artist: unknown; thumbnails: unknown },
+  count = 4,
+) => ({
+  type: head.type,
+  playlistId: head.playlistId,
+  name: head.name,
+  artist: head.artist,
+  thumbnails: head.thumbnails,
+  tracks: Array.from({ length: count }, (_, index) => SONGS[index] ?? {
+    ...SONGS[0], videoId: `video${String(index + 1).padStart(6, '0')}`, name: `Faixa ${index + 1}`,
+  }),
+  skipped: 0,
+  truncated: false,
+});
+
 export interface NativeControls {
   /** Running downloads stay half done until release(). */
   hold: boolean;
@@ -58,12 +81,18 @@ export interface NativeControls {
   searchFailed: string[];
   noArtists: boolean;
   lyrics: { synced: string | null; plain: string | null } | null;
+  /** These videos fail every time they run. */
+  failIds: string[];
+  /** The queue finishes from its end. */
+  reverse: boolean;
+  collectionFail: { code: string } | null;
   cancelPicker: boolean;
   holdRead: boolean;
   release: () => void;
   releaseRead: () => void;
   /** The download service finishes the queue without telling the page, as when the app is closed. */
   finishSilently: () => void;
+  progress: (count: number) => Promise<number>;
 }
 
 export interface NativeState {
@@ -71,11 +100,16 @@ export interface NativeState {
   files: string[];
   jobs: { request: Record<string, string>; state: string }[];
   acknowledged: string[];
+  collections: { collectionId: string; videoIds: string[] }[];
+  forgottenCollections: string[];
 }
 
 export type NativeWindow = Window & { __native: NativeControls; __players: HTMLAudioElement[] };
 
-export async function installPlugin(page: Page, { folder = [] as PickedFile[] } = {}) {
+export async function installPlugin(page: Page, {
+  folder = [] as PickedFile[],
+  pages = [collectionPage(PLAYLIST), collectionPage(ALBUM)] as ReturnType<typeof collectionPage>[],
+} = {}) {
   const ranges: string[] = [];
   await page.route('https://i.ytimg.com/**', route => route.fulfill({
     body: COVER, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' },
@@ -104,14 +138,18 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
     fileId: String(index), name: file.name, folder: file.folder ?? '', sizeBytes: file.body.length, lastModified: 1_700_000_000_000 + index,
   }));
 
-  await page.addInitScript(({ songs, artists, album, size, picked }) => {
+  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked }) => {
     type Job = {
       request: Record<string, string>; state: string; bytes: number; totalBytes: number | null;
-      result: Record<string, unknown> | null; error: unknown;
+      result: Record<string, unknown> | null; error: unknown; attempts: number; retryAt: number | null;
     };
-    type State = { calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[] };
+    type Collection = { collectionId: string; videoIds: string[] };
+    type State = {
+      calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[];
+      collections: Collection[]; forgottenCollections: string[];
+    };
     const load = (): State => ({
-      calls: [], files: [], jobs: [], acknowledged: [],
+      calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [],
       ...JSON.parse(localStorage.getItem('mock-native') || '{}'),
     });
     const update = <T>(change: (state: State) => T): T => {
@@ -155,13 +193,16 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
       working = true;
       for (;;) {
         await new Promise(resolve => setTimeout(resolve, 20));
-        const next = load().jobs.find(j => j.state === 'queued' || j.state === 'running');
+        const pending = load().jobs.filter(j => j.state === 'queued' || j.state === 'running');
+        const next = controls.reverse ? pending[pending.length - 1] : pending[0];
         if (!next) break;
         const { videoId } = next.request;
         setJob(videoId, { state: 'running', bytes: Math.ceil(size / 2), totalBytes: size });
         if (controls.hold) await new Promise<void>(resolve => waiting.push(resolve));
         if (!load().jobs.some(j => j.request.videoId === videoId && j.state === 'running')) continue;
-        if (controls.fail) {
+        if (controls.failIds.includes(videoId)) {
+          setJob(videoId, { state: 'failed', attempts: 3, error: { code: 'UNAVAILABLE' } });
+        } else if (controls.fail) {
           setJob(videoId, { state: 'failed', error: controls.fail });
           controls.fail = null;
         } else {
@@ -178,9 +219,22 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
       searchFailed: [],
       noArtists: false,
       lyrics: { synced: '[00:00.20]primeiro verso\n[00:02.00]segundo verso', plain: null },
+      failIds: [],
+      reverse: false,
+      collectionFail: null,
       cancelPicker: false,
       holdRead: false,
       release: () => { controls.hold = false; waiting.forEach(resolve => resolve()); waiting = []; },
+      // Progress events of the running song, one per frame; resolves with the time taken.
+      progress: async (count: number) => {
+        const running = load().jobs.find(j => j.state === 'running')!;
+        const start = performance.now();
+        for (let i = 1; i <= count; i++) {
+          emit({ ...running, bytes: Math.ceil((running.totalBytes! * i) / (count + 1)) });
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        return performance.now() - start;
+      },
       releaseRead: () => { controls.holdRead = false; waitingRead.forEach(resolve => resolve()); waitingRead = []; },
       finishSilently: () => {
         for (const { request, state } of load().jobs) {
@@ -192,7 +246,10 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
     };
     (window as unknown as NativeWindow).__native = controls;
 
-    type Options = Record<string, unknown> & { videoIds: string[]; audioFile: string; fileId: string; artistId: string };
+    type Options = Record<string, unknown> & {
+      videoIds: string[]; audioFile: string; fileId: string; artistId: string; playlistId: string;
+      collectionIds: string[]; collection?: Collection;
+    };
     const methods: Record<string, (options: Options) => Promise<unknown>> = {
       async search() {
         if (controls.searchFail) throw Object.assign(new Error('search failed'), controls.searchFail);
@@ -200,8 +257,8 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
         return {
           songs: failed.includes('songs') ? [] : songs,
           artists: failed.includes('artists') || controls.noArtists ? [] : artists,
-          albums: [album],
-          playlists: [],
+          albums: failed.includes('albums') ? [] : [album],
+          playlists: failed.includes('playlists') ? [] : [playlist],
           failed,
         };
       },
@@ -209,12 +266,25 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
         const artist = artists.find(a => a.artistId === artistId)!;
         return { artistId, name: artist.name, thumbnails: artist.thumbnails, songs: songs.slice(0, 2), albums: [album] };
       },
-      async enqueueDownloads({ requests }) {
+      async getCollection({ playlistId }) {
+        if (controls.collectionFail) throw Object.assign(new Error('collection failed'), controls.collectionFail);
+        const page = pages.find(p => p.playlistId === playlistId);
+        if (!page) throw Object.assign(new Error('gone'), { code: 'UNAVAILABLE' });
+        return page;
+      },
+      async enqueueDownloads({ requests, collection }) {
+        if (collection) {
+          update(state => {
+            state.collections = [...state.collections.filter(c => c.collectionId !== collection.collectionId), collection];
+          });
+        }
         for (const request of requests as Record<string, string>[]) {
           const job = update(state => {
             const found = state.jobs.find(j => j.request.videoId === request.videoId);
             if (found && found.state !== 'failed') return null;
-            const fresh: Job = { request, state: 'queued', bytes: 0, totalBytes: null, result: null, error: null };
+            const fresh: Job = {
+              request, state: 'queued', bytes: 0, totalBytes: null, result: null, error: null, attempts: 0, retryAt: null,
+            };
             if (found) return Object.assign(found, fresh);
             state.jobs.push(fresh);
             return fresh;
@@ -224,7 +294,14 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
         void work();
       },
       async listDownloads() {
-        return { jobs: load().jobs };
+        const { jobs, collections } = load();
+        return { jobs, collections };
+      },
+      async acknowledgeCollections({ collectionIds }) {
+        update(state => {
+          state.collections = state.collections.filter(c => !collectionIds.includes(c.collectionId));
+          state.forgottenCollections.push(...collectionIds);
+        });
       },
       async cancelDownloads({ videoIds }) {
         update(state => { state.jobs = state.jobs.filter(j => j.state === 'done' || !videoIds.includes(j.request.videoId)); });
@@ -301,11 +378,14 @@ export async function installPlugin(page: Page, { folder = [] as PickedFile[] } 
     } as unknown as typeof Audio;
 
     if (load().jobs.some(j => j.state === 'queued' || j.state === 'running')) void work();
-  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, size: AUDIO.length, picked });
+  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked });
 
   return { ranges };
 }
 
 export const nativeState = (page: Page) => page.evaluate(
-  () => ({ calls: [], files: [], jobs: [], acknowledged: [], ...JSON.parse(localStorage.getItem('mock-native') || '{}') }) as NativeState,
+  () => ({
+    calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [],
+    ...JSON.parse(localStorage.getItem('mock-native') || '{}'),
+  }) as NativeState,
 );
