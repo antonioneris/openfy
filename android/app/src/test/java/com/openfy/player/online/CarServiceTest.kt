@@ -81,6 +81,10 @@ class CarServiceTest {
     fun close() {
         browser.release()
         service.destroy()
+        // The graph lives as long as the process, so it is shared by these tests.
+        graph.listeningWorker.submit { graph.saved.clear() }.get()
+        val changes = graph.library.changes()
+        graph.library.acknowledge(List(changes.length()) { changes.getJSONObject(it).getString("entryId") })
     }
 
     private fun children(id: String): List<MediaItem> =
