@@ -99,7 +99,7 @@ class ValidationTest {
         }
         expectError(ErrorCode.INVALID_INPUT) { Validation.downloadRequests(null) }
         val many = org.json.JSONArray()
-        repeat(1001) { many.put(VIDEO_ID) }
+        repeat(5001) { many.put(VIDEO_ID) }
         expectError(ErrorCode.INVALID_INPUT) { Validation.videoIds(many) }
     }
 

@@ -5,7 +5,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 
-/** Search and artist pages. All methods block and must run off the main thread. */
+/** Search, artist, album and playlist pages. All methods block and must run off the main thread. */
 class Catalog(private val source: OnlineSource, private val executor: ExecutorService) {
 
     /** The four sections in parallel. Fails only if all of them do. */
@@ -59,6 +59,15 @@ class Catalog(private val source: OnlineSource, private val executor: ExecutorSe
             songResults.getOrDefault(emptyList()).filter { it.artistId == id },
             albumResults.getOrDefault(emptyList()).filter { it.artistId == id }
         )
+    }
+
+    fun collection(playlistId: String?, isCancelled: () -> Boolean = { false }): CollectionPage {
+        val id = Validation.playlistId(playlistId)
+        return try {
+            source.collection(id, Validation.MAX_ITEMS, isCancelled)
+        } catch (error: Exception) {
+            throw Errors.map(error)
+        }
     }
 
     private fun <T> submit(block: () -> T): Future<T> = executor.submit(Callable { block() })

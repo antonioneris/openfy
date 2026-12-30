@@ -34,7 +34,7 @@ class OnlineGraph private constructor(context: Context) {
         ),
         covers,
         LyricsClient(UrlConnectionAudioHttp()),
-        worker = Executors.newSingleThreadExecutor(),
+        worker = Executors.newFixedThreadPool(DownloadQueue.MAX_PARALLEL),
         closer = Executors.newSingleThreadExecutor(),
         // Capacitor installs its cookie jar again whenever the activity is recreated.
         beforeJob = { NoYouTubeCookies.install() }

@@ -68,6 +68,22 @@ data class ArtistPage(
     val albums: List<CollectionResult>
 )
 
+/** An album or playlist with all of its tracks. */
+data class CollectionPage(
+    /** "ALBUM" or "PLAYLIST". */
+    val type: String,
+    val playlistId: String,
+    val name: String,
+    val artistId: String?,
+    val artistName: String,
+    val thumbnails: List<Thumbnail>,
+    /** In the original order, each video once. */
+    val tracks: List<SongResult>,
+    /** Entries left out: removed, private, not free, live or repeated. */
+    val skipped: Int,
+    val truncated: Boolean
+)
+
 data class ArtistHeader(val name: String, val thumbnails: List<Thumbnail>)
 
 interface OnlineSource {
@@ -76,6 +92,8 @@ interface OnlineSource {
     fun searchAlbums(query: String): List<CollectionResult>
     fun searchPlaylists(query: String): List<CollectionResult>
     fun artistHeader(artistId: String): ArtistHeader
+    /** Every page, up to [limit] tracks; stops with CANCELLED when [isCancelled]. */
+    fun collection(playlistId: String, limit: Int, isCancelled: () -> Boolean): CollectionPage
     fun resolveAudio(videoId: String): ResolvedAudio
     /** User-Agent that the resolved stream URLs expect. */
     fun streamUserAgent(): String
