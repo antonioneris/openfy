@@ -81,7 +81,7 @@
   border-radius: 20px;
   padding: 8px 16px;
   gap: 12px;
-  max-width: 400px;
+  max-width: 640px;
   margin-bottom: 24px;
   border: 1px solid transparent;
   transition: border-color var(--transition-speed);
@@ -137,6 +137,7 @@
 
 /* Filter Pills */
 .filterPill {
+  flex-shrink: 0;
   background-color: rgba(255, 255, 255, 0.07);
   border: none;
   border-radius: 16px;
@@ -180,7 +181,7 @@
 
 .topResultContainer {
   display: grid;
-  grid-template-columns: 380px 1fr;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
   gap: 24px;
   margin-bottom: 32px;
   margin-top: 8px;
@@ -188,7 +189,7 @@
 
 @media (max-width: 900px) {
   .topResultContainer {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -515,38 +516,6 @@
   padding: 4px 0;
 }
 
-/* Android only: room for the title on a phone. */
-@media (max-width: 600px) {
-  .appTable .trackColumnAlbum {
-    display: none;
-  }
-
-  .appTable th,
-  .appTable td {
-    padding-left: 6px;
-    padding-right: 6px;
-  }
-
-  .appTable th:first-child,
-  .appTable td:first-child {
-    width: 32px;
-  }
-
-  .appTable th:nth-child(4) {
-    width: 52px;
-  }
-
-  .appTable th:last-child {
-    width: 72px !important;
-  }
-
-  .appTable.appResults th:last-child {
-    width: 48px !important;
-    overflow: hidden;
-    font-size: 0;
-  }
-}
-
 .downloadProgress {
   display: block;
   font-size: 12px;
@@ -569,9 +538,87 @@
   min-height: 44px;
 }
 
+@media (max-height: 480px) {
+  .gridCards {
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 10px;
+  }
+
+  .card {
+    padding: 8px;
+  }
+
+  .cardImgContainer {
+    max-width: 112px;
+    margin: 0 auto 8px;
+  }
+
+  .cardTitle {
+    margin-bottom: 4px;
+  }
+
+  .artistCardLarge {
+    padding: 12px;
+    gap: 4px;
+  }
+
+  .artistCardLarge h2 {
+    font-size: 22px;
+  }
+
+  .artistArtLarge {
+    width: 80px;
+    height: 80px;
+    margin-bottom: 4px;
+  }
+}
+
 @media (max-width: 600px) {
   .gridCards.appGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
+}
+
+.searchInput, .topResultRight, .topResultLeft {
+  min-width: 0;
+}
+
+.artistCardLarge {
+  overflow-wrap: anywhere;
+}
+
+.topTracksList, .artistCardLarge {
+  height: auto;
+}
+
+@media (max-width: 600px) {
+  .topTrackItem {
+    padding-inline: 4px;
+  }
+
+  .topTrackLeft {
+    gap: 8px;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .card:hover {
+    transform: none;
+  }
+}
+
+.autocomplete {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  background: #181818;
+  border: 1px solid #282828;
+  border-radius: 8px;
+  margin-top: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  z-index: 999;
+  max-height: min(400px, 60dvh);
+  overflow-y: auto;
+  padding: 8px 0;
 }

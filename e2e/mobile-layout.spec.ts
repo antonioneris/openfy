@@ -48,7 +48,7 @@ for (const viewport of [{ width: 800, height: 360 }, { width: 915, height: 412 }
     await page.setViewportSize(viewport);
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { name: 'Olá' })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: /^(Bom dia|Boa tarde|Boa noite)$/ })).toBeInViewport();
 
     const main = await box(page, '.main-view');
     const player = await box(page, PLAYER);
@@ -66,7 +66,7 @@ for (const viewport of [{ width: 667, height: 375 }, { width: 740, height: 360 }
     await page.setViewportSize(viewport);
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { name: 'Olá' })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: /^(Bom dia|Boa tarde|Boa noite)$/ })).toBeInViewport();
 
     const main = await box(page, '.main-view');
     const player = await box(page, PLAYER);

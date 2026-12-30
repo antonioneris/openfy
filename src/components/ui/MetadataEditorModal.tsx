@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useState, useRef, useCallback } from 'react';
 import type { Track, Playlist } from '../../shared/types/track';
 import { Disc, Image, X, Save } from 'lucide-react';
@@ -125,15 +126,15 @@ export function MetadataEditorModal<T extends 'track' | 'playlist'>({
 
   const isSaveDisabled = isSaving || !title.trim() || (isTrack && !artist.trim());
 
-  return (
+  return createPortal(
     <div className="system-modal-overlay meta-editor-overlay" onClick={onClose}>
-      <div className="system-modal-container meta-editor-container" onClick={e => e.stopPropagation()}>
+      <div className="system-modal-container meta-editor-container" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
         <button className="meta-editor-close" onClick={onClose} aria-label="Fechar">
           <X size={20} />
         </button>
         <div className="system-modal-title">{isTrack ? 'Editar música' : 'Editar playlist'}</div>
 
-        <div className="meta-editor-cover" onClick={handleSelectImage}>
+        <button type="button" className="meta-editor-cover" onClick={handleSelectImage}>
           {cover ? (
             <img src={cover} alt="Capa" className="meta-editor-cover-img" />
           ) : (
@@ -145,7 +146,7 @@ export function MetadataEditorModal<T extends 'track' | 'playlist'>({
             <Image size={24} />
             <span>Alterar capa</span>
           </div>
-        </div>
+        </button>
         <input
           ref={fileInputRef}
           type="file"
@@ -193,6 +194,7 @@ export function MetadataEditorModal<T extends 'track' | 'playlist'>({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

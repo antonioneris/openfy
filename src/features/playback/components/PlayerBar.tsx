@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   Play, Pause, SkipForward, SkipBack, Shuffle, Repeat,
-  Volume2, Volume1, VolumeX, Mic2, Maximize2, PictureInPicture2, Disc, ListMusic, MoreHorizontal,
+  Volume2, Volume1, VolumeX, Mic2, Maximize2, PictureInPicture2, Disc, ListMusic,
   Cast, Tv, RefreshCw, Loader2, CheckCircle2, XCircle, MonitorPlay
 } from 'lucide-react';
-import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
+import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
+import { isElectron } from '../../../services/platformService';
 import styles from '../styles/PlayerBar.module.css';
 
 interface CastDevice {
@@ -35,14 +36,12 @@ export const PlayerBar: React.FC = () => {
     changeVolume,
     toggleShuffle,
     toggleRepeatMode,
-    triggerNativeAirPlay,
     setIsCasting,
     enterMiniPlayer
   } = useMediaLibrary();
 
   const [localVolume, setLocalVolume] = useState(volume);
   const [prevVolume, setPrevVolume] = useState(volume);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isCastOpen, setIsCastOpen] = useState(false);
   const [localIp, setLocalIp] = useState('localhost');
 
@@ -135,31 +134,6 @@ export const PlayerBar: React.FC = () => {
     }
   };
 
-  const handleCastClick = () => {
-    if (window.electronAPI?.isElectron) {
-      setIsCastOpen(true);
-      return;
-    }
-
-    const isSafariAirPlayAvailable = typeof (window as any).WebKitPlaybackTargetAvailabilityEvent !== 'undefined';
-    if (isSafariAirPlayAvailable) {
-      triggerNativeAirPlay();
-      return;
-    }
-
-    const isCastSDKAvailable = (window as any).cast && (window as any).cast.framework;
-    if (isCastSDKAvailable) {
-      try {
-        (window as any).cast.framework.CastContext.getInstance().requestSession();
-      } catch (err) {
-        console.warn("Failed to request Google Cast session:", err);
-      }
-      return;
-    }
-
-    alert("Transmissão nativa não suportada neste navegador. Para transmitir para Chromecast ou Apple TV, use o Google Chrome ou Safari.");
-  };
-
   // Format time in seconds to m:ss
   const formatTime = (time: number) => {
     if (isNaN(time) || time === Infinity) return '0:00';
@@ -241,7 +215,7 @@ export const PlayerBar: React.FC = () => {
   };
 
   return (
-    <div className={styles.playerBar} role="region" aria-label="Reprodutor de áudio">
+    <div className={styles.playerBar} hidden={currentView === 'fullscreen'} role="region" aria-label="Reprodutor de áudio">
       {/* Current Song metadata */}
       <div className={styles.trackInfo}>
         {currentTrack ? (
@@ -272,23 +246,7 @@ export const PlayerBar: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginLeft: '12px' }} onClick={(e) => e.stopPropagation()}>
-              <button 
-                className="add-to-playlist-btn"
-                onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                aria-label="Abrir opções da música atual"
-                aria-expanded={isDropdownOpen}
-                title="Opções da música atual"
-              >
-                <MoreHorizontal size={16} />
-              </button>
-              {isDropdownOpen && (
-                <TrackMenuDropdown 
-                  trackId={currentTrack.id} 
-                  onClose={() => setIsDropdownOpen(false)} 
-                />
-              )}
-            </div>
+            <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} title="Opções da música atual" />
           </>
         ) : (
           <div style={{ fontSize: '14px', color: 'var(--text-subdued)' }}>
@@ -430,10 +388,10 @@ export const PlayerBar: React.FC = () => {
           </div>
         </div>
 
-        {currentTrack && (
+        {currentTrack && isElectron() && (
           <button 
             className={`${styles.controlBtn} ${isCastOpen || castingDevice ? styles.active : ''}`} 
-            onClick={handleCastClick}
+            onClick={() => setIsCastOpen(true)}
             aria-label="Transmitir para TV ou dispositivo"
             aria-expanded={isCastOpen}
             title="Transmitir para TV / Dispositivo"
@@ -443,7 +401,7 @@ export const PlayerBar: React.FC = () => {
           </button>
         )}
 
-        {currentTrack && (
+        {currentTrack && isElectron() && (
           <button 
             className={styles.controlBtn} 
             onClick={enterMiniPlayer}
@@ -456,7 +414,7 @@ export const PlayerBar: React.FC = () => {
 
         {currentTrack && (
           <button 
-            className={styles.controlBtn} 
+            className={styles.expandBtn}
             onClick={() => setView('fullscreen')}
             aria-label="Abrir tela cheia"
             title="Tela cheia"

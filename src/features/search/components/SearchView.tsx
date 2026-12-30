@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, MoreHorizontal, Play, User, Heart, MonitorSmartphone, X } from 'lucide-react';
+import { Search, Clock, Disc, Download, Loader2, Check, AlertCircle, Play, User, Heart, MonitorSmartphone, X } from 'lucide-react';
 import type { Track } from '../../../shared/types';
 import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
-import { TrackMenuDropdown } from '../../../components/ui/TrackMenuDropdown';
+import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { isAndroid } from '../../../services/platformService';
 import { getOnlineServices, downloadLabel, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
 import type { DownloadState } from '../../../services/online';
@@ -107,7 +107,6 @@ export const SearchView: React.FC = () => {
     setYtSearchCategory: setSelectedCategory
   } = useMediaLibrary();
 
-  const [activeTrackDropdown, setActiveTrackDropdown] = useState<string | null>(null);
 
   // YouTube Music specific states
   const [isSearchingYt, setIsSearchingYt] = useState(false);
@@ -653,21 +652,7 @@ export const SearchView: React.FC = () => {
           )}
 
           {showAutocomplete && autocompleteData && ((autocompleteData.suggestions || []).length > 0 || (autocompleteData.artists || []).length > 0 || autocompleteData.playlist) && (
-            <div style={{
-              position: 'absolute',
-              top: '100%',
-              left: 0,
-              right: 0,
-              backgroundColor: '#181818',
-              border: '1px solid #282828',
-              borderRadius: '8px',
-              marginTop: '8px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-              zIndex: 999,
-              maxHeight: '400px',
-              overflowY: 'auto',
-              padding: '8px 0'
-            }}>
+            <div className={styles.autocomplete}>
               {autocompleteData.playlist && (
                 <div style={{ padding: '4px 0' }}>
                   <div style={{
@@ -866,13 +851,13 @@ export const SearchView: React.FC = () => {
             Nenhum resultado encontrado para “{normalizedQuery}”.
           </div>
         ) : (
-          <table className={inAppDownloads ? `${styles.tracksTable} ${styles.appTable}` : styles.tracksTable}>
+          <table className={`track-list ${styles.tracksTable}`}>
             <thead>
               <tr>
-                <th className={styles.trackRowNum}>#</th>
+                <th className={`track-number ${styles.trackRowNum}`}>#</th>
                 <th>Título</th>
-                <th className={styles.trackColumnAlbum}>Álbum</th>
-                <th className={styles.trackRowDuration}><Clock size={16} /></th>
+                <th className={`track-album ${styles.trackColumnAlbum}`}>Álbum</th>
+                <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
                 <th style={{ width: '85px' }}></th>
               </tr>
             </thead>
@@ -885,7 +870,7 @@ export const SearchView: React.FC = () => {
                     className={`${styles.trackRow} ${isActive ? styles.active : ''}`}
                     onClick={() => handleRowClick(track)}
                   >
-                    <td className={styles.trackRowNum} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
+                    <td className={`track-number ${styles.trackRowNum}`} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                       {isActive && isPlaying ? (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           <span className={styles.spinner} style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -895,15 +880,15 @@ export const SearchView: React.FC = () => {
                       )}
                     </td>
                     <td>
-                      <div className={styles.trackRowTitleCol}>
+                      <div className={`track-info ${styles.trackRowTitleCol}`}>
                         {track.coverArt ? (
-                          <img src={track.coverArt} alt={track.title} className={styles.trackRowArt} />
+                          <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
                         ) : (
-                          <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
+                          <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
                             <Disc size={18} color="#727272" />
                           </div>
                         )}
-                        <div className={styles.trackRowDetails}>
+                        <div className={`track-details ${styles.trackRowDetails}`}>
                           <span className={styles.trackRowTitle}>{track.title}</span>
                           <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
                             {track.artist}
@@ -911,37 +896,23 @@ export const SearchView: React.FC = () => {
                         </div>
                       </div>
                     </td>
-                    <td className={styles.trackColumnAlbum}>
+                    <td className={`track-album ${styles.trackColumnAlbum}`}>
                       <span className={styles.trackRowAlbum}>{track.album}</span>
                     </td>
-                    <td className={styles.trackRowDuration}>
+                    <td className={`track-duration ${styles.trackRowDuration}`}>
                       {formatDuration(track.duration)}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }}>
                         <button 
-                          className={styles.addToPlaylistBtn} 
+                          className={`track-favorite ${styles.addToPlaylistBtn}`}
                           onClick={() => toggleTrackFavorite(track.id)}
                           title={track.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"}
                           style={{ color: track.isFavorite ? 'var(--spotify-green)' : 'var(--text-subdued)', padding: 0 }}
                         >
                           <Heart size={16} fill={track.isFavorite ? "currentColor" : "none"} />
                         </button>
-                        <button 
-                          className={styles.addToPlaylistBtn}
-                          onClick={() => {
-                            setActiveTrackDropdown(activeTrackDropdown === track.id ? null : track.id);
-                          }}
-                          title="Opções"
-                        >
-                          <MoreHorizontal size={16} />
-                        </button>
-                        {activeTrackDropdown === track.id && (
-                          <TrackMenuDropdown 
-                            trackId={track.id} 
-                            onClose={() => setActiveTrackDropdown(null)} 
-                          />
-                        )}
+                        <TrackMenuButton trackId={track.id} />
                       </div>
                     </td>
                   </tr>
@@ -1086,13 +1057,13 @@ export const SearchView: React.FC = () => {
               {(selectedCategory === 'all' || selectedCategory === 'songs') && songsToShow.length > 0 && (
                 <div style={{ marginTop: '20px' }}>
                   {selectedCategory === 'all' && <h3 style={{ marginBottom: '16px' }}>{hasTopBlock ? 'Outras Músicas' : 'Músicas'}</h3>}
-                  <table className={inAppDownloads ? `${styles.tracksTable} ${styles.appTable} ${styles.appResults}` : styles.tracksTable}>
+                  <table className={`track-list online-results ${styles.tracksTable} ${inAppDownloads ? styles.appTable : ""}`}>
                     <thead>
                       <tr>
-                        <th className={styles.trackRowNum}>#</th>
+                        <th className={`track-number ${styles.trackRowNum}`}>#</th>
                         <th>Título</th>
-                        <th className={styles.trackColumnAlbum}>Álbum</th>
-                        <th className={styles.trackRowDuration}><Clock size={16} /></th>
+                        <th className={`track-album ${styles.trackColumnAlbum}`}>Álbum</th>
+                        <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
                         <th style={{ width: '80px', textAlign: 'center' }}>Download</th>
                       </tr>
                     </thead>
@@ -1119,7 +1090,7 @@ export const SearchView: React.FC = () => {
                             style={{ cursor: 'pointer' }}
                             onClick={() => handleYtRowClick(item)}
                           >
-                            <td className={styles.trackRowNum} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
+                            <td className={`track-number ${styles.trackRowNum}`} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
                               {isYtActive && isPlaying ? (
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                   <span className={styles.spinner} style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -1131,15 +1102,15 @@ export const SearchView: React.FC = () => {
                               )}
                             </td>
                             <td>
-                              <div className={styles.trackRowTitleCol}>
+                              <div className={`track-info ${styles.trackRowTitleCol}`}>
                                 {item.thumbnails && item.thumbnails.length > 0 ? (
-                                  <img src={item.thumbnails[0].url} alt={item.name} className={styles.trackRowArt} />
+                                  <img src={item.thumbnails[0].url} alt={item.name} className={`track-cover ${styles.trackRowArt}`} />
                                 ) : (
-                                  <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
+                                  <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
                                     <Disc size={18} color="#727272" />
                                   </div>
                                 )}
-                                <div className={styles.trackRowDetails}>
+                                <div className={`track-details ${styles.trackRowDetails}`}>
                                   <span className={styles.trackRowTitle} style={{ color: isYtActive ? 'var(--spotify-green)' : 'inherit' }}>
                                     {item.name}
                                     {isDownloaded && (
@@ -1163,10 +1134,10 @@ export const SearchView: React.FC = () => {
                                 </div>
                               </div>
                             </td>
-                            <td className={styles.trackColumnAlbum}>
+                            <td className={`track-album ${styles.trackColumnAlbum}`}>
                               <span className={styles.trackRowAlbum}>{item.album?.name || 'Singles'}</span>
                             </td>
-                            <td className={styles.trackRowDuration}>
+                            <td className={`track-duration ${styles.trackRowDuration}`}>
                               {item.duration ? formatDuration(item.duration) : '--:--'}
                             </td>
                             <td onClick={(e) => e.stopPropagation()}>

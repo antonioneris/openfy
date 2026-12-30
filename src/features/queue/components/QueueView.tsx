@@ -52,10 +52,10 @@ export const QueueView: React.FC = () => {
       <div className={styles.queueSection}>
         <h2 className={styles.queueSectionTitle}>Tocando agora</h2>
         {currentTrack ? (
-          <table className={styles.tracksTable}>
+          <table className={`track-list queue-tracks ${styles.tracksTable}`}>
             <tbody>
               <tr className={`${styles.trackRow} ${styles.active}`} onClick={togglePlay} onKeyDown={(event) => handleTrackKeyDown(event, togglePlay)} tabIndex={0} role="button" aria-label={`${isPlaying ? 'Pausar' : 'Tocar'} ${currentTrack.title}`}>
-                <td className={styles.trackRowNum} style={{ color: 'var(--spotify-green)', width: '40px' }}>
+                <td className={`track-number ${styles.trackRowNum}`} style={{ color: 'var(--spotify-green)', width: '40px' }}>
                   {isPlaying ? (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
@@ -65,15 +65,15 @@ export const QueueView: React.FC = () => {
                   )}
                 </td>
                 <td>
-                  <div className={styles.trackRowTitleCol}>
+                  <div className={`track-info ${styles.trackRowTitleCol}`}>
                     {currentTrack.coverArt ? (
-                      <img src={currentTrack.coverArt} alt={currentTrack.title} className={styles.trackRowArt} />
+                      <img src={currentTrack.coverArt} alt={currentTrack.title} className={`track-cover ${styles.trackRowArt}`} />
                     ) : (
-                      <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
+                      <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
                         <Disc size={18} color="#727272" />
                       </div>
                     )}
-                    <div className={styles.trackRowDetails}>
+                    <div className={`track-details ${styles.trackRowDetails}`}>
                       <span className={styles.trackRowTitle}>{currentTrack.title}</span>
                       <span className={styles.trackRowArtist} style={{ color: 'var(--spotify-green)' }}>
                         {currentTrack.artist}
@@ -81,10 +81,10 @@ export const QueueView: React.FC = () => {
                     </div>
                   </div>
                 </td>
-                <td className={styles.trackColumnAlbum}>
+                <td className={`track-album ${styles.trackColumnAlbum}`}>
                   <span className={styles.trackRowAlbum}>{currentTrack.album}</span>
                 </td>
-                <td className={styles.trackRowDuration}>
+                <td className={`track-duration ${styles.trackRowDuration}`}>
                   {formatDuration(currentTrack.duration)}
                 </td>
                 <td className={styles.trackRowActions}></td>
@@ -106,13 +106,13 @@ export const QueueView: React.FC = () => {
             Sua fila está vazia. Adicione músicas à fila a partir do menu "..." das faixas.
           </div>
         ) : (
-          <table className={styles.tracksTable}>
+          <table className={`track-list queue-tracks ${styles.tracksTable}`}>
             <thead>
               <tr>
-                <th className={styles.trackRowNum}>#</th>
+                <th className={`track-number ${styles.trackRowNum}`}>#</th>
                 <th>Título</th>
-                <th className={styles.trackColumnAlbum}>Álbum</th>
-                <th className={styles.trackRowDuration}><Clock size={16} /></th>
+                <th className={`track-album ${styles.trackColumnAlbum}`}>Álbum</th>
+                <th className={`track-duration ${styles.trackRowDuration}`}><Clock size={16} /></th>
                 <th className={styles.trackRowActions}>Ações</th>
               </tr>
             </thead>
@@ -131,26 +131,26 @@ export const QueueView: React.FC = () => {
                     role="button"
                     aria-label={`Tocar ${track.title}, de ${track.artist}`}
                   >
-                    <td className={styles.trackRowNum}>{relativeIdx + 1}</td>
+                    <td className={`track-number ${styles.trackRowNum}`}>{relativeIdx + 1}</td>
                     <td>
-                      <div className={styles.trackRowTitleCol}>
+                      <div className={`track-info ${styles.trackRowTitleCol}`}>
                         {track.coverArt ? (
-                          <img src={track.coverArt} alt={track.title} className={styles.trackRowArt} />
+                          <img src={track.coverArt} alt={track.title} className={`track-cover ${styles.trackRowArt}`} />
                         ) : (
-                          <div className={styles.trackRowArt} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
+                          <div className={`track-cover ${styles.trackRowArt}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
                             <Disc size={18} color="#727272" />
                           </div>
                         )}
-                        <div className={styles.trackRowDetails}>
+                        <div className={`track-details ${styles.trackRowDetails}`}>
                           <span className={styles.trackRowTitle}>{track.title}</span>
                           <span className={styles.trackRowArtist}>{track.artist}</span>
                         </div>
                       </div>
                     </td>
-                    <td className={styles.trackColumnAlbum}>
+                    <td className={`track-album ${styles.trackColumnAlbum}`}>
                       <span className={styles.trackRowAlbum}>{track.album}</span>
                     </td>
-                    <td className={styles.trackRowDuration}>
+                    <td className={`track-duration ${styles.trackRowDuration}`}>
                       {formatDuration(track.duration)}
                     </td>
                     <td className={styles.trackRowActions} onClick={(e) => e.stopPropagation()}>

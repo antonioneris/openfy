@@ -1,7 +1,11 @@
 .meta-editor-container {
   width: 480px;
-  max-height: 90vh;
+  max-height: 100%;
   overflow-y: auto;
+}
+
+.meta-editor-container .system-modal-title {
+  padding-right: 48px;
 }
 
 .meta-editor-close {
@@ -24,7 +28,11 @@
 }
 
 .meta-editor-cover {
+  display: block;
+  padding: 0;
+  border: none;
   position: relative;
+  flex-shrink: 0;
   width: 160px;
   height: 160px;
   margin: 0 auto 24px;
@@ -114,5 +122,22 @@
 
   .meta-editor-row {
     grid-template-columns: 1fr;
+  }
+}
+
+.meta-editor-container > * {
+  flex-shrink: 0;
+}
+
+.meta-editor-row > div {
+  min-width: 0;
+}
+
+@media (any-pointer: coarse) {
+  .meta-editor-cover-overlay {
+    opacity: 1;
+    background: linear-gradient(transparent, rgb(0 0 0 / 80%));
+    justify-content: flex-end;
+    padding-bottom: 8px;
   }
 }

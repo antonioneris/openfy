@@ -64,6 +64,10 @@
 }
 
 .libraryTitle {
+  background: none;
+  color: inherit;
+  border: none;
+  padding: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -218,6 +222,7 @@
 }
 
 .filterPill {
+  flex-shrink: 0;
   background-color: rgba(255, 255, 255, 0.07);
   border: none;
   border-radius: 16px;
@@ -317,7 +322,7 @@
 }
 
 /* Landscape collapsed sidebar styles */
-@media (min-width: 768.02px) and (max-width: 960px) and (orientation: landscape) and (max-height: 800px) {
+@media (min-width: 768.02px) and (max-width: 960px) {
   .sidebar {
     width: 72px;
     padding: 6px;
@@ -325,7 +330,7 @@
   }
 
   .sidebarSection {
-    padding: 8px;
+    padding: 4px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -333,8 +338,6 @@
 
   /* Hide all sidebar text labels and containers */
   .sidebar span,
-  .folderName,
-  .folderCount,
   .librarySearchContainer,
   .filterPillsContainer,
   .createDropdown {
@@ -342,7 +345,7 @@
   }
 
   .sidebarNav {
-    gap: 8px;
+    gap: 4px;
     align-items: center;
   }
 
@@ -352,13 +355,21 @@
     padding: 12px;
     font-size: 0;
     border-radius: 12px;
-    width: 52px;
-    height: 52px;
+    width: 44px;
+    height: 44px;
   }
 
   .navItem svg {
     width: 24px;
     height: 24px;
+  }
+
+  .librarySection {
+    flex-shrink: 0;
+  }
+
+  .sidebar {
+    overflow-y: auto;
   }
 
   .libraryHeader {
@@ -367,6 +378,8 @@
   }
 
   .libraryTitle {
+    width: 44px;
+    height: 44px;
     justify-content: center;
     gap: 0;
     font-size: 0;
@@ -382,33 +395,9 @@
   }
 
   .libraryContent {
-    gap: 4px;
-  }
-
-  /* Make sidebar list items icon-only */
-  .folderItem {
-    padding: 6px;
-    justify-content: center;
-  }
-
-  .folderInfo {
-    gap: 0;
-    justify-content: center;
-  }
-
-  .folderInfo > div {
     display: none;
   }
 
-  .libraryAvatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 6px;
-  }
-
-  .libraryAvatar.artist {
-    border-radius: 50%;
-  }
 }
 
 /* Mobile hide sidebar */
@@ -433,3 +422,21 @@
   100% { transform: translateX(350%); }
 }
 
+
+.libraryContent {
+  min-height: 0;
+}
+
+.librarySearchInput {
+  min-width: 0;
+}
+
+.folderItem:focus-within .deleteBtn {
+  opacity: 1;
+}
+
+@media (any-pointer: coarse) {
+  .deleteBtn {
+    opacity: 1;
+  }
+}

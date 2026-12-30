@@ -10,7 +10,28 @@ import { recordFirstContentMetric } from './services/performanceMetrics'
 
 function AppContent() {
   const [electronClass, setElectronClass] = useState('');
-  const { isMiniPlayer } = useMediaLibrary();
+  const { isMiniPlayer, currentView } = useMediaLibrary();
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      const root = document.documentElement;
+      root.style.setProperty('--visible-height', viewport.height + 'px');
+      root.style.setProperty('--visible-top', viewport.offsetTop + 'px');
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest('.system-modal-container')) {
+        active.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, []);
 
   useEffect(() => {
     if (window.electronAPI?.isElectron) {
@@ -34,10 +55,10 @@ function AppContent() {
   return (
     <div className={`app-container ${electronClass}`}>
       {window.electronAPI?.isElectron && <div className="electron-titlebar" />}
-      <Sidebar />
+      {currentView !== 'fullscreen' && <Sidebar />}
       <MainContent />
       <PlayerBar />
-      <BottomNav />
+      {currentView !== 'fullscreen' && <BottomNav />}
     </div>
   );
 }

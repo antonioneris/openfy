@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   Disc, X, Play, Pause, SkipForward, SkipBack, 
-  Shuffle, Repeat, Volume2, VolumeX, Tv, Wifi
+  Shuffle, Repeat, Volume2, VolumeX, Heart, Mic2, ListMusic
 } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
+import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
+import { isElectron } from '../../../services/platformService';
 import styles from '../styles/FullscreenView.module.css';
 
 export const FullscreenView: React.FC = () => {
@@ -14,6 +16,8 @@ export const FullscreenView: React.FC = () => {
     lyrics,
     seek,
     setView,
+    goBack,
+    toggleTrackFavorite,
     isPlaying,
     volume,
     isShuffle,
@@ -29,15 +33,7 @@ export const FullscreenView: React.FC = () => {
 
   const [bgColor, setBgColor] = useState('rgb(18, 18, 18)');
   const [prevVolume, setPrevVolume] = useState(1);
-  const [isCastOpen, setIsCastOpen] = useState(false);
-  const [localIp, setLocalIp] = useState('localhost');
-
-  useEffect(() => {
-    if (window.electronAPI?.getLocalIp) {
-      window.electronAPI.getLocalIp().then(setLocalIp);
-    }
-  }, []);
-
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   // Extract cover art color and set it as background
   useEffect(() => {
@@ -50,24 +46,31 @@ export const FullscreenView: React.FC = () => {
     }
   }, [currentTrack]);
 
-  // Request browser fullscreen when view mounts
   useEffect(() => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(err => {
-        console.warn("Navegador impediu a ativação de tela cheia automática:", err);
-      });
-    }
+    if (!isElectron() || document.fullscreenElement) return;
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    return () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(console.error);
+    };
   }, []);
 
   const handleExit = () => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(console.error);
-    }
-    setView('home');
+    goBack();
   };
 
-  const handleDoubleClick = () => {
-    handleExit();
+  const handleTouchStart = (event: React.TouchEvent) => {
+    const touch = event.touches[0];
+    const blocked = (event.target as Element).closest('button, input, dialog, .' + styles.fullscreenLyricsScroll);
+    touchStart.current = blocked || event.touches.length !== 1 ? null : { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (event: React.TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    const distance = touch.clientY - start.y;
+    if (distance > 72 && distance > Math.abs(touch.clientX - start.x)) handleExit();
   };
 
   // Find the active lyric index based on current playback time
@@ -118,7 +121,11 @@ export const FullscreenView: React.FC = () => {
     <div 
       className={`${styles.fullscreenTvContainer} ${hasLyrics ? styles.splitLayout : styles.centerLayout}`}
       style={{ backgroundColor: bgColor, '--dominant-color': bgColor } as React.CSSProperties}
-      onDoubleClick={handleDoubleClick}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      onDoubleClick={event => {
+        if (!(event.target as Element).closest('button, input, dialog')) handleExit();
+      }}
     >
       {/* Ambient glassmorphic blobs for fluid dynamic background */}
       <div className={styles.fullscreenAmbientBg}>
@@ -126,21 +133,31 @@ export const FullscreenView: React.FC = () => {
         <div className={`${styles.blob} ${styles.blob2}`} />
         <div className={`${styles.blob} ${styles.blob3}`} />
       </div>
-      {/* Top right buttons */}
-      <div className="fullscreen-top-actions visible" style={{
-        position: 'absolute',
-        top: '24px',
-        right: '24px',
-        display: 'flex',
-        gap: '12px',
-        zIndex: 100
-      }}>
+      <div className={styles.fullscreenTopActions}>
+        {currentTrack && (
+          <>
+            <button
+              className={styles.fullscreenIconBtn}
+              onClick={() => toggleTrackFavorite(currentTrack.id)}
+              aria-label={currentTrack.isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              aria-pressed={currentTrack.isFavorite}
+            >
+              <Heart size={20} fill={currentTrack.isFavorite ? 'currentColor' : 'none'} />
+            </button>
+            <button className={styles.fullscreenIconBtn} onClick={() => setView('lyrics')} aria-label="Mostrar letras da música">
+              <Mic2 size={20} />
+            </button>
+            <button className={styles.fullscreenIconBtn} onClick={() => setView('queue')} aria-label="Mostrar fila de reprodução">
+              <ListMusic size={20} />
+            </button>
+            <TrackMenuButton key={currentTrack.id} trackId={currentTrack.id} className={styles.fullscreenIconBtn} title="Opções da música atual" />
+          </>
+        )}
         <button 
           className={styles.fullscreenCloseBtn}
           onClick={handleExit} 
           aria-label="Sair da tela cheia"
           title="Sair da tela cheia (ou dê duplo clique)"
-          style={{ position: 'static' }}
         >
           <X size={24} />
         </button>
@@ -271,78 +288,6 @@ export const FullscreenView: React.FC = () => {
             </div>
           </div>
         </div>
-        {isCastOpen && (
-          <div className="system-modal-overlay" style={{ zIndex: 9999 }} onClick={() => setIsCastOpen(false)}>
-            <div className="system-modal-container" style={{ maxWidth: '480px', padding: '24px', background: '#181818', border: '1px solid #282828' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <div className="system-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                  <Tv size={24} color="var(--spotify-green)" />
-                  <span>Transmitir para TV / Dispositivo</span>
-                </div>
-                <button 
-                  onClick={() => setIsCastOpen(false)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-subdued)', cursor: 'pointer', fontSize: '18px' }}
-                >
-                  ✕
-                </button>
-              </div>
-              
-              <div className="system-modal-message" style={{ marginBottom: '20px', fontSize: '14.5px', textAlign: 'left', color: 'var(--text-subdued)', lineHeight: '1.4' }}>
-                O aplicativo desktop não possui acesso aos menus proprietários de transmissão de rede. Para usar o Chromecast ou Apple TV nativos, abra esta tela em seu navegador padrão de internet:
-              </div>
-
-              <button
-                className="system-modal-btn primary"
-                style={{
-                  width: '100%',
-                  marginBottom: '20px',
-                  backgroundColor: 'var(--spotify-green)',
-                  color: 'black',
-                  fontWeight: 'bold',
-                  padding: '12px',
-                  borderRadius: '4px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-                onClick={() => {
-                  window.electronAPI?.openExternal(`http://${localIp}:8083/cast`);
-                  setIsCastOpen(false);
-                }}
-              >
-                Abrir no Navegador do Sistema (Recomendado)
-              </button>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--spotify-green)', fontWeight: 'bold', fontSize: '13px', marginBottom: '12px' }}>
-                <Wifi size={16} />
-                <span>Alternativa: Conectar via Link do Dispositivo</span>
-              </div>
-
-              <div style={{
-                background: '#121212',
-                padding: '12px',
-                borderRadius: '6px',
-                fontFamily: 'monospace',
-                fontSize: '15px',
-                color: '#ffffff',
-                border: '1px solid #282828',
-                textAlign: 'center',
-                userSelect: 'all',
-                wordBreak: 'break-all',
-                fontWeight: 'bold',
-                marginBottom: '20px'
-              }}>
-                http://{localIp}:8083/cast
-              </div>
-
-              <div style={{ textAlign: 'left', fontSize: '12.5px', color: 'var(--text-subdued)', lineHeight: '1.5' }}>
-                <strong style={{ color: '#ffffff', display: 'block', marginBottom: '6px' }}>Instruções:</strong>
-                <ul style={{ paddingLeft: '18px', margin: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <li>Abra o link no navegador da sua TV ou dispositivo e controle a música pelo aplicativo.</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

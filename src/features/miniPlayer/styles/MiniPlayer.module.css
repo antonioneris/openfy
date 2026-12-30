@@ -72,8 +72,15 @@
   -webkit-app-region: no-drag;
 }
 
+.coverWrapper:focus-within .restoreOverlayBtn,
 .coverWrapper:hover .restoreOverlayBtn {
   opacity: 1;
+}
+
+@media (any-pointer: coarse) {
+  .restoreOverlayBtn {
+    opacity: 1;
+  }
 }
 
 .restoreOverlayBtn:hover {

@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { 
-  FolderPlus, Disc, Play, Settings, Folder, Heart, 
-  Clock, Music, User, Download, Loader2, Check, Bell, RotateCw
-} from 'lucide-react';
+import { FolderPlus, Disc, Play, Settings, Folder, Heart, Clock, Music, User, Loader2, ListMusic } from 'lucide-react';
 import type { Track } from '../../../shared/types';
-import { isAndroid } from '../../../services/platformService';
-import { getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
+import { buildRecommendations } from '../../../utils/recommendations';
+import { Cover, RecommendationShelf } from './HomeShelf';
+import { DiscoveryShelf } from './DiscoveryShelf';
+import { discoverDesktop } from '../discovery';
+import { MixtapeShelf } from './MixtapeShelf';
+import { isAndroid, isElectron } from '../../../services/platformService';
 import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/HomeView.module.css';
 
@@ -22,8 +23,6 @@ export const HomeView: React.FC = () => {
     scanLocalFolder, pickSongs,
     toggleTrackFavorite,
     checkPermissionsAndReload,
-    showAlert,
-    showConfirm,
     libraryStatus,
     reauthorizeLibraryFolder,
     cancelLibraryScan
@@ -34,194 +33,56 @@ export const HomeView: React.FC = () => {
   ];
 
   const [activeCategory, setActiveCategory] = useState<string>("Tudo");
-  const [recommendedPlaylists, setRecommendedPlaylists] = useState<any[]>([]);
-  const [isSearchingPlaylists, setIsSearchingPlaylists] = useState(false);
-  const [recGenre, setRecGenre] = useState('');
+  const [visibleCount, setVisibleCount] = useState(60);
+  const [now, setNow] = useState(Date.now);
+  const [refresh, setRefresh] = useState(0);
+  const desktopRequest = useRef<ReturnType<typeof discoverDesktop> | null>(null);
+  const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof discoverDesktop>>>();
 
-  // YouTube Recommendations state
-  const [ytRecs, setYtRecs] = useState<any[]>([]);
-  const [recArtist, setRecArtist] = useState<string>('');
-  const [isSearchingRecs, setIsSearchingRecs] = useState(false);
-  const [downloadStatuses, setDownloadStatuses] = useState<{ [key: string]: 'idle' | 'downloading' | 'completed' | 'error' }>({});
-
-  const lastFetchedArtistRef = useRef<string>('');
-  const recsLoadedRef = useRef(false);
-
-  const refreshRecommendations = async () => {
-    if (tracks.length === 0 || !window.electronAPI?.searchYouTubeMusic) return;
-
-    // 1. Refresh Smart Mixtapes (Clear cache and regenerate)
-    localStorage.removeItem('spotify_home_mixes');
-    localStorage.removeItem('spotify_home_mixes_timestamp');
-    const freshMixes = getSmartMixtapes();
-    setMixtapes(freshMixes);
-
-    // 2. Fetch YouTube song recommendations based on a random top artist (from top 5)
-    const artistScores: { [key: string]: number } = {};
-    tracks.forEach(t => {
-      const art = t.artist;
-      if (art && art !== 'Artista Desconhecido') {
-        const score = (t.playCount || 0) * 3 + (t.isFavorite ? 10 : 0) + 1;
-        artistScores[art] = (artistScores[art] || 0) + score;
-      }
-    });
-
-    const topArtistsList = Object.entries(artistScores)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(entry => entry[0]);
-
-    if (topArtistsList.length > 0) {
-      const randomArtist = topArtistsList[Math.floor(Math.random() * topArtistsList.length)];
-      setRecArtist(randomArtist);
-      lastFetchedArtistRef.current = randomArtist;
-      fetchYtRecommendations(randomArtist);
-    }
-
-    // 3. Fetch recommended playlists based on a random favorite genre (from top 3)
-    const genreCounts: { [key: string]: number } = {};
-    tracks.forEach(t => {
-      if (t.genre) {
-        const parts = t.genre.split(',').map(g => g.trim());
-        parts.forEach(p => {
-          if (p && p.toLowerCase() !== 'gênero desconhecido' && p.toLowerCase() !== 'unknown') {
-            const weight = (t.playCount || 0) * 2 + (t.isFavorite ? 5 : 0) + 1;
-            genreCounts[p] = (genreCounts[p] || 0) + weight;
-          }
-        });
-      }
-    });
-
-    const topGenresList = Object.entries(genreCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(entry => entry[0]);
-
-    const selectedGenre = topGenresList.length > 0
-      ? topGenresList[Math.floor(Math.random() * topGenresList.length)]
-      : '';
-
-    const query = selectedGenre ? `${selectedGenre} Spotify Playlist` : "Spotify Playlist Hits";
-    setRecGenre(selectedGenre || "Hits do Momento");
-
-    setIsSearchingPlaylists(true);
-    try {
-      const results = await window.electronAPI.searchYouTubeMusic(query);
-      if (results && results.playlists && results.playlists.length > 0) {
-        setRecommendedPlaylists(results.playlists.slice(0, 5));
-      } else {
-        setRecommendedPlaylists([]);
-      }
-    } catch (err) {
-      console.error('Failed to search recommended playlists:', err);
-    } finally {
-      setIsSearchingPlaylists(false);
-    }
-  };
-
-  // Background YouTube recommendation search based on user taste (initial load)
   useEffect(() => {
-    if (tracks.length === 0 || recsLoadedRef.current || !window.electronAPI?.searchYouTubeMusic) return;
-    recsLoadedRef.current = true;
-    refreshRecommendations();
+    if (!isElectron() || !tracks.length || !navigator.onLine) return;
+    // Reuse the initial search when switching categories or replaying effects in Strict Mode.
+    desktopRequest.current ??= discoverDesktop(tracks);
+    const request = desktopRequest.current;
+    void request.then(result => {
+      if (desktopRequest.current === request) setRecommendations(result);
+    });
   }, [tracks]);
 
-  const fetchYtRecommendations = async (artist: string) => {
-    setIsSearchingRecs(true);
-    try {
-      const res = await window.electronAPI!.searchYouTubeMusic(artist);
-      if (res && res.songs) {
-        // Filter out songs already in local library
-        const filtered = res.songs.filter((song: any) => {
-          return !tracks.some(t => getYouTubeIdFromTrack(t) === song.videoId);
-        });
-        setYtRecs(filtered.slice(0, 6)); // show top 6 recommended songs
-      }
-    } catch (err) {
-      console.warn('Failed to load YouTube recommendations for Home:', err);
-    } finally {
-      setIsSearchingRecs(false);
-    }
+  const refreshDesktop = async () => {
+    setRefresh(value => value + 1);
+    desktopRequest.current = discoverDesktop(tracks);
+    setRecommendations(await desktopRequest.current);
   };
 
-  const handleRecClick = async (item: any) => {
-    const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
-    if (localMatch) {
-      playTrack(localMatch, [localMatch]);
-    } else {
-      const confirmed = await showConfirm(
-        'Baixar e Ouvir',
-        `A música "${item.name}" não está na sua biblioteca. Deseja fazer o download e reproduzi-la agora?`
-      );
-      if (confirmed) {
-        handleDownload(item, true);
-      }
-    }
-  };
+  useEffect(() => {
+    const timer = setTimeout(() => setNow(Date.now()), 3600000 - now % 3600000);
+    return () => clearTimeout(timer);
+  }, [now]);
+  const hour = new Date(now).getHours();
+  const greeting = hour < 5 || hour >= 18 ? 'Boa noite' : hour < 12 ? 'Bom dia' : 'Boa tarde';
+  const sections = useMemo(() => buildRecommendations(tracks, {
+    now: Math.max(now, new Date().getTime()),
+    seed: 0,
+  }), [tracks, now]);
+  const byId = useMemo(() => new Map(tracks.map(track => [track.id, track])), [tracks]);
+  const { favoritesTracks, mostPlayedTracks, recentlyPlayedTracks, recentlyAdded } = useMemo(() => ({
+    favoritesTracks: tracks.filter(track => track.isFavorite),
+    mostPlayedTracks: tracks.filter(track => (track.playCount || 0) > 0)
+      .sort((a, b) => (b.playCount || 0) - (a.playCount || 0)),
+    recentlyPlayedTracks: tracks.filter(track => (track.lastPlayed || 0) > 0)
+      .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0)),
+    recentlyAdded: [...tracks].sort((a, b) => b.lastModified - a.lastModified).slice(0, 20),
+  }), [tracks]);
+  const listenAgain = recentlyPlayedTracks.length ? recentlyPlayedTracks : recentlyAdded;
+  const playlistCards = useMemo(() => playlists.map(playlist => {
+    const songs = playlist.trackIds.map(id => byId.get(id)).filter((track): track is Track => !!track);
+    const lastPlayed = songs.reduce((last, track) => Math.max(last, track.lastPlayed || 0), 0);
+    return { playlist, songs, lastPlayed, cover: playlist.coverUrl || songs.find(track => track.coverArt)?.coverArt };
+  }).reverse().sort((a, b) => b.lastPlayed - a.lastPlayed), [playlists, byId]);
 
-  const handleDownload = async (item: any, autoPlay: boolean = false) => {
-    // Check if it already exists in the library
-    const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
-    if (localMatch) {
-      showAlert('Música Já Baixada', `A música "${item.name}" já está na sua biblioteca.`);
-      setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'completed' }));
-      return;
-    }
-
-    const downloadDir = folders[0] || '';
-    if (!downloadDir || downloadDir.trim() === '') {
-      showAlert(
-        'Pasta de Biblioteca Necessária', 
-        'Por favor, vá em Configurações e adicione pelo menos uma Pasta da Biblioteca antes de iniciar.'
-      );
-      return;
-    }
-
-    setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'downloading' }));
-
-    try {
-      const response = await window.electronAPI!.downloadSong({
-        id: item.videoId,
-        title: item.name,
-        artist: item.artist?.name || 'Artista Desconhecido',
-        album: item.album?.name || 'Singles',
-        coverUrl: item.thumbnails && item.thumbnails.length > 0 ? item.thumbnails[item.thumbnails.length - 1].url : '',
-        duration: item.duration || null,
-        downloadDir: downloadDir
-      });
-
-      if (response && response.status === 'success') {
-        setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'completed' }));
-        // Trigger library scan
-        await checkPermissionsAndReload();
-
-        if (autoPlay) {
-          setTimeout(async () => {
-            const freshTracks = await loadCachedLibrary();
-            const matchingTrack = freshTracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
-            if (matchingTrack) {
-              playTrack(matchingTrack, [matchingTrack]);
-            }
-          }, 1200);
-        }
-      } else {
-        setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'error' }));
-        showAlert('Erro no Download', 'Ocorreu um problema desconhecido durante o download.');
-      }
-    } catch (err: any) {
-      console.error('Download error:', err);
-      setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'error' }));
-      showAlert(
-        'Erro no Download',
-        `Não foi possível concluir o download da música. Verifique a conexão e reabra o aplicativo para preparar os componentes do player.\n\nErro: ${err.message || err}`
-      );
-    }
-  };
-
-  // Group tracks by album
-  const getAlbums = () => {
-    const albumMap: { [key: string]: { title: string; artist: string; coverArt?: string; tracks: Track[] } } = {};
-    
+  const albums = useMemo(() => {
+    const albumMap: Record<string, { title: string; artist: string; coverArt?: string; tracks: Track[] }> = Object.create(null);
     tracks.forEach(track => {
       const key = `${track.album.toLowerCase()}_${track.artist.toLowerCase()}`;
       if (!albumMap[key]) {
@@ -239,13 +100,10 @@ export const HomeView: React.FC = () => {
     });
 
     return Object.values(albumMap);
-  };
+  }, [tracks]);
 
-  const albums = getAlbums();
-
-  // Group tracks by artist
-  const getArtists = () => {
-    const artistMap: { [key: string]: { name: string; coverArt?: string; count: number; tracks: Track[] } } = {};
+  const artists = useMemo(() => {
+    const artistMap: Record<string, { name: string; coverArt?: string; count: number; tracks: Track[] }> = Object.create(null);
     tracks.forEach(track => {
       const key = track.artist.toLowerCase();
       if (!artistMap[key]) {
@@ -263,13 +121,10 @@ export const HomeView: React.FC = () => {
       artistMap[key].tracks.push(track);
     });
     return Object.values(artistMap).sort((a, b) => b.count - a.count);
-  };
+  }, [tracks]);
 
-  const artists = getArtists();
-
-  // Group tracks by genre
-  const getGenres = () => {
-    const genreMap: { [key: string]: { name: string; count: number; tracks: Track[] } } = {};
+  const genres = useMemo(() => {
+    const genreMap: Record<string, { name: string; count: number; tracks: Track[] }> = Object.create(null);
     tracks.forEach(track => {
       const genreStr = track.genre || 'Gênero Desconhecido';
       const genresList = genreStr.split(',').map(g => g.trim());
@@ -288,9 +143,7 @@ export const HomeView: React.FC = () => {
       });
     });
     return Object.values(genreMap).sort((a, b) => b.count - a.count);
-  };
-
-  const genres = getGenres();
+  }, [tracks]);
 
 
   const handlePlayCollection = (e: React.MouseEvent, collectionTracks: Track[]) => {
@@ -300,178 +153,10 @@ export const HomeView: React.FC = () => {
     }
   };
 
-  // Dynamic Smart Mixtapes generator based on local database statistics
-  const getSmartMixtapes = () => {
-    if (tracks.length === 0) return [];
-    
-    // 1. Supermix: favorites + highly played
-    const favorites = tracks.filter(t => t.isFavorite);
-    const highlyPlayed = [...tracks].sort((a, b) => (b.playCount || 0) - (a.playCount || 0)).slice(0, 15);
-    const supermixTracks = Array.from(new Set([...favorites, ...highlyPlayed])).slice(0, 30);
-    
-    // 2. Mix Descobertas: 0 or very low play count
-    const unplayed = tracks.filter(t => !t.playCount || t.playCount === 0);
-    const discoveryTracks = unplayed.length > 0 
-      ? unplayed.sort(() => 0.5 - Math.random()).slice(0, 20)
-      : tracks.sort(() => 0.5 - Math.random()).slice(0, 20);
-      
-    // 3. Mix Energético: Upbeat genres
-    const upbeatGenres = ['rock', 'metal', 'pop', 'dance', 'electronic', 'grunge', 'industrial', 'punk', 'alternative'];
-    const energeticTracks = tracks.filter(t => {
-      const g = (t.genre || '').toLowerCase();
-      return upbeatGenres.some(genre => g.includes(genre));
-    }).sort(() => 0.5 - Math.random()).slice(0, 20);
-    
-    // 4. Mix Relax: Chill genres
-    const chillGenres = ['acoustic', 'jazz', 'classical', 'folk', 'blues', 'chill', 'ambient', 'soft', 'indie', 'soul'];
-    const relaxTracks = tracks.filter(t => {
-      const g = (t.genre || '').toLowerCase();
-      return chillGenres.some(genre => g.includes(genre));
-    }).sort(() => 0.5 - Math.random()).slice(0, 20);
-
-    // 5. Mix de Gênero Favorito
-    const genreCounts: { [key: string]: number } = {};
-    tracks.forEach(t => {
-      if (t.genre) {
-        const parts = t.genre.split(',').map(g => g.trim());
-        parts.forEach(p => {
-          if (p) genreCounts[p] = (genreCounts[p] || 0) + 1;
-        });
-      }
-    });
-    const topGenre = Object.entries(genreCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
-    const topGenreTracks = topGenre
-      ? tracks.filter(t => (t.genre || '').includes(topGenre)).sort(() => 0.5 - Math.random()).slice(0, 20)
-      : [];
-
-    const list = [
-      { name: "Minha Supermix", desc: "Suas músicas favoritas e mais ouvidas em um só lugar.", tracks: supermixTracks.length > 0 ? supermixTracks : tracks.slice(0, 20) },
-      { name: "Mix Descobertas", desc: "Músicas que você ainda não ouviu ou ouviu pouco.", tracks: discoveryTracks },
-    ];
-
-    if (energeticTracks.length >= 3) {
-      list.push({ name: "Mix Energético", desc: "Músicas animadas da sua biblioteca para te dar energia.", tracks: energeticTracks });
-    }
-    if (relaxTracks.length >= 3) {
-      list.push({ name: "Mix Relax", desc: "Músicas tranquilas e relaxantes para focar ou relaxar.", tracks: relaxTracks });
-    }
-    if (topGenreTracks.length >= 3 && topGenre) {
-      list.push({ name: `Mix de ${topGenre}`, desc: `Uma seleção especial do seu gênero favorito: ${topGenre}.`, tracks: topGenreTracks });
-    }
-
-    // Decade-based mixes
-    const decades: { [key: number]: Track[] } = {};
-    tracks.forEach(t => {
-      if (t.year && t.year > 1900) {
-        const decade = Math.floor(t.year / 10) * 10;
-        if (!decades[decade]) decades[decade] = [];
-        decades[decade].push(t);
-      }
-    });
-
-    Object.entries(decades).forEach(([decStr, tList]) => {
-      if (tList.length >= 3) {
-        list.push({
-          name: `Mix Anos ${decStr.slice(2)}`,
-          desc: `Relembre o melhor dos anos ${decStr} da sua biblioteca.`,
-          tracks: tList.sort(() => 0.5 - Math.random()).slice(0, 20)
-        });
-      }
-    });
-
-    // Fill up to 6 mixes if still short
-    let mixNum = 1;
-    while (list.length < 6) {
-      list.push({
-        name: `Minha Mix 0${mixNum}`,
-        desc: `Uma combinação personalizada de faixas da sua biblioteca.`,
-        tracks: tracks.sort(() => 0.5 - Math.random()).slice(0, 15)
-      });
-      mixNum++;
-    }
-
-    return list.slice(0, 6);
-  };
-
-  const [mixtapes, setMixtapes] = useState<{ name: string; desc: string; tracks: Track[] }[]>([]);
-
-  useEffect(() => {
-    if (tracks.length === 0) return;
-
-    const CACHE_KEY = 'spotify_home_mixes';
-    const CACHE_TIME_KEY = 'spotify_home_mixes_timestamp';
-    const cacheTime = localStorage.getItem(CACHE_TIME_KEY);
-    const cacheData = localStorage.getItem(CACHE_KEY);
-
-    let useCache = false;
-    if (cacheTime && cacheData) {
-      const timestamp = parseInt(cacheTime, 10);
-      if (Date.now() - timestamp < 24 * 3600 * 1000) {
-        useCache = true;
-      }
-    }
-
-    if (useCache && cacheData) {
-      try {
-        const parsed = JSON.parse(cacheData) as { name: string; desc: string; trackIds: string[] }[];
-        const reconstructed = parsed.map(mix => ({
-          name: mix.name,
-          desc: mix.desc,
-          tracks: mix.trackIds
-            .map(id => tracks.find(t => t.id === id))
-            .filter((t): t is Track => !!t)
-        })).filter(mix => mix.tracks.length > 0);
-
-        if (reconstructed.length >= 2) {
-          setMixtapes(reconstructed);
-          return;
-        }
-      } catch (e) {
-        console.warn("Error restoring mixtapes cache:", e);
-      }
-    }
-
-    // Generate fresh and cache
-    const freshMixes = getSmartMixtapes();
-    setMixtapes(freshMixes);
-
-    try {
-      const toCache = freshMixes.map(mix => ({
-        name: mix.name,
-        desc: mix.desc,
-        trackIds: mix.tracks.map(t => t.id)
-      }));
-      localStorage.setItem(CACHE_KEY, JSON.stringify(toCache));
-      localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-    } catch (e) {
-      console.warn("Error saving mixtapes cache:", e);
-    }
-  }, [tracks]);
-
-  // Helper to render 2x2 cover collage for mixtape cards
-  const renderMixtapeCover = (mixTracks: Track[], fallbackName: string) => {
-    const uniqueCovers = Array.from(new Set(mixTracks.map(t => t.coverArt).filter(Boolean))) as string[];
-    
-    if (uniqueCovers.length >= 4) {
-      return (
-        <div className={styles.mixtapeCoverGrid}>
-          {uniqueCovers.slice(0, 4).map((cover, i) => (
-            <img key={i} src={cover} className={styles.mixtapeCoverGridItem} alt="" />
-          ))}
-        </div>
-      );
-    }
-    
-    if (uniqueCovers.length > 0) {
-      return <img src={uniqueCovers[0]} className={styles.cardImg} alt={fallbackName} />;
-    }
-
-    return (
-      <div className={`${styles.cardImg} ${styles.mixtapeFallbackGradient}`}>
-        <span>{fallbackName.replace("Minha ", "")}</span>
-      </div>
-    );
-  };
+  const folderCards = useMemo(() => folders.map(folder => {
+    const songs = tracks.filter(track => track.filePath.startsWith(folder + '/'));
+    return { folder, songs, cover: songs.find(track => track.coverArt)?.coverArt };
+  }), [folders, tracks]);
 
   const formatDuration = (secs: number) => {
     const minutes = Math.floor(secs / 60);
@@ -551,18 +236,18 @@ export const HomeView: React.FC = () => {
     return (
       <div>
         <div className={styles.homeHeaderContainer}>
-          <h1 className="section-title" style={{ fontSize: '32px', marginBottom: 0 }}>Olá</h1>
+          <h1 className={styles.profileSectionTitle}>{greeting}</h1>
           <button className={styles.settingsGearBtn} onClick={() => setView('settings')} aria-label="Abrir configurações da biblioteca" title="Configurações da biblioteca">
             <Settings size={22} />
           </button>
         </div>
-        <div className={styles.emptyStateContainer} style={{ marginTop: '40px' }}>
+        <div className={styles.emptyStateContainer}>
           <FolderPlus size={64} className={styles.folderIcon} />
           <h1 className={styles.emptyStateTitle}>Sua biblioteca está vazia</h1>
           <p className={styles.emptyStateDesc}>
             {isAndroid()
               ? 'Para começar a ouvir suas músicas, importe arquivos de áudio do seu celular.'
-              : 'Para começar a ouvir suas músicas, adicione uma pasta do seu computador (macOS, Windows, Linux) ou importe arquivos de áudio do seu celular.'}
+              : 'Escolha uma pasta com músicas do seu computador para começar a ouvir.'}
           </p>
           <button className={styles.actionBtn} onClick={scanLocalFolder} style={{ marginTop: '12px' }}>
             {canImportFolder() ? 'Importar pasta' : isAndroid() ? 'Importar músicas' : 'Adicionar pasta de música'}
@@ -577,17 +262,12 @@ export const HomeView: React.FC = () => {
     );
   }
 
-  // Active view filters data
-  const listenAgainTracks = tracks.slice(0, 6);
-  const favoritesTracks = tracks.filter(t => t.isFavorite);
-  
-  const mostPlayedTracks = [...tracks].filter(t => (t.playCount || 0) > 0).sort((a, b) => (b.playCount || 0) - (a.playCount || 0));
-  const mostPlayedList = mostPlayedTracks.length > 0 ? mostPlayedTracks : [...tracks].slice(0, 20);
-
-  const recentlyPlayedTracks = [...tracks].filter(t => (t.lastPlayed || 0) > 0).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
-  const recentlyPlayedList = recentlyPlayedTracks.length > 0
-    ? recentlyPlayedTracks
-    : [...tracks].sort((a, b) => (b.lastModified || 0) - (a.lastModified || 0)).slice(0, 20);
+  const mostPlayedList = mostPlayedTracks.length ? mostPlayedTracks : tracks.slice(0, 20);
+  const showMore = (total: number) => total > visibleCount && (
+    <button className={styles.shelfAction} onClick={() => setVisibleCount(visibleCount + 60)}>
+      Mostrar mais
+    </button>
+  );
 
   const renderTracksTable = (title: string, list: Track[], isRanking: boolean = false) => {
     if (list.length === 0) {
@@ -607,13 +287,13 @@ export const HomeView: React.FC = () => {
               <th className={styles.trackRowNum}>#</th>
               <th>Título</th>
               <th>Álbum</th>
-              {isRanking && <th style={{ width: '120px', textAlign: 'center' }}>Reproduções</th>}
+              {isRanking && <th className={styles.ranking} title="Reproduções">Vezes</th>}
               <th className={styles.trackRowDuration}><Clock size={16} /></th>
-              <th style={{ width: '60px' }}></th>
+              <th style={{ width: '52px' }}></th>
             </tr>
           </thead>
           <tbody>
-            {list.map((track, idx) => {
+            {list.slice(0, visibleCount).map((track, idx) => {
               const isActive = currentTrack?.id === track.id;
               return (
                 <tr 
@@ -639,7 +319,7 @@ export const HomeView: React.FC = () => {
                       )}
                       <div className={styles.trackRowDetails}>
                         <span className={styles.trackRowTitle}>{track.title}</span>
-                        <span className={styles.trackRowArtist} style={{ color: isActive ? 'var(--spotify-green)' : 'inherit' }}>
+                        <span className={styles.trackRowArtist} style={{ color: isActive ? '#c4a0ff' : 'inherit' }}>
                           {track.artist}
                         </span>
                       </div>
@@ -661,7 +341,7 @@ export const HomeView: React.FC = () => {
                       className={styles.addToPlaylistBtn} 
                       onClick={() => toggleTrackFavorite(track.id)}
                       title={track.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"}
-                      style={{ color: track.isFavorite ? 'var(--spotify-green)' : 'var(--text-subdued)' }}
+                      style={{ color: track.isFavorite ? '#c4a0ff' : 'var(--text-subdued)' }}
                     >
                       <Heart size={16} fill={track.isFavorite ? "currentColor" : "none"} />
                     </button>
@@ -671,12 +351,28 @@ export const HomeView: React.FC = () => {
             })}
           </tbody>
         </table>
+        {showMore(list.length)}
       </div>
     );
   };
 
+  const renderPlaylists = () => playlistCards.slice(0, visibleCount).map(({ playlist, songs, cover }) => (
+    <div key={playlist.id} className={styles.card}
+      onClick={() => setView('playlist', { id: playlist.id, name: playlist.name })}>
+      <div className={styles.cardImgContainer}>
+        <Cover src={cover} />
+        <button className={styles.cardPlayBtn} onClick={event => handlePlayCollection(event, songs)}
+          title={`Tocar playlist ${playlist.name}`} disabled={!songs.length}>
+          <Play size={20} fill="currentColor" />
+        </button>
+      </div>
+      <div className={styles.cardTitle} title={playlist.name}>{playlist.name}</div>
+      <div className={styles.cardDesc}>Playlist • {songs.length} {songs.length === 1 ? 'música' : 'músicas'}</div>
+    </div>
+  ));
+
   return (
-    <div style={{ paddingBottom: '40px' }}>
+    <div className={styles.home}>
       {libraryStatus.phase === 'permission-required' && (
         <div className={styles.permissionBanner} role="alert">
           <div>
@@ -686,13 +382,28 @@ export const HomeView: React.FC = () => {
           <button onClick={() => void reauthorizeLibraryFolder()}>Reautorizar pasta</button>
         </div>
       )}
-      {/* Category Filter Tags */}
+      <div className={styles.homeHeaderContainer}>
+        <h1 className={styles.profileSectionTitle}>{greeting}</h1>
+        <div className={styles.homeHeaderIcons}>
+          <button className={styles.headerIconBtn} onClick={() => setView('queue')} title="Fila de reprodução">
+            <ListMusic size={22} />
+          </button>
+          <button className={styles.headerIconBtn} onClick={() => setView('settings')} aria-label="Abrir configurações da biblioteca" title="Configurações da biblioteca">
+            <Settings size={22} />
+          </button>
+        </div>
+      </div>
       <div className={styles.categoryPillsContainer}>
         {categories.map((cat, idx) => (
           <button 
             key={idx} 
             className={`${styles.categoryPill} ${activeCategory === cat ? styles.active : ''}`}
-            onClick={() => setActiveCategory(cat)}
+            aria-pressed={activeCategory === cat}
+            onClick={event => {
+              event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' });
+              setActiveCategory(cat);
+              setVisibleCount(60);
+            }}
             style={{
               backgroundColor: activeCategory === cat ? 'var(--text-bright)' : 'rgba(255, 255, 255, 0.08)',
               color: activeCategory === cat ? 'var(--bg-base)' : '#ffffff'
@@ -705,245 +416,28 @@ export const HomeView: React.FC = () => {
 
       {activeCategory === "Tudo" && (
         <>
-          {/* Section Header Row with Mobile Icons */}
-          <div className={`${styles.homeProfileHeader} ${styles.homeMobileHeader}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 0, marginBottom: '24px' }}>
-            <h1 className={`${styles.profileSectionTitle} ${styles.mobileOnlyTextTitle}`} style={{ margin: 0 }}>Recently played</h1>
-            <h1 className={`${styles.profileSectionTitle} ${styles.desktopOnlyTextTitle}`} style={{ margin: 0 }}>Ouvir de novo</h1>
-            <div className={styles.homeHeaderIcons} style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-              <button 
-                className={styles.headerIconBtn} 
-                onClick={refreshRecommendations} 
-                title="Atualizar recomendações" 
-                style={{ 
-                  background: 'none', 
-                  border: 'none', 
-                  color: 'var(--text-subdued)', 
-                  cursor: 'pointer', 
-                  padding: '4px', 
-                  display: 'flex', 
-                  alignItems: 'center' 
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-base)')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-subdued)')}
-              >
-                {isSearchingRecs || isSearchingPlaylists ? (
-                  <Loader2 size={22} className={styles.spinner} style={{ animation: 'spin 1s infinite linear', color: 'var(--spotify-green)' }} />
-                ) : (
-                  <RotateCw size={22} />
-                )}
+          <div className={styles.shortcuts}>
+            {listenAgain.slice(0, playlists.length ? 4 : 6).map(track => (
+              <button key={track.id} onClick={() => playTrack(track, tracks)}
+                aria-label={`Tocar ${track.title}`}>
+                <Cover src={track.coverArt} />
+                <strong>{track.title}</strong>
               </button>
-              <button className={`${styles.headerIconBtn} ${styles.mobileOnlyHeaderBtn}`} title="Notificações" style={{ background: 'none', border: 'none', color: 'var(--text-subdued)', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center' }}>
-                <Bell size={22} />
+            ))}
+            {playlistCards.slice(0, 2).map(({ playlist, cover }) => (
+              <button key={playlist.id} onClick={() => setView('playlist', { id: playlist.id, name: playlist.name })}
+                aria-label={`Abrir playlist ${playlist.name}`}>
+                <Cover src={cover} />
+                <strong>{playlist.name}</strong>
               </button>
-              <button className={`${styles.headerIconBtn} ${styles.mobileOnlyHeaderBtn}`} onClick={() => setView('queue')} title="Fila de reprodução" style={{ background: 'none', border: 'none', color: 'var(--text-subdued)', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center' }}>
-                <Clock size={22} />
-              </button>
-              <button className={`${styles.settingsGearBtn} ${styles.headerIconBtn}`} onClick={() => setView('settings')} aria-label="Abrir configurações da biblioteca" title="Configurações da biblioteca" style={{ display: 'flex', alignItems: 'center' }}>
-                <Settings size={22} />
-              </button>
-            </div>
+            ))}
           </div>
-
-          {/* Ouvir de novo Grid */}
-          <div className={styles.homeSection}>
-            <div className={styles.gridCards}>
-              {listenAgainTracks.map((track) => (
-                <div 
-                  key={track.id} 
-                  className={styles.card}
-                  onClick={() => playTrack(track, tracks)}
-                >
-                  <div className={styles.cardImgContainer}>
-                    {track.coverArt ? (
-                      <img src={track.coverArt} alt={track.title} className={styles.cardImg} />
-                    ) : (
-                      <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                        <Disc size={64} color="#727272" />
-                      </div>
-                    )}
-                    <button 
-                      className={styles.cardPlayBtn}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playTrack(track, tracks);
-                      }}
-                      title={`Tocar ${track.title}`}
-                    >
-                      <Play size={20} fill="currentColor" />
-                    </button>
-                  </div>
-                  <div className={styles.cardTitle} title={track.title}>{track.title}</div>
-                  <div className={styles.cardDesc}>Música • {track.artist}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Recommended Playlists Section */}
-          {(isSearchingPlaylists || recommendedPlaylists.length > 0) && (
-            <div className={styles.homeSection} style={{ marginTop: '24px', marginBottom: '24px' }}>
-              <div className={styles.homeSectionHeader} style={{ marginBottom: '16px' }}>
-                <h2 className={styles.homeSectionTitle}>Playlists recomendadas para você</h2>
-                {recGenre && (
-                  <p style={{ fontSize: '13px', color: 'var(--text-subdued)', marginTop: '4px' }}>
-                    Com base no seu gênero mais ouvido: <strong>{recGenre}</strong>
-                  </p>
-                )}
-              </div>
-              {isSearchingPlaylists ? (
-                <div style={{ display: 'flex', justifyContent: 'center', padding: '20px 0' }}>
-                  <Loader2 className={styles.spinner} size={24} style={{ animation: 'spin 1s infinite linear', color: 'var(--spotify-green)' }} />
-                </div>
-              ) : (
-                <div className={styles.gridCards}>
-                  {recommendedPlaylists.map((playlist) => (
-                    <div 
-                      key={playlist.playlistId} 
-                      className={styles.card}
-                      onClick={() => setView('playlist', { 
-                        id: playlist.playlistId, 
-                        name: playlist.name, 
-                        artist: playlist.artist?.name || 'Spotify Curated', 
-                        coverUrl: playlist.thumbnails && playlist.thumbnails.length > 0 ? playlist.thumbnails[playlist.thumbnails.length - 1].url : '',
-                        source: 'youtube'
-                      })}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <div className={styles.cardImgContainer}>
-                        {playlist.thumbnails && playlist.thumbnails.length > 0 ? (
-                          <img src={playlist.thumbnails[playlist.thumbnails.length - 1].url} alt={playlist.name} className={styles.cardImg} />
-                        ) : (
-                          <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                            <Disc size={64} color="#727272" />
-                          </div>
-                        )}
-                        <button 
-                          className={styles.cardPlayBtn}
-                          title="Visualizar playlist"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setView('playlist', { 
-                              id: playlist.playlistId, 
-                              name: playlist.name, 
-                              artist: playlist.artist?.name || 'Spotify Curated', 
-                              coverUrl: playlist.thumbnails && playlist.thumbnails.length > 0 ? playlist.thumbnails[playlist.thumbnails.length - 1].url : '',
-                              source: 'youtube'
-                            });
-                          }}
-                        >
-                          <Play size={20} fill="currentColor" />
-                        </button>
-                      </div>
-                      <div className={styles.cardTitle} title={playlist.name}>{playlist.name}</div>
-                      <div className={styles.cardDesc} title={playlist.artist?.name || 'Spotify Curated'}>
-                        Playlist • {playlist.artist?.name || 'Spotify Curated'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Smart Mixtapes Section */}
-          {mixtapes.length > 0 && (
-            <div className={styles.homeSection}>
-              <div className={styles.homeSectionHeader}>
-                <h2 className={styles.homeSectionTitle}>Mixtapes criadas para você</h2>
-              </div>
-              <div className={styles.gridCards}>
-                {mixtapes.map((mix, idx) => (
-                  <div 
-                    key={idx} 
-                    className={styles.card}
-                    onClick={() => playTrack(mix.tracks[0], mix.tracks)}
-                  >
-                    <div className={styles.cardImgContainer}>
-                      {renderMixtapeCover(mix.tracks, mix.name)}
-                      <button 
-                        className={styles.cardPlayBtn}
-                        onClick={(e) => handlePlayCollection(e, mix.tracks)}
-                        title={`Tocar ${mix.name}`}
-                      >
-                        <Play size={20} fill="currentColor" />
-                      </button>
-                    </div>
-                    <div className={styles.cardTitle}>{mix.name}</div>
-                    <div className={styles.cardDesc} title={mix.desc}>{mix.desc}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* YouTube Recommendations Section (Smart Algorithm based on local taste) */}
-          {(isSearchingRecs || ytRecs.length > 0) && (
-            <div className={styles.homeSection} style={{ marginTop: '24px' }}>
-              <div className={styles.homeSectionHeader} style={{ marginBottom: '16px' }}>
-                <h2 className={styles.homeSectionTitle}>Recomendações do YouTube para você</h2>
-                {recArtist && (
-                  <p style={{ fontSize: '13px', color: 'var(--text-subdued)', marginTop: '4px' }}>
-                    Com base no seu gosto por <strong>{recArtist}</strong>
-                  </p>
-                )}
-              </div>
-              {isSearchingRecs ? (
-                <div style={{ display: 'flex', justifyContent: 'center', padding: '20px 0' }}>
-                  <Loader2 className={styles.spinner} size={24} style={{ animation: 'spin 1s infinite linear', color: 'var(--spotify-green)' }} />
-                </div>
-              ) : (
-                <div className={styles.gridCards}>
-                {ytRecs.map((item) => {
-                  const localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === item.videoId);
-                  const isDownloaded = !!localMatch;
-                  const status = isDownloaded ? 'completed' : (downloadStatuses[item.videoId] || 'idle');
-                  return (
-                    <div 
-                      key={item.videoId} 
-                      className={styles.card}
-                      onClick={() => handleRecClick(item)}
-                    >
-                      <div className={styles.cardImgContainer}>
-                        {item.thumbnails && item.thumbnails.length > 0 ? (
-                          <img src={item.thumbnails[item.thumbnails.length - 1].url} alt={item.name} className={styles.cardImg} />
-                        ) : (
-                          <div className={styles.cardImg} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#282828' }}>
-                            <Disc size={64} color="#727272" />
-                          </div>
-                        )}
-                        <button 
-                          className={styles.cardPlayBtn}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRecClick(item);
-                          }}
-                          title={`Ouvir ${item.name}`}
-                        >
-                          <Play size={20} fill="currentColor" />
-                        </button>
-                      </div>
-                      <div className={styles.cardTitle} title={item.name}>{item.name}</div>
-                      <div className={styles.cardDesc} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>YouTube • {item.artist?.name}</span>
-                        <span onClick={(e) => { e.stopPropagation(); handleDownload(item); }}>
-                          {status === 'downloading' ? (
-                            <Loader2 size={16} style={{ animation: 'spin 1s infinite linear', color: 'var(--spotify-green)' }} />
-                          ) : status === 'completed' ? (
-                            <Check size={16} color="var(--spotify-green)" />
-                          ) : (
-                            <button className={styles.addToPlaylistBtn} style={{ padding: '4px' }} title="Baixar recomendação">
-                              <Download size={14} />
-                            </button>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              )}
-            </div>
-          )}
+          {sections.map(section => (
+            <RecommendationShelf key={section.id} section={section} playTrack={playTrack} />
+          ))}
+          <DiscoveryShelf day={new Date(now).toDateString()} recommendations={recommendations}
+            onRefresh={refreshDesktop} />
+          {isElectron() && <MixtapeShelf key={refresh} tracks={tracks} refresh={refresh} playTrack={playTrack} />}
 
           {/* Álbuns para você Section */}
           {albums.length > 0 && (
@@ -988,10 +482,7 @@ export const HomeView: React.FC = () => {
               <h2 className={styles.homeSectionTitle}>Da sua biblioteca</h2>
             </div>
             <div className={styles.gridCards}>
-              {folders.map((folder, idx) => {
-                const folderTracks = tracks.filter(t => t.filePath.startsWith(folder + '/'));
-                const firstCover = folderTracks.find(t => !!t.coverArt)?.coverArt;
-                
+              {folderCards.map(({ folder, songs: folderTracks, cover: firstCover }, idx) => {
                 return (
                   <div 
                     key={`folder_${idx}`} 
@@ -1015,85 +506,25 @@ export const HomeView: React.FC = () => {
                       </button>
                     </div>
                     <div className={styles.cardTitle} title={folder}>{folder}</div>
-                    <div className={styles.cardDesc}>Pasta Local • {folderTracks.length} músicas</div>
+                    <div className={styles.cardDesc}>Pasta Local • {folderTracks.length} {folderTracks.length === 1 ? 'música' : 'músicas'}</div>
                   </div>
                 );
               })}
 
-              {playlists.map((playlist) => {
-                const playlistTracks = playlist.trackIds
-                  .map(id => tracks.find(t => t.id === id))
-                  .filter(Boolean) as Track[];
-                const firstCover = playlistTracks.find(t => !!t.coverArt)?.coverArt;
-
-                return (
-                  <div 
-                    key={playlist.id} 
-                    className={styles.card}
-                    onClick={() => setView('playlist', { id: playlist.id, name: playlist.name })}
-                  >
-                    <div className={styles.cardImgContainer}>
-                      {firstCover ? (
-                        <img src={firstCover} className={styles.cardImg} alt={playlist.name} />
-                      ) : (
-                        renderMixtapeCover(playlistTracks, playlist.name)
-                      )}
-                      <button 
-                        className={styles.cardPlayBtn}
-                        onClick={(e) => handlePlayCollection(e, playlistTracks)}
-                        title={`Tocar playlist ${playlist.name}`}
-                        disabled={playlistTracks.length === 0}
-                      >
-                        <Play size={20} fill="currentColor" />
-                      </button>
-                    </div>
-                    <div className={styles.cardTitle} title={playlist.name}>{playlist.name}</div>
-                    <div className={styles.cardDesc}>Playlist • {playlistTracks.length} músicas</div>
-                  </div>
-                );
-              })}
+              {renderPlaylists()}
             </div>
+            {showMore(playlistCards.length)}
           </div>
         </>
       )}
 
       {activeCategory === "Playlists" && (
-        <div className={styles.homeSection} style={{ marginTop: '12px' }}>
-          <h2 className={styles.homeSectionTitle}>Suas Playlists</h2>
+        <div className={styles.homeSection}>
+          <h2 className={styles.homeSectionTitle}>Suas playlists</h2>
           <div className={styles.gridCards}>
-            {playlists.map((playlist) => {
-              const playlistTracks = playlist.trackIds
-                .map(id => tracks.find(t => t.id === id))
-                .filter(Boolean) as Track[];
-              const firstCover = playlistTracks.find(t => !!t.coverArt)?.coverArt;
-
-              return (
-                <div 
-                  key={playlist.id} 
-                  className={styles.card}
-                  onClick={() => setView('playlist', { id: playlist.id, name: playlist.name })}
-                >
-                  <div className={styles.cardImgContainer}>
-                    {firstCover ? (
-                      <img src={firstCover} className={styles.cardImg} alt={playlist.name} />
-                    ) : (
-                      renderMixtapeCover(playlistTracks, playlist.name)
-                    )}
-                    <button 
-                      className={styles.cardPlayBtn}
-                      onClick={(e) => handlePlayCollection(e, playlistTracks)}
-                      title={`Tocar playlist ${playlist.name}`}
-                      disabled={playlistTracks.length === 0}
-                    >
-                      <Play size={20} fill="currentColor" />
-                    </button>
-                  </div>
-                  <div className={styles.cardTitle} title={playlist.name}>{playlist.name}</div>
-                  <div className={styles.cardDesc}>Playlist • {playlistTracks.length} músicas</div>
-                </div>
-              );
-            })}
+            {renderPlaylists()}
           </div>
+          {showMore(playlistCards.length)}
         </div>
       )}
 
@@ -1101,7 +532,7 @@ export const HomeView: React.FC = () => {
         <div className={styles.homeSection} style={{ marginTop: '12px' }}>
           <h2 className={styles.homeSectionTitle}>Todos os Álbuns</h2>
           <div className={styles.gridCards}>
-            {albums.map((album, idx) => (
+            {albums.slice(0, visibleCount).map((album, idx) => (
               <div 
                 key={idx} 
                 className={styles.card}
@@ -1128,6 +559,7 @@ export const HomeView: React.FC = () => {
               </div>
             ))}
           </div>
+          {showMore(albums.length)}
         </div>
       )}
 
@@ -1135,7 +567,7 @@ export const HomeView: React.FC = () => {
         <div className={styles.homeSection} style={{ marginTop: '12px' }}>
           <h2 className={styles.homeSectionTitle}>Todos os Artistas</h2>
           <div className={styles.gridCards}>
-            {artists.map((artist, idx) => (
+            {artists.slice(0, visibleCount).map((artist, idx) => (
               <div 
                 key={idx} 
                 className={styles.card}
@@ -1158,10 +590,11 @@ export const HomeView: React.FC = () => {
                   </button>
                 </div>
                 <div className={styles.cardTitle}>{artist.name}</div>
-                <div className={styles.cardDesc}>Artista • {artist.count} músicas</div>
+                <div className={styles.cardDesc}>Artista • {artist.count} {artist.count === 1 ? 'música' : 'músicas'}</div>
               </div>
             ))}
           </div>
+          {showMore(artists.length)}
         </div>
       )}
 
@@ -1169,14 +602,14 @@ export const HomeView: React.FC = () => {
         <div className={styles.homeSection} style={{ marginTop: '12px' }}>
           <h2 className={styles.homeSectionTitle}>Todos os Gêneros</h2>
           <div className={styles.gridCards}>
-            {genres.map((genre, idx) => (
+            {genres.slice(0, visibleCount).map((genre, idx) => (
               <div 
                 key={idx} 
                 className={styles.card}
                 onClick={(e) => handlePlayCollection(e, genre.tracks)}
               >
                 <div className={styles.cardImgContainer}>
-                  <div className={`${styles.cardImg} ${styles.mixtapeFallbackGradient}`} style={{ background: 'linear-gradient(135deg, #1db954, #191414)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div className={`${styles.cardImg} ${styles.mixtapeFallbackGradient}`} style={{ background: 'linear-gradient(135deg, #7842c4, #191414)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <Music size={40} color="#ffffff" />
                   </div>
                   <button 
@@ -1187,10 +620,11 @@ export const HomeView: React.FC = () => {
                   </button>
                 </div>
                 <div className={styles.cardTitle}>{genre.name}</div>
-                <div className={styles.cardDesc}>Gênero • {genre.count} músicas</div>
+                <div className={styles.cardDesc}>Gênero • {genre.count} {genre.count === 1 ? 'música' : 'músicas'}</div>
               </div>
             ))}
           </div>
+          {showMore(genres.length)}
         </div>
       )}
 
@@ -1209,7 +643,7 @@ export const HomeView: React.FC = () => {
       {activeCategory === "Recentes" && (
         renderTracksTable(
           recentlyPlayedTracks.length > 0 ? "Tocadas Recentemente" : "Adicionadas Recentemente",
-          recentlyPlayedList
+          listenAgain
         )
       )}
 
