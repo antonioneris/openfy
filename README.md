@@ -90,7 +90,7 @@ Ative em **Configurações → Integrações**. O player ganha dois controles:
 - **A-B:** toque em **Marcar A** e depois em **Marcar B** para repetir o trecho até você desligar. Dá para ajustar cada ponto de 0,1 em 0,1 segundo. O trecho é esquecido ao trocar de música.
 - **Tom:** de −12 a +12 semitons, sem mudar a velocidade. Para tocar em Ré uma música em Si, use +3. O tom vale para todas as músicas até você mudar.
 
-No Android, pode haver uma pequena falha no som ao voltar do B para o A. No iPhone, a emenda não tem pausa.
+No Android, há uma pausa curta ao voltar do B para o A (cerca de 0,3 segundo em um Mi 8 Lite). No iPhone, a emenda não tem pausa.
 
 ## Android Auto
 
