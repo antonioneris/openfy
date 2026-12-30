@@ -195,13 +195,15 @@ class CarServiceTest {
         until { artist() == "Primeiro verso" }
         assertTrue(offers("LYRICS_OFF"))
         assertEquals("Canção 1", browser.mediaMetadata.title.toString())
+        // As the page seeks: a browser may only do it once the song has loaded.
+        val binder = service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
+        fun seek(seconds: Int) = binder.player.command(JSONObject().put("action", "seek").put("position", seconds))
         // Nobody sings here, so the artist is back.
-        browser.seekTo(4_000)
+        seek(4)
         until { artist() == "Ana" }
-        browser.seekTo(6_000)
+        seek(6)
         until { artist() == "Outro verso" }
         // The queue of the page keeps the artist.
-        val binder = service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
         assertEquals("Ana", binder.player.queue.current!!.artist)
         // The next song has no lyrics: no button and no verse of the one before.
         browser.seekToNext()
