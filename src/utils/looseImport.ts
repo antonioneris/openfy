@@ -15,6 +15,8 @@ import {
 } from './libraryEngine';
 import type { ScanProgressCallback } from './libraryEngine';
 import type { Track } from '../shared/types';
+import { audioHash, type createAudioCopies } from '../features/playback/audioCopies';
+import { OpenFyOnline } from '../services/online/nativePlugin';
 
 const AUDIO_TYPES: Record<string, string> = {
   mp3: 'audio/mpeg',
@@ -161,9 +163,14 @@ export interface LooseImportResult {
 export async function importLooseFiles(
   files: Array<File | LooseSource>,
   currentTracks: Track[],
-  options: { persist: boolean; onProgress?: ScanProgressCallback; shouldCancel?: () => boolean },
+  options: {
+    persist: boolean;
+    onProgress?: ScanProgressCallback;
+    shouldCancel?: () => boolean;
+    copies?: ReturnType<typeof createAudioCopies>;
+  },
 ): Promise<LooseImportResult> {
-  const { persist, onProgress, shouldCancel } = options;
+  const { persist, onProgress, shouldCancel, copies } = options;
   // Lyrics belong to the song of the same name in the same folder.
   const lyrics = new Map<string, LooseSource>();
   const candidates: LooseSource[] = [];
@@ -193,13 +200,22 @@ export async function importLooseFiles(
   // Finds the library entry this file belongs to: the same audio already there,
   // or an entry for the same song whose audio was never stored.
   // Songs of two different subfolders are two songs, however alike.
-  const findExisting = async (file: File, folder: string, bytes: ArrayBuffer, read: () => Promise<Track>) => {
+  const findExisting = async (file: File, folder: string, bytes: ArrayBuffer, read: () => Promise<Track>, hash?: string) => {
     let missing: Track | undefined;
     for (const track of library.values()) {
       if (!track.filePath.startsWith(`${LOOSE_IMPORT_FOLDER}/`)) continue;
       if (track.fileName.toLowerCase() !== file.name.toLowerCase()) continue;
       const otherFolder = folderOf(track.filePath);
       if (folder && otherFolder && folder.toLowerCase() !== otherFolder.toLowerCase()) continue;
+      if (hash && track.audioFile && track.audioHash) {
+        if (track.audioHash !== hash) continue;
+        const stored = await OpenFyOnline.getAudioFile({ audioFile: track.audioFile })
+          .then(file => file.sizeBytes === bytes.byteLength, error => {
+            if (error.code !== 'NOT_FOUND') throw error;
+            return false;
+          });
+        return { track, stored };
+      }
       const stored = await loadTrackOfflineBlob(track.id);
       const audio = stored ?? track.fileBlob;
       if (!audio) {
@@ -229,7 +245,8 @@ export async function importLooseFiles(
       const audio = new Blob([bytes], { type });
       let parsed: Promise<Track> | undefined;
       const read = () => (parsed ??= readTrack(file, audio, ''));
-      const existing = await findExisting(file, source.folder, bytes, read);
+      const hash = copies && await audioHash(bytes);
+      const existing = await findExisting(file, source.folder, bytes, read, hash);
       let track: Track;
       if (existing && (existing.stored || existing.track.lastModified === file.lastModified)) {
         track = { ...existing.track };
@@ -268,8 +285,15 @@ export async function importLooseFiles(
       }
 
       if (persist && !existing?.stored) {
-        await saveTrackOfflineBlob(track.id, audio);
-        if (!existing) result.newBlobIds.push(track.id);
+        const copy = copies && hash && await copies.importAudio(track, audio, hash);
+        if (copy) {
+          Object.assign(track, copy);
+        } else {
+          delete track.audioFile;
+          delete track.audioHash;
+          await saveTrackOfflineBlob(track.id, audio);
+          if (!existing) result.newBlobIds.push(track.id);
+        }
       }
       // Stored audio is read back on playback; only unsaved imports stay in memory.
       if (persist || existing?.stored) delete track.fileBlob;
@@ -308,7 +332,11 @@ export function mergeImportedTracks(before: Track[], imported: Track[], current:
   const merged = current.map(track => {
     const update = changed.get(track.id);
     changed.delete(track.id);
-    return update ?? track;
+    if (!update) return track;
+    if (track.audioHash && !update.audioFile && before.find(t => t.id === track.id)?.audioFile === undefined) {
+      return { ...update, audioFile: track.audioFile, audioHash: track.audioHash };
+    }
+    return update;
   });
   return [...merged, ...changed.values()];
 }

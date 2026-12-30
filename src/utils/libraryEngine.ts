@@ -65,6 +65,7 @@ export type { Track, Playlist, LibraryState };
  */
 export function getYouTubeIdFromTrack(track: Track): string | null {
   if (track.videoId) return track.videoId;
+  if (track.audioFile) return null;
   const source = track.fileName || track.filePath || track.id || '';
   if (!source) return null;
   // Match bracketed 11-character YouTube video ID
@@ -382,10 +383,10 @@ export async function scanFileList(
 /**
  * Persists the current SQLite database binary to disk (Electron) or IndexedDB (Browser/Capacitor)
  */
-async function persistSQLiteDB(): Promise<boolean> {
+export async function persistSQLiteDB(requireDatabase = false): Promise<boolean> {
   try {
     const binary = await exportSQLiteDatabase();
-    if (!binary) return true;
+    if (!binary) return !requireDatabase;
     if (window.electronAPI?.isElectron) {
       // Slice the buffer to get only the exported database bytes instead of the entire WASM heap (2MB)
       const slicedBuffer = binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength);

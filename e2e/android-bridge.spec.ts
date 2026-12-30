@@ -63,9 +63,9 @@ test('choosing the folder backs up the download and restores it on a fresh libra
   await search(page);
   await expect(song(page).getByText('Baixada')).toBeVisible();
   await song(page).click();
-  await expect.poll(async () => (await calls(page, 'updatePlayback')).some(item => item.playing)).toBe(true);
+  await expect.poll(async () => (await nativeState(page)).player?.playing).toBe(true);
   await page.evaluate(() => (window as unknown as NativeWindow).__native.mediaAction({ action: 'pause' }));
-  await expect.poll(async () => (await calls(page, 'updatePlayback')).at(-1)?.playing).toBe(false);
+  await expect.poll(async () => (await nativeState(page)).player?.playing).toBe(false);
   await page.evaluate(() => (window as unknown as NativeWindow).__native.mediaAction({ action: 'seek', position: 1 }));
-  await expect.poll(async () => (await calls(page, 'updatePlayback')).at(-1)?.position).toBeCloseTo(1);
+  await expect.poll(async () => (await nativeState(page)).player?.position).toBeCloseTo(1);
 });

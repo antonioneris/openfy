@@ -24,8 +24,8 @@ export type SaveDownloads = (jobs: FinishedJob[], collections: NativeCollection[
 
 export type DownloadOutcome = { ok: true } | { ok: false; error: DownloadFailure };
 
-/** Whether this WebView plays Opus in WebM, the fallback when there is no M4A. */
-const canPlayWebm = () => document.createElement('audio').canPlayType('audio/webm; codecs="opus"') !== '';
+// Media3 supports the WebM/Opus fallback independently of the WebView.
+const canPlayWebm = () => true;
 
 const toNative = (request: DownloadRequest, allowWebm: boolean): NativeDownloadRequest => ({
   videoId: request.videoId,

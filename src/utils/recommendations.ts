@@ -39,6 +39,7 @@ function songKey(title: string, artist: string): string {
 
 function videoId(track: Track): string {
   const source = track.fileName || track.filePath || track.id || '';
+  if (track.audioFile) return track.videoId?.trim() ?? '';
   return track.videoId?.trim() || source.match(/\[([a-zA-Z0-9_-]{11})\]/)?.[1] || '';
 }
 

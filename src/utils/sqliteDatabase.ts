@@ -80,7 +80,8 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
         isFavorite INTEGER DEFAULT 0,
         genre TEXT,
         videoId TEXT,
-        audioFile TEXT
+        audioFile TEXT,
+        audioHash TEXT
       );
       CREATE TABLE IF NOT EXISTS folders (
         name TEXT PRIMARY KEY
@@ -105,6 +106,7 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
     try { db.run("ALTER TABLE tracks ADD COLUMN genre TEXT;"); } catch (_e) { /* column may already exist */ }
     try { db.run("ALTER TABLE tracks ADD COLUMN videoId TEXT;"); } catch { /* column may already exist */ }
     try { db.run("ALTER TABLE tracks ADD COLUMN audioFile TEXT;"); } catch { /* column may already exist */ }
+    try { db.run("ALTER TABLE tracks ADD COLUMN audioHash TEXT;"); } catch { /* column may already exist */ }
     try { db.run("ALTER TABLE playlists ADD COLUMN ytPlaylistId TEXT;"); } catch (_e) { /* column may already exist */ }
     try { db.run("ALTER TABLE playlists ADD COLUMN coverUrl TEXT;"); } catch (_e) { /* column may already exist */ }
   } catch (err) {
@@ -154,8 +156,8 @@ export async function saveTracksToSQLite(tracks: Track[], folders: string[], kee
       INSERT OR REPLACE INTO tracks (
         id, title, artist, album, duration, trackNumber, year, coverArt, 
         embeddedLyrics, fileName, filePath, lastModified, hasLrcFile, lrcContent,
-        playCount, lastPlayed, isFavorite, genre, videoId, audioFile
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        playCount, lastPlayed, isFavorite, genre, videoId, audioFile, audioHash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     `);
 
     uniqueTracks.forEach(t => {
@@ -185,7 +187,8 @@ export async function saveTracksToSQLite(tracks: Track[], folders: string[], kee
         stats.isFavorite,
         t.genre || null,
         t.videoId || null,
-        t.audioFile || null
+        t.audioFile || null,
+        t.audioHash || null
       ]);
     });
     insertTrack.free();
@@ -253,7 +256,8 @@ export async function loadTracksFromSQLite(): Promise<{ tracks: Track[]; folders
         isFavorite: row.isFavorite === 1,
         genre: (row.genre as string) || undefined,
         videoId: (row.videoId as string) || undefined,
-        audioFile: (row.audioFile as string) || undefined
+        audioFile: (row.audioFile as string) || undefined,
+        audioHash: (row.audioHash as string) || undefined
       });
     }
   } catch (err) {

@@ -2,6 +2,8 @@ import { switchLibrary } from '../utils/switchLibrary';
 import { removeAddition, type Additions } from '../features/playlists/playlistOrder';
 import { useListeningHistory } from '../features/home/useListeningHistory';
 import { useToast } from '../features/ui/useToast';
+import { useNativePlayer } from '../features/playback/useNativePlayer';
+import { hasNativePlugin } from '../services/online/android';
 import { useSleepTimer } from '../features/playback/useSleepTimer';
 import { useQueueOrder } from '../features/queue/useQueueOrder';
 import { useAppSetting } from '../hooks/useAppSetting';
@@ -252,8 +254,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     playlistsRef.current = next;
     setPlaylistState(next);
   };
-  const { queue, setQueue, queueIndex, setQueueIndex, isShuffle, repeatMode, setRepeatMode } = useQueue();
-  const { currentTrack, setCurrentTrack, isPlaying, setIsPlaying, currentTime, setCurrentTime, duration, setDuration, volume, setVolume } = usePlayback();
+  const webQueue = useQueue();
+  const webPlayback = usePlayback();
+  const { setQueue, setQueueIndex, setRepeatMode } = webQueue;
+  const { setCurrentTrack, setIsPlaying, setCurrentTime, setDuration, volume, setVolume } = webPlayback;
+  const native = isAndroid() && !window.electronAPI?.isElectron && hasNativePlugin();
   const [equalizerPreset, setEqualizerPresetState] = useState('flat');
   const [autoplay, setAutoplay] = useState(true);
   const recentTracksRef = useRef<Track[]>([]);
@@ -285,16 +290,45 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     commitPlaylists: setPlaylists,
     save: saveLibraryAndPlaylists,
   };
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const listening = useListeningHistory();
+  const webSleep = useSleepTimer(audioRef, volume);
+  const { toast, notify, notice } = useToast();
+  const android = useNativePlayer({
+    enabled: native, loaded: isLibraryLoaded, tracks, autoplay, getTracks: library.getTracks,
+    updateCopy: (id, copy) => {
+      const next = tracksRef.current.map(track => track.id === id ? { ...track, ...copy, fileBlob: undefined } : track);
+      commitLibrary(next, foldersRef.current);
+    },
+    updateListening: ({ history, stats }) => {
+      listening.restore(history);
+      if (stats.size) commitLibrary(tracksRef.current.map(track => stats.has(track.id)
+        ? { ...track, ...stats.get(track.id) } : track), foldersRef.current);
+    },
+    noSpace: () => { void showAlert('Sem espaço', errorMessage({ code: 'NO_SPACE' })); },
+    missing: track => { void showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo. Importe o arquivo novamente.`); },
+    error: (track, error) => {
+      if (error.code === 'NOT_FOUND' && track.videoId) void offerDownloadAgain(track, playRequestRef.current);
+      else if (error.code === 'NOT_FOUND') void showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo. Importe o arquivo novamente.`);
+      else void showAlert('Erro de Reprodução', track.videoId
+        ? 'Não foi possível tocar o áudio baixado. Exclua a música e baixe novamente.'
+        : 'Não foi possível ler o arquivo de áudio. Importe o arquivo novamente.');
+    },
+  });
+  const { queue, queueIndex, isShuffle, repeatMode } = native ? android : webQueue;
+  const { currentTrack, isPlaying, currentTime, duration } = native ? android : webPlayback;
+  const sleep = native ? android.sleep : webSleep;
   const chooseFolder = useRef<() => Promise<void>>(async () => undefined);
   const androidLibrary = useAndroidLibrary(
     isLibraryLoaded, tracks, playlists, currentTrack, library, showConfirm, () => chooseFolder.current(),
   );
 
-  const deleteAppAudio = async (removed: Track[]) => {
+  const deleteAppAudio = async (removed: Track[], updateQueue = true) => {
     const app = getOnlineServices().app;
     if (!app) return;
+    if (native && updateQueue) await android.player.removeTracks(new Set(removed.map(track => track.id)));
     for (const track of removed) {
-      if (!track.audioFile) continue;
+      if (!track.audioFile || tracksRef.current.some(t => t.audioFile === track.audioFile)) continue;
       await app.deleteAudioFile(track.audioFile)
         .catch(err => console.error(`Erro ao apagar o áudio de ${track.title}:`, err));
     }
@@ -339,11 +373,6 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, [isCasting]);
 
-  // Audio elements references
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const listening = useListeningHistory();
-  const sleep = useSleepTimer(audioRef, volume);
-  const { toast, notify, notice } = useToast();
   const queueOrder = useQueueOrder();
   const currentObjectUrlRef = useRef<string | null>(null);
   const playRequestRef = useRef(0);
@@ -391,6 +420,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Initialize Audio ONCE on mount
   useEffect(() => {
+    if (native) return;
     const audio = new Audio();
     audio.volume = volume;
     audioRef.current = audio;
@@ -504,7 +534,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
           ? savedEqualizer.preset
           : 'flat';
         setEqualizerPresetState(preset);
-        setEqualizerGains(normalizeEqualizerGains(savedEqualizer?.gains));
+        const gains = normalizeEqualizerGains(savedEqualizer?.gains);
+        setEqualizerGains(gains);
+        if (native) void android.player.options({ volume: safeVolume, equalizer: gains });
 
         // Paint the cached library first. Validation runs on the next task so a
         // large folder can never delay time-to-first-content on subsequent opens.
@@ -533,8 +565,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Update Media Session Metadata when current song changes
   useEffect(() => {
-    if (audioRef.current && currentTrack) {
-      if ('mediaSession' in navigator) {
+    if (native && !currentTrack) setLyrics([]);
+    if ((native || audioRef.current) && currentTrack) {
+      if (!native && 'mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: currentTrack.title,
           artist: currentTrack.artist,
@@ -547,7 +580,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (currentTrack.lrcContent) {
         const lines = parseLRC(currentTrack.lrcContent);
         // A download may only come with plain text.
-        setLyrics(lines.length > 0 || !currentTrack.audioFile ? lines : untimedLyrics(currentTrack.lrcContent));
+        setLyrics(lines.length > 0 || !(native ? currentTrack.videoId : currentTrack.audioFile) ? lines : untimedLyrics(currentTrack.lrcContent));
       } else {
         setLyrics([]);
       }
@@ -895,6 +928,10 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Play a specific track
   const playTrack = async (track: Track, newQueue?: Track[], preserveQueue = false, position?: number) => {
+    if (native) {
+      playRequestRef.current++;
+      return android.player.select(track, newQueue ?? tracks, position, preserveQueue);
+    }
     if (!audioRef.current) return;
     const playbackStartedAt = performance.now();
     // Loading is asynchronous: a slower, older request must not take over a newer one.
@@ -1031,6 +1068,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const togglePlay = () => {
+    if (native) {
+      if (currentTrack) void android.player.toggle();
+      else if (tracks.length) void playTrack(tracks[0]);
+      return;
+    }
     if (!audioRef.current) return;
     if (isPlaying) {
       audioRef.current.pause();
@@ -1046,6 +1088,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   function playNext() {
+    if (native) return void android.player.command({ action: 'next' });
     const { queue, queueIndex, repeatMode, isShuffle } = playbackStateRef.current;
     if (queue.length === 0) return;
 
@@ -1066,6 +1109,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }
 
   const seek = (seconds: number) => {
+    if (native) return void android.player.command({ action: 'seek', position: seconds });
     if (audioRef.current) {
       audioRef.current.currentTime = seconds;
       setCurrentTime(seconds);
@@ -1073,9 +1117,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   useMediaControls({
-    audio: audioRef, track: currentTrack, playing: isPlaying, duration,
-    hasPrevious: queueIndex > 0 || repeatMode === 'all',
-    hasNext: queueIndex < queue.length - 1 || (queue.length > 0 && repeatMode === 'all'),
+    audio: audioRef, track: currentTrack, nextTrack: android.nextTrack,
     view: currentView, goBack, next: playNext, previous: () => playPrev(), seek,
   });
 
@@ -1116,6 +1158,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   function playPrev() {
+    if (native) return void android.player.command({ action: 'previous' });
     const { queue, queueIndex, repeatMode, isShuffle } = playbackStateRef.current;
     if (queue.length === 0) return;
 
@@ -1147,6 +1190,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const changeVolume = (vol: number) => {
     const safeVol = Math.max(0, Math.min(1, vol));
     setVolume(safeVol);
+    if (native) void android.player.options({ volume: safeVol });
     void saveAppSetting('player.volume', safeVol);
     if (audioRef.current && !sleep.timer) {
       audioRef.current.volume = safeVol;
@@ -1156,6 +1200,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const setEqualizerPreset = async (preset: string) => {
     const nextPreset = EQUALIZER_PRESETS[preset] ? preset : 'flat';
     const gains = [...EQUALIZER_PRESETS[nextPreset].gains];
+    if (native) void android.player.options({ equalizer: gains });
     setEqualizerPresetState(nextPreset);
     setEqualizerGains(gains);
     await saveAppSetting('player.equalizer', { preset: nextPreset, gains });
@@ -1166,6 +1211,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const nextGains = equalizerGains.map((currentGain, index) => (
       index === bandIndex ? Math.max(-12, Math.min(12, gain)) : currentGain
     ));
+    if (native) void android.player.options({ equalizer: nextGains });
     setEqualizerPresetState('custom');
     setEqualizerGains(nextGains);
     await saveAppSetting('player.equalizer', { preset: 'custom', gains: nextGains });
@@ -1177,6 +1223,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const toggleRepeatMode = () => {
+    if (native) return void android.player.toggleRepeat();
     setRepeatMode(prev => {
       if (prev === 'none') return 'all';
       if (prev === 'all') return 'one';
@@ -1399,7 +1446,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setQueue(prev => prev.filter(t => t.id !== trackId));
 
     // 6. Stop playback if it's the current track
-    if (currentTrack && currentTrack.id === trackId) {
+    if (!native && currentTrack && currentTrack.id === trackId) {
       audioRef.current?.pause();
       setCurrentTrack(null);
       setIsPlaying(false);
@@ -1480,7 +1527,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setQueue(prev => prev.filter(t => !tracksToDeleteIds.includes(t.id)));
 
     // 6. Stop playback if it's playing a track from this album
-    if (currentTrack && tracksToDeleteIds.includes(currentTrack.id)) {
+    if (!native && currentTrack && tracksToDeleteIds.includes(currentTrack.id)) {
       audioRef.current?.pause();
       setCurrentTrack(null);
       setIsPlaying(false);
@@ -1596,6 +1643,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const insertIntoQueue = (track: Track, next: boolean) => {
+    if (native) return notify('Adicionada à fila', android.player.insert(track, next));
     if (queueIndex < 0) {
       void playTrack(track, [track]);
       notify('Adicionada à fila');
@@ -1617,6 +1665,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const addToQueueNext = (track: Track) => insertIntoQueue(track, true);
 
   const removeFromQueue = (index: number) => {
+    if (native) return void android.player.remove(index);
     setQueue(prev => {
       const updated = prev.filter((_, i) => i !== index);
       if (index === queueIndex) {
@@ -1638,6 +1687,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const clearQueue = () => {
+    if (native) return void android.player.clear();
     if (currentTrack) {
       setQueue([currentTrack]);
       setQueueIndex(0);
@@ -1648,6 +1698,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const reorderQueue = (fromIndex: number, toIndex: number) => {
+    if (native) return void android.player.reorder(fromIndex, toIndex);
     setQueue(prev => {
       if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return prev;
       const updated = [...prev];
@@ -1698,7 +1749,9 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     const kept = new Set(next.tracks.map(track => track.id));
     const playing = currentTrackRef.current;
-    if (playing && !kept.has(playing.id)) {
+    if (native) {
+      await android.player.removeTracks(new Set(leaving.filter(track => !kept.has(track.id)).map(track => track.id)));
+    } else if (playing && !kept.has(playing.id)) {
       playRequestRef.current++;
       audioRef.current?.pause();
       audioRef.current?.removeAttribute('src');
@@ -1967,7 +2020,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const app = getOnlineServices().app;
     for (const track of tracksRef.current) {
       if (imported.has(track.id)) continue;
-      if (!track.audioFile) leaving.push(track);
+      if (!track.audioFile || (native && !track.videoId)) leaving.push(track);
       else if (app) {
         const missing = await app.getAudioFile(track.audioFile)
           .then(() => false, err => toFailure(err).code === 'NOT_FOUND');
@@ -1980,6 +2033,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const nextFolders = foldersRef.current.filter(folder => staying.some(track => isTrackInFolder(track.filePath, folder)));
     const removed = await saveSwitch(leaving, staying, nextFolders);
     await Promise.all(removed.map(track => removeTrackOfflineBlob(track.id)));
+    if (native) await deleteAppAudio(removed.filter(track => !track.videoId), false);
   };
 
   // Imports the music of a folder chosen on the phone (Android plugin).
@@ -2040,6 +2094,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const before = tracksRef.current;
     const result = await importLooseFiles(files, before, {
       persist,
+      copies: native ? android.copies : undefined,
       shouldCancel,
       onProgress: (processed, total) => setLibraryStatus({ phase: 'scanning', folder: 'Importação local', processed, total }),
     });
@@ -2185,7 +2240,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       await deleteAppAudio(removed);
 
       // If playing track is deleted, stop playback
-      if (currentTrack && removedIds.has(currentTrack.id)) {
+      if (!native && currentTrack && removedIds.has(currentTrack.id)) {
         audioRef.current?.pause();
         setCurrentTrack(null);
         setIsPlaying(false);
@@ -2563,7 +2618,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       equalizerGains,
       setEqualizerPreset,
       setEqualizerGain,
-      toggleShuffle: queueOrder.toggle,
+      toggleShuffle: native ? android.player.toggleShuffle : queueOrder.toggle,
       toggleRepeatMode,
       setView,
       triggerNativeAirPlay,

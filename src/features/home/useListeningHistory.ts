@@ -42,5 +42,5 @@ export function useListeningHistory() {
     update(previous => moveListening(previous, moved));
   }
 
-  return { history, flush, reset, sample, seek, move };
+  return { history, flush, reset, sample, seek, move, restore: (saved: History) => update(() => saved, false) };
 }
