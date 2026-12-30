@@ -1,0 +1,73 @@
+{
+  "header": {
+    "playlistHeaderRenderer": {
+      "playlistId": "OLAK5uy_m2-RsObTU5xo-y6g3hgw5LLh2ZMzkFr28"
+    }
+  },
+  "sidebar": {
+    "playlistSidebarRenderer": {
+      "items": [
+        {
+          "playlistSidebarPrimaryInfoRenderer": {
+            "title": {
+              "runs": [
+                {
+                  "text": "Album – Tranquillity 5"
+                }
+              ]
+            },
+            "stats": [
+              {
+                "runs": [
+                  {
+                    "text": "5"
+                  },
+                  {
+                    "text": " videos"
+                  }
+                ]
+              },
+              {
+                "simpleText": "1,226 views"
+              },
+              {
+                "runs": [
+                  {
+                    "text": "Last updated on "
+                  },
+                  {
+                    "text": "27 Mar 2026"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "microformat": {
+    "microformatDataRenderer": {
+      "title": "Album – Tranquillity 5",
+      "thumbnail": {
+        "thumbnails": [
+          {
+            "url": "https://i9.ytimg.com/s_p/OLAK5uy_m2-RsObTU5xo-y6g3hgw5LLh2ZMzkFr28/mqdefault.jpg",
+            "width": 180,
+            "height": 180
+          },
+          {
+            "url": "https://i9.ytimg.com/s_p/OLAK5uy_m2-RsObTU5xo-y6g3hgw5LLh2ZMzkFr28/sddefault.jpg",
+            "width": 640,
+            "height": 640
+          },
+          {
+            "url": "https://i9.ytimg.com/s_p/OLAK5uy_m2-RsObTU5xo-y6g3hgw5LLh2ZMzkFr28/maxresdefault.jpg",
+            "width": 1200,
+            "height": 1200
+          }
+        ]
+      }
+    }
+  }
+}

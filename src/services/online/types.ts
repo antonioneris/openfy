@@ -42,7 +42,8 @@ export interface DownloadFailure {
 
 /** A download the app has not yet put in the library. */
 export type DownloadState = { title: string; artist: string; coverUrl: string } & (
-  | { status: 'queued' }
+  /** retryAt (epoch ms) is set while waiting to try again by itself. */
+  | { status: 'queued'; attempts: number; retryAt: number | null }
   | { status: 'downloading'; bytes: number; totalBytes: number | null }
   | { status: 'saving' }
   | { status: 'failed'; error: DownloadFailure }
@@ -55,7 +56,7 @@ export const downloadPercent = (state: DownloadState): number | null =>
     : null;
 
 export function downloadLabel(state: DownloadState): string {
-  if (state.status === 'queued') return 'Na fila';
+  if (state.status === 'queued') return state.retryAt ? 'Aguardando nova tentativa' : 'Na fila';
   if (state.status === 'saving') return 'Salvando';
   if (state.status === 'failed') return 'Falhou';
   const percent = downloadPercent(state);

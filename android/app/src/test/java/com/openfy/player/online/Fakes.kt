@@ -5,6 +5,7 @@ import java.io.InputStream
 import java.util.Collections
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
@@ -16,7 +17,13 @@ fun fixture(name: String): String =
     object {}.javaClass.classLoader!!.getResourceAsStream("fixtures/$name")!!.use { String(it.readBytes(), Charsets.UTF_8) }
 
 /** Answers the extractor from recorded and hand written responses; anything else fails the test. */
-class FakeDownloader(private val player: String = fixture("player_visionos.json")) : Downloader() {
+class FakeDownloader(
+    private val player: String = fixture("player_visionos.json"),
+    /** The answer that describes a playlist. */
+    private val playlist: String = fixture("album_meta.json"),
+    /** Its pages by continuation token; "" answers the first one. */
+    private val pages: Map<String, String> = mapOf("" to fixture("album_page.json"))
+) : Downloader() {
     val unexpected: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val searched: MutableList<String> = Collections.synchronizedList(mutableListOf())
     var failing = emptySet<String>()
@@ -28,7 +35,7 @@ class FakeDownloader(private val player: String = fixture("player_visionos.json"
             url.startsWith("https://music.youtube.com/youtubei/v1/music/get_search_suggestions") ->
                 """{"padding":"$padding"}"""
             url.startsWith("https://music.youtube.com/youtubei/v1/search") -> searchResponse(request)
-            url.startsWith("https://www.youtube.com/youtubei/v1/browse") -> fixture("channel_artist.json")
+            url.startsWith("https://www.youtube.com/youtubei/v1/browse") -> browseResponse(request)
             url.startsWith("https://youtubei.googleapis.com/youtubei/v1/player") -> player
             url.startsWith("https://www.youtube.com/youtubei/v1/visitor_id") ->
                 """{"responseContext":{"visitorData":"fixture-visitor-data-for-tests"}}"""
@@ -44,6 +51,16 @@ class FakeDownloader(private val player: String = fixture("player_visionos.json"
             }
         }
         return response(url, 200, body)
+    }
+
+    /** A channel, a playlist's description or one page of its videos. */
+    private fun browseResponse(request: Request): String {
+        val body = JSONObject(String(request.dataToSend()!!, Charsets.UTF_8))
+        return when {
+            body.has("continuation") -> pages[body.getString("continuation")] ?: pages.getValue("")
+            body.optString("browseId").startsWith("VL") -> playlist
+            else -> fixture("channel_artist.json")
+        }
     }
 
     /** One recorded page per YouTube Music filter, told apart by the request's params. */

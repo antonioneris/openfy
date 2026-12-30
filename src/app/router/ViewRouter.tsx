@@ -12,16 +12,23 @@ import { SettingsView } from '../../features/settings/components/SettingsView';
 import { QueueView } from '../../features/queue/components/QueueView';
 import { LibraryView } from '../../features/library/components/LibraryView';
 import { DownloadsView } from '../../features/downloads/components/DownloadsView';
+import { CollectionView } from '../../features/downloads/components/CollectionView';
+import { getOnlineServices } from '../../services/online';
 import { ActivityBar } from '../../features/downloads/components/ActivityBar';
 
 export const MainContent: React.FC = () => {
-  const { currentView } = useMediaLibrary();
+  const { currentView, viewParams } = useMediaLibrary();
 
   if (currentView === 'fullscreen') {
     return <FullscreenView />;
   }
 
   const renderActiveView = () => {
+    // The phone app opens online albums and playlists from its own plugin.
+    if ((currentView === 'album' || currentView === 'playlist') && viewParams.source === 'youtube'
+      && getOnlineServices().getCollection) {
+      return <CollectionView key={viewParams.id} />;
+    }
     switch (currentView) {
       case 'home':
         return <HomeView />;

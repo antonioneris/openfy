@@ -14,7 +14,10 @@ object Validation {
     private const val MAX_QUERY_LENGTH = 200
     private const val MAX_TEXT_LENGTH = 1000
     private const val MAX_URL_LENGTH = 2048
-    private const val MAX_ITEMS = 1000
+    /** One whole collection, the most getCollection returns. */
+    const val MAX_ITEMS = 5000
+    /** Public and unlisted lists only: mixes (RD) never end and LM, WL and LL need an account. */
+    private val PLAYLIST_ID = Regex("(PL|OLAK5uy_)[A-Za-z0-9_-]{10,62}|(UU|FL)[A-Za-z0-9_-]{22}")
     private const val MAX_DURATION = 86_400.0
     private val AUDIO_HOSTS = listOf(".googlevideo.com")
     private val IMAGE_HOSTS = listOf(".googleusercontent.com", ".ytimg.com", ".ggpht.com")
@@ -48,6 +51,38 @@ object Validation {
     fun fileId(value: String?): String {
         if (value == null || !FILE_ID.matches(value)) invalid("fileId")
         return value
+    }
+
+    fun isPlaylistId(value: String): Boolean = PLAYLIST_ID.matches(value)
+
+    fun playlistId(value: String?): String {
+        if (value == null || !isPlaylistId(value)) invalid("playlistId")
+        return value
+    }
+
+    fun collectionIds(values: JSONArray?): List<String> {
+        if (values == null || values.length() > MAX_ITEMS) invalid("collectionIds")
+        return (0 until values.length()).map { playlistId(values.opt(it) as? String) }
+    }
+
+    fun collection(value: JSONObject?): DownloadCollection {
+        if (value == null) invalid("collection")
+        fun text(name: String): String {
+            val text = value.opt(name) as? String
+            if (text == null || text.length > MAX_TEXT_LENGTH) invalid(name)
+            return text.filterNot { it.isISOControl() }
+        }
+        val type = value.opt("type") as? String
+        if (type != "ALBUM" && type != "PLAYLIST") invalid("type")
+        val cover = value.opt("coverUrl") as? String ?: invalid("coverUrl")
+        return DownloadCollection(
+            collectionId = playlistId(value.opt("collectionId") as? String),
+            type = type,
+            name = text("name"),
+            artist = text("artist"),
+            coverUrl = if (isImageUrl(cover)) cover else "",
+            videoIds = videoIds(value.optJSONArray("videoIds"))
+        )
     }
 
     fun isAudioUrl(value: String): Boolean = isHttpsOn(value, AUDIO_HOSTS)

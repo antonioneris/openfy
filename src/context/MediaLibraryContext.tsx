@@ -3,7 +3,8 @@ import type { Track, Playlist, ActiveView, ViewParams, QueuedDownload } from '..
 import { 
   loadCachedLibrary, 
   loadCachedFolders,
-  saveLibraryToCache, 
+  saveLibraryToCache,
+  saveLibraryAndPlaylists, 
   scanDirectoryHandle, 
   saveDirectoryHandle, 
   getSavedDirectoryHandles,
@@ -28,7 +29,7 @@ import {
   saveAppSetting
 } from '../utils/libraryEngine';
 import { getOnlineServices, toFailure, errorMessage } from '../services/online';
-import { saveDownloadedTrack } from '../services/online/saveDownload';
+import { saveDownloads } from '../services/online/saveDownload';
 import { parseLRC, untimedLyrics } from '../utils/lrcParser';
 import { canImportFolder, pickMusicFolder, releaseMusicFolder } from '../utils/folderImport';
 import { importLooseFiles, mergeImportedTracks, type LooseSource } from '../utils/looseImport';
@@ -212,7 +213,13 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   } = useSearch();
   const { downloadQueue, setDownloadQueue } = useDownload();
   const { tracks, setTracks, tracksRef, folders, setFolders, isLoading, setIsLoading, libraryStatus, setLibraryStatus } = useLibrary();
-  const { playlists, setPlaylists } = usePlaylist();
+  const { playlists, setPlaylists: setPlaylistState } = usePlaylist();
+  // Always current, like tracksRef: downloads update playlists between renders.
+  const playlistsRef = useRef(playlists);
+  const setPlaylists = (next: Playlist[]) => {
+    playlistsRef.current = next;
+    setPlaylistState(next);
+  };
   const { queue, setQueue, queueIndex, setQueueIndex, isShuffle, setIsShuffle, repeatMode, setRepeatMode } = useQueue();
   const { currentTrack, setCurrentTrack, isPlaying, setIsPlaying, currentTime, setCurrentTime, duration, setDuration, volume, setVolume } = usePlayback();
   const [equalizerPreset, setEqualizerPresetState] = useState('flat');
@@ -235,16 +242,18 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // are saved even if the search screen is gone by then. Never before the saved
   // library is loaded: saving then would replace it with the download alone.
   const [isLibraryLoaded, setIsLibraryLoaded] = useState(false);
-  const libraryLoadRef = useRef<Promise<[Track[], string[]]> | null>(null);
+  const libraryLoadRef = useRef<Promise<[Track[], string[], Playlist[]]> | null>(null);
   useEffect(() => {
     const app = getOnlineServices().app;
     if (!app || !isLibraryLoaded) return;
-    void app.setSaveHandler(job => saveDownloadedTrack({
+    void app.setSaveHandler((jobs, collections) => saveDownloads({
       getTracks: () => tracksRef.current,
       getFolders: () => foldersRef.current,
+      getPlaylists: () => playlistsRef.current,
       commit: commitLibrary,
-      save: saveLibraryToCache,
-    }, job));
+      commitPlaylists: setPlaylists,
+      save: saveLibraryAndPlaylists,
+    }, jobs, collections));
     return () => { void app.setSaveHandler(null); };
   }, [isLibraryLoaded]);
 
@@ -432,16 +441,14 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setLibraryStatus({ phase: 'initializing' });
       try {
         // Shared by the two runs of StrictMode, so neither can bring back an older library.
-        libraryLoadRef.current ??= Promise.all([loadCachedLibrary(), loadCachedFolders()]);
-        const [cachedTracks, cachedFolders] = await libraryLoadRef.current;
+        libraryLoadRef.current ??= Promise.all([loadCachedLibrary(), loadCachedFolders(), loadCachedPlaylists()]);
+        const [cachedTracks, cachedFolders, cachedPlaylists] = await libraryLoadRef.current;
         tracksRef.current = cachedTracks;
         foldersRef.current = cachedFolders;
         setTracks(cachedTracks);
         setFolders(cachedFolders);
-        setIsLibraryLoaded(true);
-
-        const cachedPlaylists = await loadCachedPlaylists();
         setPlaylists(cachedPlaylists);
+        setIsLibraryLoaded(true);
 
         const savedVolume = await getAppSetting('player.volume', 0.5);
         const safeVolume = Math.max(0, Math.min(1, Number(savedVolume) || 0.5));
@@ -1146,7 +1153,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       coverUrl,
       ytPlaylistId
     };
-    const updated = [...playlists, newPlaylist];
+    const updated = [...playlistsRef.current, newPlaylist];
     setPlaylists(updated);
     await savePlaylistsToCache(updated);
     return newPlaylist.id;
@@ -1156,7 +1163,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const playlist = playlists.find(p => p.id === playlistId);
     if (!playlist) return;
 
-    const updated = playlists.filter(p => p.id !== playlistId);
+    // A download still running for it must not bring it back.
+    const app = getOnlineServices().app;
+    if (app && playlist.ytPlaylistId) await app.forgetCollection(playlist.ytPlaylistId);
+
+    const updated = playlistsRef.current.filter(p => p.id !== playlistId);
     setPlaylists(updated);
     await savePlaylistsToCache(updated);
 
@@ -1277,7 +1288,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     await deleteAppAudio([track]);
 
     // 4. Update playlists (remove this trackId)
-    const cleanedPlaylists = playlists.map(p => ({
+    const cleanedPlaylists = playlistsRef.current.map(p => ({
       ...p,
       trackIds: p.trackIds.filter(id => id !== trackId)
     }));
@@ -1358,7 +1369,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     await deleteAppAudio(albumTracks);
 
     // 4. Update playlists (remove tracks of this album)
-    const cleanedPlaylists = playlists.map(p => ({
+    const cleanedPlaylists = playlistsRef.current.map(p => ({
       ...p,
       trackIds: p.trackIds.filter(id => !tracksToDeleteIds.includes(id))
     }));
@@ -1382,7 +1393,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const addTrackToPlaylist = async (playlistId: string, trackId: string) => {
-    const updated = playlists.map(p => {
+    const updated = playlistsRef.current.map(p => {
       if (p.id === playlistId) {
         if (!p.trackIds.includes(trackId)) {
           return { ...p, trackIds: [...p.trackIds, trackId] };
@@ -1395,7 +1406,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const updatePlaylistTrackIds = async (playlistId: string, trackIds: string[]) => {
-    const updated = playlists.map(p => {
+    const updated = playlistsRef.current.map(p => {
       if (p.id === playlistId) {
         return { ...p, trackIds };
       }
@@ -1406,7 +1417,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const removeTrackFromPlaylist = async (playlistId: string, trackId: string) => {
-    const updated = playlists.map(p => {
+    const updated = playlistsRef.current.map(p => {
       if (p.id === playlistId) {
         return { ...p, trackIds: p.trackIds.filter(id => id !== trackId) };
       }
@@ -1463,7 +1474,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const updatePlaylistMetadata = async (playlistId: string, metadata: Partial<Playlist>): Promise<boolean> => {
     try {
-      const updated = playlists.map(p => (p.id === playlistId ? { ...p, ...metadata } : p));
+      const updated = playlistsRef.current.map(p => (p.id === playlistId ? { ...p, ...metadata } : p));
       setPlaylists(updated);
       await savePlaylistsToCache(updated);
       await updatePlaylistMetadataInSQLite(playlistId, {

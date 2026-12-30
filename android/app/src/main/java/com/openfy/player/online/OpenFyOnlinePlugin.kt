@@ -31,6 +31,10 @@ class OpenFyOnlinePlugin : Plugin() {
 
     private val executor = Executors.newCachedThreadPool()
 
+    /** Stops long reads once the screen that asked for them is gone. */
+    @Volatile
+    private var destroyed = false
+
     private val graph: OnlineGraph by lazy { OnlineGraph.get(context) }
 
     private val folders: FolderAccess by lazy {
@@ -58,6 +62,7 @@ class OpenFyOnlinePlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        destroyed = true
         // Downloads go on in the service; only this screen stops listening.
         executor.execute { graph.jobListeners.remove(onJob) }
         executor.shutdown()
@@ -87,10 +92,29 @@ class OpenFyOnlinePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getCollection(call: PluginCall) = answer(call) {
+        val page = graph.catalog.collection(call.getString("playlistId")) { destroyed }
+        JSObject()
+            .put("type", page.type)
+            .put("playlistId", page.playlistId)
+            .put("name", page.name)
+            .put("artist", artistRef(page.artistId, page.artistName))
+            .put("thumbnails", thumbnails(page.thumbnails))
+            .put("tracks", array(page.tracks) { toJson(it) })
+            .put("skipped", page.skipped)
+            .put("truncated", page.truncated)
+    }
+
+    @PluginMethod
     fun enqueueDownloads(call: PluginCall) {
         try {
             val requests = Validation.downloadRequests(call.data.optJSONArray("requests"))
-            graph.engine.queue.enqueue(requests)
+            val collection = if (call.data.isNull("collection")) {
+                null
+            } else {
+                Validation.collection(call.data.optJSONObject("collection"))
+            }
+            graph.engine.queue.enqueue(requests, collection)
             if (requests.isNotEmpty() && shouldAskForNotifications()) {
                 requestPermissionForAlias("notifications", call, "onNotificationPermission")
             } else {
@@ -121,7 +145,10 @@ class OpenFyOnlinePlugin : Plugin() {
 
     @PluginMethod
     fun listDownloads(call: PluginCall) = answer(call) {
-        JSObject().put("jobs", array(graph.engine.queue.list()) { JSObject(graph.toWire(it).toString()) })
+        val (jobs, collections) = graph.engine.queue.snapshot()
+        JSObject()
+            .put("jobs", array(jobs) { JSObject(graph.toWire(it).toString()) })
+            .put("collections", array(collections) { JSObject(JobJson.toJson(it).toString()) })
     }
 
     @PluginMethod
@@ -133,6 +160,12 @@ class OpenFyOnlinePlugin : Plugin() {
     @PluginMethod
     fun acknowledgeDownloads(call: PluginCall) = answer(call) {
         graph.engine.acknowledge(Validation.videoIds(call.data.optJSONArray("videoIds")))
+        JSObject()
+    }
+
+    @PluginMethod
+    fun acknowledgeCollections(call: PluginCall) = answer(call) {
+        graph.engine.queue.acknowledgeCollections(Validation.collectionIds(call.data.optJSONArray("collectionIds")))
         JSObject()
     }
 

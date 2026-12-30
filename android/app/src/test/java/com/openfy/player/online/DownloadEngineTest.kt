@@ -27,6 +27,7 @@ class DownloadEngineTest {
     private lateinit var queue: DownloadQueue
     private lateinit var engine: DownloadEngine
     private val cdn = FakeCdn()
+    private var now = 1_000_000L
     private val changes = mutableListOf<Job>()
     private val resolved = mutableListOf<String>()
     private var onResolve: (String) -> Unit = {}
@@ -39,6 +40,8 @@ class DownloadEngineTest {
         override fun searchAlbums(query: String) = emptyList<CollectionResult>()
         override fun searchPlaylists(query: String) = emptyList<CollectionResult>()
         override fun artistHeader(artistId: String) = ArtistHeader("", emptyList())
+        override fun collection(playlistId: String, limit: Int, isCancelled: () -> Boolean): CollectionPage =
+            throw UnsupportedOperationException()
         override fun resolveAudio(videoId: String): ResolvedAudio {
             resolved.add(videoId)
             onResolve(videoId)
@@ -60,7 +63,7 @@ class DownloadEngineTest {
         val direct = Executor { it.run() }
         val store = AudioStore(audio)
         val http = AudioHttp { url, _, _ -> extras(url) }
-        queue = DownloadQueue(queueFile) { changes.add(it) }
+        queue = DownloadQueue(queueFile, { now }, { 0.0 }) { changes.add(it) }
         engine = DownloadEngine(
             queue, source, store,
             AudioDownloader(cdn, store, { Long.MAX_VALUE }, { "test" }, chunkSize = 1000),
@@ -120,11 +123,11 @@ class DownloadEngineTest {
 
     @Test
     fun aFailedJobRestartsWhenEnqueuedAgain() {
-        onResolve = { throw UnknownHostException("youtube") }
+        onResolve = { throw OnlineException(ErrorCode.UNAVAILABLE) }
         queue.enqueue(listOf(request(), request(SECOND)))
         engine.start()
         assertEquals(listOf(JobState.FAILED, JobState.FAILED), queue.list().map { it.state })
-        assertEquals(ErrorCode.OFFLINE, job().error!!.code)
+        assertEquals(ErrorCode.UNAVAILABLE, job().error!!.code)
 
         onResolve = {}
         queue.enqueue(listOf(request()))
@@ -177,7 +180,7 @@ class DownloadEngineTest {
             if (url.startsWith("https://lrclib.net/")) status(200, body = """{"plainLyrics":"a"}""".toByteArray())
             else status(404)
         }
-        onResolve = { if (it == SECOND) throw UnknownHostException("youtube") }
+        onResolve = { if (it == SECOND) throw OnlineException(ErrorCode.UNAVAILABLE) }
         queue.enqueue(listOf(request(), request(SECOND)))
         engine.start()
         val before = queue.list()
@@ -248,7 +251,7 @@ class DownloadEngineTest {
 
     @Test
     fun cancellingAFailedJobForgetsIt() {
-        onResolve = { throw UnknownHostException("youtube") }
+        onResolve = { throw OnlineException(ErrorCode.UNAVAILABLE) }
         queue.enqueue(listOf(request()))
         engine.start()
 
@@ -312,7 +315,7 @@ class DownloadEngineTest {
 
         val json = JobJson.toWire(job(), { "file:///audio/$it" }, { "file:///covers/$it" })
 
-        assertEquals(setOf("request", "state", "bytes", "totalBytes", "result", "error"), json.keys().asSequence().toSet())
+        assertEquals(setOf("request", "state", "attempts", "retryAt", "bytes", "totalBytes", "result", "error"), json.keys().asSequence().toSet())
         assertEquals("done", json.getString("state"))
         assertTrue(json.isNull("error"))
         assertEquals(

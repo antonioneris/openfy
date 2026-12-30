@@ -29,16 +29,29 @@ class DownloadService : Service() {
     private lateinit var wakeLock: PowerManager.WakeLock
     private var latestStartId = 0
     private var shownAt = 0L
-    private var shownJob = ""
+
+    /** The running jobs, oldest first: the notification follows one, not each in turn. */
+    private val runningJobs = LinkedHashMap<String, Job>()
 
     private val onJob: (Job) -> Unit = { job -> main.post { show(job) } }
+
+    private val retry = Runnable {
+        wakeLock.acquire(WAKE_TIMEOUT_MS)
+        graph.engine.start()
+    }
 
     private val onIdle: () -> Unit = {
         main.post {
             // Out of time: the service is stopping and only a new start may resume the queue.
             if (graph.engine.paused) return@post
+            main.removeCallbacks(retry)
             // Something may have been added after the worker looked.
-            if (graph.engine.queue.hasQueued()) graph.engine.start() else stopSelfResult(latestStartId)
+            val delay = graph.engine.queue.readyIn()
+            when {
+                delay == null -> stopSelfResult(latestStartId)
+                delay <= 0 -> graph.engine.start()
+                else -> waitFor(delay)
+            }
         }
     }
 
@@ -71,6 +84,7 @@ class DownloadService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        main.removeCallbacks(retry)
         wakeLock.acquire(WAKE_TIMEOUT_MS)
         if (intent?.action == ACTION_CANCEL) graph.engine.cancelFromNotification()
         graph.engine.start()
@@ -80,6 +94,7 @@ class DownloadService : Service() {
     /** Android 15 limits dataSync services to six hours a day in the background. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         graph.engine.pause()
+        main.removeCallbacks(retry)
         val paused = builder()
             .setContentTitle("Downloads pausados")
             .setContentText("Abra o OpenFy para continuar.")
@@ -98,33 +113,69 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
-    private fun show(job: Job) {
-        if (job.state != JobState.RUNNING) return
-        val now = System.currentTimeMillis()
-        if (job.videoId == shownJob && now - shownAt < 500) return
-        shownJob = job.videoId
-        shownAt = now
-        wakeLock.acquire(WAKE_TIMEOUT_MS)
-        notifications().notify(PROGRESS_ID, progress(job))
+    /**
+     * Waits for the next retry. A short wait keeps the CPU awake; a long one lets it
+     * sleep, so the timer may fire late, and opening the app also resumes.
+     */
+    private fun waitFor(delay: Long) {
+        runningJobs.clear()
+        if (delay <= AWAKE_WAIT_MS) {
+            wakeLock.acquire(delay + WAKE_SLACK_MS)
+        } else if (wakeLock.isHeld) {
+            wakeLock.release()
+        }
+        val waiting = graph.engine.queue.queuedCount()
+        val notice = builder()
+            .setContentTitle("Downloads em espera")
+            .setContentText("Nova tentativa em instantes ($waiting na fila).")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "Cancelar tudo", cancelIntent())
+            .build()
+        notifications().notify(PROGRESS_ID, notice)
+        main.postDelayed(retry, delay)
     }
 
+    private fun show(job: Job) {
+        if (job.state == JobState.RUNNING) runningJobs[job.videoId] = job else runningJobs.remove(job.videoId)
+        val now = System.currentTimeMillis()
+        if (now - shownAt < 500) return
+        val shown = runningJobs.values.firstOrNull() ?: return
+        shownAt = now
+        wakeLock.acquire(WAKE_TIMEOUT_MS)
+        notifications().notify(PROGRESS_ID, progress(shown))
+    }
+
+    private fun cancelIntent(): PendingIntent = PendingIntent.getService(
+        this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    /** An album or playlist counts its songs; loose songs show the current one's bytes. */
     private fun progress(job: Job?): Notification {
+        val batch = job?.let { graph.engine.queue.batchOf(it.videoId) }
         val total = job?.totalBytes ?: 0L
         val percent = if (job != null && total > 0) (job.bytes * 100 / total).toInt() else 0
-        val waiting = graph.engine.queue.list().count { it.state == JobState.QUEUED }
-        val cancel = PendingIntent.getService(
-            this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val waiting = graph.engine.queue.queuedCount()
+        val song = job?.let { listOf(it.request.title, it.request.artist).filter(String::isNotEmpty).joinToString(" - ") }
         return builder()
-            .setContentTitle("Baixando música")
-            .setContentText(job?.let { listOf(it.request.title, it.request.artist).filter(String::isNotEmpty).joinToString(" - ") })
-            .setSubText(if (waiting > 0) "mais $waiting na fila" else null)
-            .setProgress(100, percent, total <= 0)
+            .setContentTitle(batch?.name?.takeIf { it.isNotEmpty() } ?: "Baixando música")
+            .setContentText(song)
+            .setSubText(
+                when {
+                    batch != null -> "${batch.finished} de ${batch.total}"
+                    waiting > 0 -> "mais $waiting na fila"
+                    else -> null
+                }
+            )
+            .apply {
+                if (batch != null) setProgress(batch.total, batch.finished, false)
+                else setProgress(100, percent, total <= 0)
+            }
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Cancelar tudo", cancel)
+            .addAction(0, "Cancelar tudo", cancelIntent())
             .build()
     }
 
@@ -154,6 +205,8 @@ class DownloadService : Service() {
         private const val PAUSED_ID = 2
         private const val ACTION_CANCEL = "com.openfy.player.CANCEL_DOWNLOADS"
         private const val WAKE_TIMEOUT_MS = 10L * 60 * 1000
+        private const val AWAKE_WAIT_MS = 4L * 60 * 1000
+        private const val WAKE_SLACK_MS = 10_000L
 
         /** Only valid while the app is visible; otherwise the jobs stay queued for later. */
         fun start(context: Context) {

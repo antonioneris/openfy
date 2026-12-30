@@ -3,7 +3,7 @@ package com.openfy.player.online
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 
-/** Runs the queue, one job at a time, on [worker]. */
+/** Runs the queue, a few jobs at a time, on [worker]. */
 class DownloadEngine(
     val queue: DownloadQueue,
     private val source: OnlineSource,
@@ -11,6 +11,7 @@ class DownloadEngine(
     private val downloader: AudioDownloader,
     private val covers: CoverStore,
     private val lyrics: LyricsClient,
+    /** Needs as many threads as the queue runs jobs at once. */
     private val worker: Executor,
     /** Closes connections away from the caller's thread, which may be the main one. */
     private val closer: Executor,
@@ -21,43 +22,47 @@ class DownloadEngine(
     var paused = false
         private set
 
-    /** Called on the worker when it has nothing left to do. */
+    /** Called on the worker when nothing is running and nothing can start now. */
     val idleListeners = CopyOnWriteArrayList<() -> Unit>()
+
+    private val lock = Any()
+
+    /** Loops taking jobs from the queue. */
+    private var slots = 0
+    private var cleaned = false
 
     fun start() {
         paused = false
-        worker.execute {
-            while (!paused) {
-                val run = queue.next() ?: break
-                process(run)
-            }
-            idleListeners.forEach { it() }
+        if (!fill()) {
+            worker.execute { notifyIfIdle() }
         }
     }
 
-    /** Stops after putting the running job back in line, until [start] is called. */
+    /** Stops after putting the running jobs back in line, until [start] is called. */
     fun pause() {
-        paused = true
-        close(queue.requeueActive())
+        synchronized(lock) { paused = true }
+        close(queue.requeueRunning())
     }
 
     fun cancel(videoIds: Collection<String>) {
-        val running = queue.activeVideoId()
-        val (removed, stop) = queue.cancel(videoIds)
-        close(stop)
+        val running = queue.runningIds()
+        val (removed, stops) = queue.cancel(videoIds)
+        close(stops)
         for (videoId in removed) {
             covers.delete(videoId)
-            // The running download removes its own partial file when it stops.
-            if (videoId != running) store.removeParts(videoId)
+            // A running download removes its own partial file when it stops.
+            if (videoId !in running) store.removeParts(videoId)
         }
+        // Whoever waits for a retry that will no longer come must hear it.
+        worker.execute { notifyIfIdle() }
     }
 
     /** The notification's button: everything unfinished ends as cancelled. */
     fun cancelFromNotification() {
-        val running = queue.activeVideoId()
-        val (cancelled, stop) = queue.cancelFromSystem()
-        close(stop)
-        cancelled.filter { it != running }.forEach {
+        val running = queue.runningIds()
+        val (cancelled, stops) = queue.cancelFromSystem()
+        close(stops)
+        cancelled.filter { it !in running }.forEach {
             covers.delete(it)
             store.removeParts(it)
         }
@@ -67,8 +72,44 @@ class DownloadEngine(
         queue.acknowledge(videoIds).forEach { covers.delete(it.videoId) }
     }
 
-    private fun close(stop: (() -> Unit)?) {
-        if (stop != null) closer.execute { stop() }
+    private fun close(stops: List<() -> Unit>) {
+        stops.forEach { stop -> closer.execute { stop() } }
+    }
+
+    /** Starts the loops that have a job waiting; false if there is none at all. */
+    private fun fill(): Boolean {
+        val wanted = synchronized(lock) { if (paused) 0 else queue.readyCount() }
+        repeat(wanted) {
+            synchronized(lock) {
+                if (slots >= DownloadQueue.MAX_PARALLEL) return true
+                slots++
+            }
+            worker.execute { drain() }
+        }
+        return synchronized(lock) { wanted > 0 || slots > 0 }
+    }
+
+    private fun drain() {
+        while (true) {
+            val run = synchronized(lock) {
+                // Once, before anything writes: partial files left by a killed app.
+                if (!cleaned) {
+                    cleaned = true
+                    store.removeStaleParts(emptySet())
+                }
+                val next = if (paused) null else queue.next()
+                if (next == null) slots--
+                next
+            } ?: break
+            process(run)
+            // Jobs may have become ready while only this loop was busy.
+            fill()
+        }
+        notifyIfIdle()
+    }
+
+    private fun notifyIfIdle() {
+        if (synchronized(lock) { slots == 0 }) idleListeners.forEach { it() }
     }
 
     private fun process(run: Run) {
@@ -76,8 +117,6 @@ class DownloadEngine(
         var downloaded: String? = null
         try {
             beforeJob()
-            // Nothing else writes while this runs: any partial file is a leftover.
-            store.removeStaleParts(emptySet())
             val download = store.findDownload(request.videoId, request.allowWebm) ?: downloader.download(
                 request.videoId,
                 request.allowWebm,

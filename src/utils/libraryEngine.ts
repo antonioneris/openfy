@@ -468,6 +468,13 @@ export async function saveLibraryToCache(tracks: Track[], folders: string[]): Pr
   return persistSQLiteDB();
 }
 
+/** Library and playlists in a single write, so neither is saved without the other. */
+export async function saveLibraryAndPlaylists(tracks: Track[], folders: string[], playlists: Playlist[]): Promise<boolean> {
+  await saveTracksToSQLite(tracks, folders);
+  await savePlaylistsToSQLite(playlists);
+  return persistSQLiteDB();
+}
+
 export async function loadCachedFolders(): Promise<string[]> {
   const dbOk = await initSQLiteLibrary();
   if (!dbOk) return [];

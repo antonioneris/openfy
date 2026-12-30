@@ -110,6 +110,36 @@ export interface NativeArtistPage {
   albums: NativeAlbum[];
 }
 
+/** An album or playlist with every track, all pages read. */
+export interface NativeCollectionPage {
+  type: 'ALBUM' | 'PLAYLIST';
+  playlistId: string;
+  name: string;
+  artist: { artistId: string | null; name: string };
+  thumbnails: NativeThumbnail[];
+  /** In the original order, each video once. */
+  tracks: NativeSong[];
+  /** Entries left out: removed, private or repeated. */
+  skipped: number;
+  /** True if reading stopped at the size limit. */
+  truncated: boolean;
+}
+
+/**
+ * An album or playlist being downloaded. Kept on disk with the queue, so its
+ * order survives the app closing, until acknowledgeCollections.
+ */
+export interface NativeCollection {
+  /** The playlistId. */
+  collectionId: string;
+  type: 'ALBUM' | 'PLAYLIST';
+  name: string;
+  artist: string;
+  coverUrl: string;
+  /** Every wanted track in order, including those already in the library. */
+  videoIds: string[];
+}
+
 /** What the library row needs; echoed back by the job, so it survives the app closing. */
 export interface NativeDownloadRequest {
   videoId: string;
@@ -143,6 +173,10 @@ export type NativeJobState = 'queued' | 'running' | 'done' | 'failed';
 export interface NativeJob {
   request: NativeDownloadRequest;
   state: NativeJobState;
+  /** Automatic attempts already made. */
+  attempts: number;
+  /** While queued after a failure: when it runs again, in epoch milliseconds. */
+  retryAt: number | null;
   bytes: number;
   /** null until known. */
   totalBytes: number | null;
@@ -163,10 +197,15 @@ export interface NativePickedFile {
   lastModified: number;
 }
 
-/** Stage 2. Album and playlist tracks and downloads are added in stage 3. */
 export interface OpenFyOnlinePlugin {
   search(options: { query: string }): Promise<NativeSearchResult>;
   getArtist(options: { artistId: string }): Promise<NativeArtistPage>;
+
+  /**
+   * Reads every page of an album or playlist. UNAVAILABLE when it is private or
+   * gone; INVALID_INPUT for ids that need an account or never end (mixes).
+   */
+  getCollection(options: { playlistId: string }): Promise<NativeCollectionPage>;
 
   /**
    * Adds songs to the queue, in order, and resolves once they are stored; the
@@ -174,13 +213,19 @@ export interface OpenFyOnlinePlugin {
    * alone; a failed one restarts. Asks for the notification permission the
    * first time and goes on if it is denied.
    */
-  enqueueDownloads(options: { requests: NativeDownloadRequest[] }): Promise<void>;
-  /** Every job not yet acknowledged, in queue order. */
-  listDownloads(): Promise<{ jobs: NativeJob[] }>;
+  enqueueDownloads(options: {
+    requests: NativeDownloadRequest[];
+    /** Stored in the same write as the requests; replaces one with the same id. */
+    collection?: NativeCollection;
+  }): Promise<void>;
+  /** Every job and collection not yet acknowledged, in queue order. */
+  listDownloads(): Promise<{ jobs: NativeJob[]; collections: NativeCollection[] }>;
   /** Stops and forgets queued, running or failed jobs, deleting partial files. */
   cancelDownloads(options: { videoIds: string[] }): Promise<void>;
   /** Forgets done jobs and their cover, keeping the audio. Unknown ids are ignored. */
   acknowledgeDownloads(options: { videoIds: string[] }): Promise<void>;
+  /** Forgets collections, not their jobs. Unknown ids are ignored. */
+  acknowledgeCollections(options: { collectionIds: string[] }): Promise<void>;
   /** The job as it is now, at most a few times a second; removed jobs are not sent. */
   addListener(event: 'downloadChanged', listener: (job: NativeJob) => void): Promise<PluginListenerHandle>;
 

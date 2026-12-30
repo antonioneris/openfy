@@ -7,9 +7,10 @@
  * rebuilt from a short list of fields. Stream URLs (they carry the IP address),
  * visitorData, tracking parameters and continuation tokens never reach the disk.
  *
- * Usage: node scripts/recordAndroidFixtures.cjs [songs|catalog]
+ * Usage: node scripts/recordAndroidFixtures.cjs [songs|catalog|album]
  *   songs    search_songs.json and player_visionos.json
  *   catalog  artist, album and playlist searches and one artist channel
+ *   album    the two answers that list the tracks of one album of the same artist
  */
 const fs = require('fs');
 const path = require('path');
@@ -230,7 +231,8 @@ const FORBIDDEN = [
   /visitorData/i,
   /trackingParams|clickTracking|serviceTracking|loggingContext/i,
   /[?&](?:ip|ei|sig|signature|lsig|pot|expire)=/i,
-  /signatureCipher|continuation/i,
+  /signatureCipher/i,
+  /continuation(?!Items)|"token"/i,
   /videoplayback\?(?!itag=\d+&c=VISIONOS")/
 ];
 
@@ -299,11 +301,129 @@ async function recordSongs() {
   write('player_visionos.json', playerFixture(player));
 }
 
+/** Protocol buffer field holding bytes, for the continuation that asks for the first page. */
+function field(number, value) {
+  const varint = (n) => {
+    const out = [];
+    let rest = n;
+    do {
+      const low = rest % 128;
+      rest = Math.floor(rest / 128);
+      out.push(rest ? low | 128 : low);
+    } while (rest);
+    return Buffer.from(out);
+  };
+  return Buffer.concat([varint(number * 8 + 2), varint(value.length), Buffer.from(value)]);
+}
+
+/** As YoutubePlaylistExtractor builds it at the pinned tag. */
+function firstPageToken(playlistId) {
+  const parameters = Buffer.concat([
+    field(2, `VL${playlistId}`), field(3, 'CADCBgIIAA%3D%3D'), field(35, playlistId)
+  ]);
+  return encodeURIComponent(field(80226972, parameters).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'));
+}
+
+const browse = (body) => post('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+  Origin: 'https://www.youtube.com',
+  Referer: 'https://www.youtube.com',
+  'X-YouTube-Client-Name': '1',
+  'X-YouTube-Client-Version': WEB_VERSION
+}, {
+  ...context({ clientName: 'WEB', clientVersion: WEB_VERSION, hl: 'en-GB', gl: 'BR', platform: 'DESKTOP', utcOffsetMinutes: 0 }),
+  ...body
+});
+
+const channelRef = (id) => (id ? { browseEndpoint: { browseId: id } } : undefined);
+
+function cleanLockup({ lockupViewModel: item }) {
+  const metadata = item.metadata.lockupMetadataViewModel;
+  const owner = metadata.image?.decoratedAvatarViewModel?.rendererContext?.commandContext?.onTap?.innertubeCommand;
+  const overlays = item.contentImage.thumbnailViewModel.overlays || [];
+  return {
+    lockupViewModel: {
+      contentImage: {
+        thumbnailViewModel: {
+          image: { sources: thumbnails(item.contentImage.thumbnailViewModel.image.sources) },
+          overlays: overlays.filter((overlay) => overlay.thumbnailBottomOverlayViewModel).map((overlay) => ({
+            thumbnailBottomOverlayViewModel: {
+              badges: overlay.thumbnailBottomOverlayViewModel.badges.map((badge) => ({
+                thumbnailBadgeViewModel: pick(badge.thumbnailBadgeViewModel, ['text', 'badgeStyle'])
+              }))
+            }
+          }))
+        }
+      },
+      metadata: {
+        lockupMetadataViewModel: {
+          title: { content: metadata.title.content },
+          image: {
+            decoratedAvatarViewModel: {
+              rendererContext: {
+                commandContext: { onTap: { innertubeCommand: channelRef(owner?.browseEndpoint?.browseId) || {} } }
+              }
+            }
+          },
+          metadata: {
+            contentMetadataViewModel: {
+              metadataRows: metadata.metadata.contentMetadataViewModel.metadataRows.map((row) => ({
+                metadataParts: (row.metadataParts || []).map((part) => ({ text: { content: part.text?.content } }))
+              }))
+            }
+          }
+        }
+      },
+      contentId: item.contentId,
+      contentType: item.contentType
+    }
+  };
+}
+
+async function recordAlbum() {
+  // The first album of the artist search recorded above.
+  const found = JSON.stringify(shelf(await search(ARTIST, 'albums'))[0]).match(/OLAK5uy_[\w-]+/);
+  if (!found) throw new Error('Nenhum álbum na busca.');
+  const playlistId = found[0];
+
+  const meta = await browse({ browseId: `VL${playlistId}`, params: 'wgYCCAA%3D' });
+  const primary = meta.sidebar.playlistSidebarRenderer.items
+    .find((item) => item.playlistSidebarPrimaryInfoRenderer).playlistSidebarPrimaryInfoRenderer;
+  const micro = meta.microformat.microformatDataRenderer;
+  write('album_meta.json', {
+    header: { playlistHeaderRenderer: { playlistId } },
+    sidebar: {
+      playlistSidebarRenderer: {
+        items: [{
+          playlistSidebarPrimaryInfoRenderer: {
+            title: { runs: primary.title.runs.map((run) => ({ text: run.text })) },
+            stats: primary.stats.map((stat) => ({
+              ...(stat.runs ? { runs: stat.runs.map((run) => ({ text: run.text })) } : { simpleText: stat.simpleText })
+            }))
+          }
+        }]
+      }
+    },
+    microformat: { microformatDataRenderer: { title: micro.title, thumbnail: { thumbnails: thumbnails(micro.thumbnail.thumbnails) } } }
+  });
+
+  const page = await browse({ continuation: firstPageToken(playlistId) });
+  const action = page.onResponseReceivedActions[0];
+  const items = (action.appendContinuationItemsAction || action.reloadContinuationItemsCommand).continuationItems;
+  const unknown = items.filter((item) => !item.lockupViewModel).map((item) => Object.keys(item)[0]);
+  if (unknown.length) console.log(`itens de outro tipo, não gravados: ${unknown.join(', ')}`);
+  write('album_page.json', {
+    onResponseReceivedActions: [{
+      appendContinuationItemsAction: { continuationItems: items.filter((item) => item.lockupViewModel).map(cleanLockup) }
+    }]
+  });
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const what = process.argv[2];
-  if (what !== 'catalog') await recordSongs();
-  if (what !== 'songs') await recordCatalog();
+  if (!what || what === 'songs') await recordSongs();
+  if (!what || what === 'catalog') await recordCatalog();
+  if (!what || what === 'album') await recordAlbum();
 }
 
 main().catch((error) => {
