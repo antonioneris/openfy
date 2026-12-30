@@ -131,7 +131,7 @@ test('a rádio local inicia pela música escolhida e preenche a fila', async ({ 
   await page.setViewportSize({ width: 1280, height: 800 });
   await seed(page, false);
   const main = page.locator('main');
-  await main.getByRole('strong').filter({ hasText: artist }).click();
+  await main.getByText(artist, { exact: true }).click();
   await main.getByTitle('Opções').first().click();
   await page.getByRole('button', { name: 'Ir para a rádio da música' }).click();
   const player = page.getByRole('region', { name: 'Reprodutor de áudio' });
@@ -159,7 +159,7 @@ test('o resumo mensal aparece a partir da quinta reprodução', async ({ page })
   await page.reload();
   await card.click();
   await expect(main.getByText('5 min', { exact: true })).toBeVisible();
-  await expect(main.getByText(artist, { exact: true })).toBeVisible();
+  await expect(main.getByRole('strong').filter({ hasText: artist })).toBeVisible();
   await main.getByRole('button', { name: 'Tocar minhas mais ouvidas' }).click();
   await expect(page.getByRole('region', { name: 'Reprodutor de áudio' }).getByText(/Faixa/)).toBeVisible();
 });
