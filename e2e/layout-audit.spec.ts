@@ -360,24 +360,14 @@ for (const [width, height] of sizes) {
             });
             await take(screenshot);
           }
-          // The notice passes over the screen for a few seconds; it is measured on its own.
-          // Search suggestions close a moment after the field loses focus.
-          if (screen.startsWith('busca')) await page.waitForTimeout(300);
-          await page.evaluate(hide => {
-            const id = 'audit-hide-notice';
-            document.getElementById(id)?.remove();
-            if (!hide) return;
-            const style = document.createElement('style');
-            style.id = id;
-            style.textContent = '.player-toast { visibility: hidden !important }';
-            document.head.append(style);
-          }, scope !== '.player-toast');
           const result = await page.evaluate(inspect, { scope, android, player, nav });
-          await page.evaluate(() => document.getElementById('audit-hide-notice')?.remove());
           const endScreenshot = screenshot && result.scrolled ? screen + '-fim.png' : undefined;
           screens.push({ screen, screenshot, endScreenshot, controls: result.controls, lists: result.lists, bottomNav: result.bottomNav });
           const group = (selector?: string) => selector?.replace(/:nth-of-type\(\d+\)/g, '');
           for (const issue of result.issues) {
+            // The notice and the search suggestions open over the screen on purpose, for a moment.
+            const passing = /player-toast|utocomplete|uggestion/;
+            if (!passing.test(scope) && passing.test(issue.selector + issue.other?.selector)) continue;
             const key = JSON.stringify([screen, issue.problem, group(issue.selector), group(issue.other?.selector), issue.detail]);
             const existing = seen.get(key);
             if (existing) {

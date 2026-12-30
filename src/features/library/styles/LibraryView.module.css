@@ -389,6 +389,10 @@
   }
 }
 
-.liked {
+.mobileLibraryItem.liked {
   gap: 12px;
+}
+
+.sidebarList .mobileLibraryItem.liked {
+  gap: 8px;
 }

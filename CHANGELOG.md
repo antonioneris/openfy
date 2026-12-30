@@ -2,6 +2,28 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.3.0] - 2026-12-30
+
+### Android
+
+- Busca e download de músicas, álbuns e playlists do YouTube Music, com fila, novas tentativas e continuação em segundo plano.
+- Uma pasta só para as músicas: os downloads vão para a pasta escolhida, junto com uma cópia de segurança de playlists, curtidas e contagens. Ao reinstalar, basta escolher a mesma pasta para recuperar a biblioteca.
+- Assinatura fixa do APK: a partir da próxima versão, atualizar não exige mais desinstalar. Para chegar à 1.3.0 ainda é preciso desinstalar a versão anterior.
+- Controles na notificação e na tela bloqueada, com o app em segundo plano.
+- O botão Voltar fecha menus, tela cheia e telas antes de minimizar o app, sem parar a música.
+
+### Todas as plataformas
+
+- Visual e ícones em verde.
+- As pastas saíram da biblioteca e do Início; a gestão delas fica em Configurações.
+- Biblioteca com "Músicas curtidas", até seis itens fixados e escolha entre lista e grade.
+- Timer para dormir, aleatório sem repetição e rádio da música ou do artista.
+- Buscas recentes e gêneros na tela de busca.
+- Playlists: adicionar várias músicas com sugestões, buscar, ordenar e avisar sobre repetidas.
+- "Seu mês em música", com minutos ouvidos e mais tocadas.
+- Mini player com gestos e avisos curtos com "Desfazer".
+- Início com indicações pela sua escuta e reprodução automática ao fim da fila.
+
 ## [1.2.2] - 2026-12-29
 
 - Android: as músicas importadas continuam tocando depois de fechar e reabrir o app. O áudio é copiado para dentro do app e ocupa espaço adicional.

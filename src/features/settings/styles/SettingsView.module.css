@@ -426,14 +426,10 @@
 .aboutLogo {
   width: 58px;
   height: 58px;
+  padding: 12px;
   border-radius: 16px;
-  display: grid;
-  place-items: center;
-  color: #08150c;
-  background: var(--spotify-green);
-  font-size: 30px;
-  font-weight: 900;
-  box-shadow: 0 10px 30px rgba(29, 185, 84, 0.22);
+  object-fit: contain;
+  background: #121212;
 }
 
 .aboutAppName {
