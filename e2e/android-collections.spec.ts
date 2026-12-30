@@ -112,7 +112,7 @@ test('private lists, mixes, song links and Spotify are explained', async ({ page
   await page.getByRole('button', { name: 'Voltar' }).click();
   for (const [link, message] of [
     ['https://music.youtube.com/playlist?list=LM', 'exigem uma conta'],
-    ['https://music.youtube.com/watch?v=a&list=RDAMVMabcdefghijk', 'não dá para baixar'],
+    ['https://music.youtube.com/watch?v=a&list=RDAMVMabcdefghijk', 'não podem ser baixados'],
     ['https://youtu.be/dQw4w9WgXcQ', 'link de uma música só'],
     ['https://open.spotify.com/playlist/abc', 'só no computador'],
   ]) {
