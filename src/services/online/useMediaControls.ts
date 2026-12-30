@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { ActiveView, Track } from '../../shared/types';
-import { OpenFyOnline, type MediaAction } from './nativePlugin';
+import { OpenFyOnline } from './nativePlugin';
 import { hasNativePlugin } from './android';
+import { isAndroid } from '../platformService';
 import { handleBack, closeOverlay } from './androidBack';
+import { isOutsideLibrary } from '../../features/playback/nativePlayer';
 
-async function thumbnail(src?: string): Promise<string> {
+export async function thumbnail(src?: string): Promise<string> {
   if (!src) return '';
   const image = new Image();
   image.crossOrigin = 'anonymous';
@@ -22,10 +24,7 @@ async function thumbnail(src?: string): Promise<string> {
 interface Controls {
   audio: RefObject<HTMLAudioElement | null>;
   track: Track | null;
-  playing: boolean;
-  duration: number;
-  hasNext: boolean;
-  hasPrevious: boolean;
+  nextTrack?: Track;
   view: ActiveView;
   goBack: () => void;
   next: () => void;
@@ -33,86 +32,49 @@ interface Controls {
   seek: (seconds: number) => void;
 }
 
-const seconds = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(value, 86400)) : 0;
+function useTrackCover(enabled: boolean, track?: Track | null) {
+  const trackId = track?.id;
+  const source = track?.coverArt;
+  // A song still downloading has no cover here; an empty one would remove the native one.
+  const known = !track || !isOutsideLibrary(track);
+  useEffect(() => {
+    if (!enabled || !trackId || !known) return;
+    let cancelled = false;
+    void thumbnail(source).catch(() => '').then(cover => {
+      if (!cancelled) return OpenFyOnline.setTrackCover({ trackId, cover });
+    }).catch(console.error);
+    return () => { cancelled = true; };
+  }, [enabled, trackId, source, known]);
+}
 
 export function useMediaControls(controls: Controls) {
-  const { audio, track, playing, duration, hasNext, hasPrevious } = controls;
   const latest = useRef(controls);
-  const android = !window.electronAPI?.isElectron && hasNativePlugin();
+  const android = !window.electronAPI?.isElectron && isAndroid() && hasNativePlugin();
   useLayoutEffect(() => { latest.current = controls; });
 
   useEffect(() => {
-    const act = ({ action, position }: MediaAction) => {
-      const { audio, next, previous, seek } = latest.current;
-      switch (action) {
-        case 'play': void audio.current?.play().catch(console.error); break;
-        case 'pause': audio.current?.pause(); break;
-        case 'next': next(); break;
-        case 'previous': previous(); break;
-        case 'seek': if (position != null && Number.isFinite(position)) seek(seconds(position)); break;
-      }
-    };
-    if (navigator.mediaSession) {
-      const session = navigator.mediaSession;
-      session.setActionHandler('play', () => act({ action: 'play' }));
-      session.setActionHandler('pause', () => act({ action: 'pause' }));
-      session.setActionHandler('nexttrack', () => act({ action: 'next' }));
-      session.setActionHandler('previoustrack', () => act({ action: 'previous' }));
-      try {
-        session.setActionHandler('seekto', ({ seekTime }) => act({ action: 'seek', position: seekTime }));
-      } catch {
-        // Older WebViews omit seekto.
-      }
-    }
-    if (!android) return;
-    const listeners = [
-      OpenFyOnline.addListener('mediaAction', act),
-      OpenFyOnline.addListener('backPressed', () => {
+    if (android) {
+      const listener = OpenFyOnline.addListener('backPressed', () => {
         const { view, goBack } = latest.current;
         handleBack(view, closeOverlay, goBack, () => void OpenFyOnline.minimizeApp().catch(console.error));
-      }),
-    ];
-    return () => {
-      for (const listener of listeners) void listener.then(handle => handle.remove()).catch(console.error);
-      void OpenFyOnline.stopPlayback().catch(console.error);
-    };
+      });
+      return () => { void listener.then(handle => handle.remove()).catch(console.error); };
+    }
+    const session = navigator.mediaSession;
+    if (!session) return;
+    session.setActionHandler('play', () => void latest.current.audio.current?.play().catch(console.error));
+    session.setActionHandler('pause', () => latest.current.audio.current?.pause());
+    session.setActionHandler('nexttrack', () => latest.current.next());
+    session.setActionHandler('previoustrack', () => latest.current.previous());
+    try {
+      session.setActionHandler('seekto', ({ seekTime }) => {
+        if (seekTime != null && Number.isFinite(seekTime)) latest.current.seek(Math.max(0, Math.min(seekTime, 86400)));
+      });
+    } catch {
+      // Older WebViews omit seekto.
+    }
   }, [android]);
 
-  function send(cover?: string) {
-    const { track, audio, playing, duration, hasNext, hasPrevious } = latest.current;
-    if (!track || !audio.current) return;
-    void OpenFyOnline.updatePlayback({
-      title: track.title.slice(0, 1000), artist: track.artist.slice(0, 1000), album: track.album.slice(0, 1000),
-      playing, duration: seconds(duration), position: seconds(audio.current.currentTime),
-      hasNext, hasPrevious, ...(cover !== undefined && { cover }),
-    }).catch(console.error);
-  }
-
-  useEffect(() => {
-    if (!android) return;
-    const element = audio.current;
-    const onSeek = () => send();
-    element?.addEventListener('seeked', onSeek);
-    return () => element?.removeEventListener('seeked', onSeek);
-  }, [android, audio]);
-
-  useEffect(() => {
-    if (!android) return;
-    if (track) send();
-    else void OpenFyOnline.stopPlayback().catch(console.error);
-  }, [android, track, playing, duration, hasNext, hasPrevious]);
-
-  const trackId = track?.id;
-  const coverArt = track?.coverArt;
-  useEffect(() => {
-    if (!android || !trackId) return;
-    let cancelled = false;
-    send('');
-    if (coverArt) {
-      void thumbnail(coverArt).then(cover => {
-        if (!cancelled && cover) send(cover);
-      }).catch(() => undefined);
-    }
-    return () => { cancelled = true; };
-  }, [android, trackId, coverArt]);
+  useTrackCover(android, controls.track);
+  useTrackCover(android && controls.nextTrack?.id !== controls.track?.id, controls.nextTrack);
 }

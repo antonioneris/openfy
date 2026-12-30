@@ -31,7 +31,9 @@ async function download(page: Page, name: string) {
 }
 
 const player = (page: Page) => page.evaluate(() => {
-  const audio = (window as unknown as NativeWindow).__players.at(-1)!;
+  const audio = (window as unknown as NativeWindow).__players.at(-1);
+  // The native player creates one only when a song starts.
+  if (!audio) return { src: null, time: 0, paused: true, error: null };
   return { src: audio.getAttribute('src'), time: audio.currentTime, paused: audio.paused, error: audio.error?.code ?? null };
 });
 

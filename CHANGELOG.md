@@ -2,6 +2,28 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.4.1] - 2026-12-30
+
+### Android
+
+- Android Auto: um botão no player do carro mostra a letra. O verso que está sendo cantado aparece no lugar do nome do artista e troca junto com a música, mesmo sem internet. Vale para músicas com letra sincronizada e começa desligado.
+
+## [1.4.0] - 2026-12-30
+
+### Android
+
+- Android Auto: biblioteca, playlists e curtidas na tela do carro, com busca na sua biblioteca e na internet e download de músicas direto pelo carro. Veja como ativar em Configurações > Integrações.
+- Curtidas e downloads feitos no carro aparecem no app.
+- A música agora toca pelo player do próprio Android: segue com o app fechado ou a tela apagada, com controles na notificação.
+- Músicas importadas passam a ser guardadas como arquivos, para tocar com o app fechado.
+- Escolha quantas músicas baixar ao mesmo tempo (1, 2, 4, 5 ou 8) em Configurações > Biblioteca.
+- A letra só é usada quando o título, o artista e a duração são os da música.
+- O app avisa quando o player não consegue tocar, em vez de ficar parado.
+
+### Todas as plataformas
+
+- Álbuns com o mesmo nome de bandas diferentes não se misturam mais, e um álbum com convidados aparece uma vez só. Excluir um álbum remove apenas o daquela banda.
+
 ## [1.3.1] - 2026-12-30
 
 - Trocar a pasta agora substitui a biblioteca: ficam só as músicas da nova pasta, e os downloads passam a ir para ela. Curtidas, contagens e playlists continuam nas músicas que também estiverem na nova pasta.

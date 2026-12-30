@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { Page } from '@playwright/test';
-import type { LibraryBackup, MediaAction, MusicFolder, MoveItem } from '../../src/services/online/nativePlugin';
+import type { CarLibrary, LibraryBackup, MusicFolder, NativeDownloadRequest, NativeLibraryChange, MoveItem, NativeListening, NativePlayerOptions, NativePlayerState, NativeQueueItem, OpenFyOnlinePlugin } from '../../src/services/online/nativePlugin';
 
 /**
  * Simulates the app's WebView with the OpenFyOnline plugin: the Capacitor bridge,
@@ -94,14 +94,39 @@ export interface NativeControls {
   /** The download service finishes the queue without telling the page, as when the app is closed. */
   finishSilently: () => void;
   progress: (count: number) => Promise<number>;
-  mediaAction: (event: MediaAction) => void;
+  mediaAction: (event: Parameters<OpenFyOnlinePlugin['playerCommand']>[0]) => void;
+  silent: boolean;
+  end: () => Promise<void>;
+  listen: (entry: NativeListening) => void;
+  failAck: boolean;
+  copyFailure: 'NO_SPACE' | 'INTERRUPTED' | null;
+  holdCopy: boolean;
+  releaseCopy: () => void;
+  emitState: (state: NativePlayerState) => void;
   backPressed: () => void;
+  /** A change made on the car screen, announced to the open page. */
+  carChange: (change: NativeLibraryChange) => void;
+  /** Songs chosen for download on the car screen. */
+  carDownload: (requests: NativeDownloadRequest[], collection?: { collectionId: string; videoIds: string[] } & Record<string, unknown>) => void;
+  /** A queue built by the car, without sound here. */
+  carQueue: (items: NativeQueueItem[], index: number) => void;
 }
 
+type Player = NativePlayerState & {
+  items: NativeQueueItem[];
+  upNext: NativeQueueItem[];
+  options: NativePlayerOptions;
+  starts: number;
+};
+
 export interface NativeState {
+  player?: Player;
+  listening?: NativeListening[];
+  sizes?: Record<string, number>;
   calls: [string, Record<string, unknown>][];
   files: string[];
   musicFolder?: MusicFolder;
+  downloadLimit?: number;
   paths?: Record<string, string>;
   backup?: LibraryBackup;
   revision?: string;
@@ -109,6 +134,10 @@ export interface NativeState {
   acknowledged: string[];
   collections: { collectionId: string; videoIds: string[] }[];
   forgottenCollections: string[];
+  carLibrary?: CarLibrary;
+  carCovers?: string[];
+  carLyrics?: Record<string, string>;
+  libraryChanges?: NativeLibraryChange[];
 }
 
 export type NativeWindow = Window & { __native: NativeControls; __players: HTMLAudioElement[] };
@@ -116,6 +145,7 @@ export type NativeWindow = Window & { __native: NativeControls; __players: HTMLA
 export async function installPlugin(page: Page, {
   folder = [] as PickedFile[],
   askForFolder = false,
+  keepPlaying = false,
   pages = [collectionPage(PLAYLIST), collectionPage(ALBUM)] as ReturnType<typeof collectionPage>[],
 } = {}) {
   const ranges: string[] = [];
@@ -148,7 +178,7 @@ export async function installPlugin(page: Page, {
     fileId: String(index), name: file.name, folder: file.folder ?? '', sizeBytes: file.body.length, lastModified: 1_700_000_000_000 + index,
   }));
 
-  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked, askForFolder }) => {
+  await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked, askForFolder, keepPlaying }) => {
     if (!askForFolder) localStorage.setItem('openfy.musicFolder.asked', '1');
     type Job = {
       request: Record<string, string>; state: string; bytes: number; totalBytes: number | null;
@@ -156,12 +186,14 @@ export async function installPlugin(page: Page, {
     };
     type Collection = { collectionId: string; videoIds: string[] };
     type State = {
+      player?: Player; listening: NativeListening[]; sizes: Record<string, number>;
       calls: unknown[]; files: string[]; jobs: Job[]; acknowledged: string[];
-      musicFolder?: MusicFolder; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
+      musicFolder?: MusicFolder; downloadLimit?: number; paths: Record<string, string>; backup?: LibraryBackup; revision: string;
       collections: Collection[]; forgottenCollections: string[];
+      carLibrary?: CarLibrary; carCovers: string[]; carLyrics: Record<string, string>; libraryChanges: NativeLibraryChange[];
     };
     const load = (): State => ({
-      calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '',
+      listening: [], sizes: {}, calls: [], files: [], jobs: [], acknowledged: [], collections: [], forgottenCollections: [], paths: {}, revision: '', carCovers: [], carLyrics: {}, libraryChanges: [],
       ...JSON.parse(localStorage.getItem('mock-native') || '{}'),
     });
     const update = <T>(change: (state: State) => T): T => {
@@ -183,7 +215,7 @@ export async function installPlugin(page: Page, {
     let waitingRead: (() => void)[] = [];
 
     const file = (audioFile: string) => ({
-      audioFile, mimeType: 'audio/mpeg', sizeBytes: size,
+      audioFile, mimeType: 'audio/mpeg', sizeBytes: load().sizes[audioFile] ?? size,
       uri: load().paths[audioFile] ? `content://mock/audio/${audioFile}` : `file:///data/audio/${audioFile}`,
     });
     const move = (state: State, item: MoveItem) => {
@@ -246,8 +278,31 @@ export async function installPlugin(page: Page, {
     };
 
     const controls: NativeControls = {
-      mediaAction: event => dispatch('mediaAction', event),
+      mediaAction: event => { void command(event); },
+      silent: false,
+      end: () => advance(true),
+      listen: entry => update(state => { state.listening.push(entry); }),
+      failAck: false,
+      copyFailure: null,
+      holdCopy: false,
+      releaseCopy: () => { controls.holdCopy = false; releaseCopy?.(); },
+      emitState: state => dispatch('playerChanged', state),
       backPressed: () => dispatch('backPressed', {}),
+      carChange: change => {
+        update(state => { state.libraryChanges.push(change); });
+        dispatch('libraryChanged', {});
+      },
+      carDownload: (requests, collection) => { void methods.enqueueDownloads({ requests, collection } as unknown as Options); },
+      carQueue: (items, index) => {
+        source++;
+        audio?.pause();
+        audio = undefined;
+        Object.assign(player, {
+          items, index, itemId: items[index].itemId, trackId: items[index].trackId,
+          duration: items[index].duration, playing: false, revision: player.revision + 1,
+        });
+        publish();
+      },
       hold: false,
       fail: null,
       searchFail: null,
@@ -285,6 +340,256 @@ export async function installPlugin(page: Page, {
       videoIds: string[]; audioFile: string; fileId: string; artistId: string; playlistId: string;
       collectionIds: string[]; collection?: Collection;
     };
+    const saved = load().player;
+    const player: Player = keepPlaying && saved ? saved : {
+      revision: 0, index: -1, itemId: null, trackId: null, playing: false, position: 0, at: Date.now(),
+      duration: 0, repeat: 'none', shuffle: false, sleep: null, items: [], upNext: [], options: {}, starts: 0,
+    };
+    let audio: HTMLAudioElement | undefined;
+    let releaseCopy: (() => void) | undefined;
+    let copying: { trackId: string; sizeBytes: number; bytes: Uint8Array<ArrayBuffer>; offset: number } | undefined;
+    let timer = 0;
+    let elapsed = 0;
+    let counted = false;
+    let last = 0;
+    let source = 0;
+
+    function snapshot(): NativePlayerState {
+      const { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep } = player;
+      return { revision, index, itemId, trackId, playing, position, at, duration, repeat, shuffle, sleep };
+    }
+
+    function publish() {
+      player.at = Math.max(player.at + 1, Date.now());
+      player.position = audio?.currentTime ?? 0;
+      update(state => { state.player = player; });
+      if (!controls.silent) dispatch('playerChanged', snapshot());
+      return snapshot();
+    }
+
+    function sample() {
+      if (!audio || !player.trackId) return;
+      const position = audio.currentTime;
+      if (!audio.seeking && player.playing) elapsed += Math.max(0, position - last);
+      last = position;
+      const plays = Number(!counted && elapsed >= 10);
+      if (plays) counted = true;
+      if (elapsed > 0 && (plays || !player.playing || audio.ended || elapsed >= 30)) {
+        controls.listen({ entryId: crypto.randomUUID(), trackId: player.trackId, at: Date.now(), plays, seconds: elapsed });
+        elapsed = 0;
+      }
+    }
+
+    function applyTimer() {
+      window.clearInterval(timer);
+      const tick = () => {
+        const left = player.sleep === 'end' ? player.duration - (audio?.currentTime ?? 0)
+          : typeof player.sleep === 'number' ? (player.sleep - Date.now()) / 1000 : 5;
+        if (audio) audio.volume = (player.options.volume ?? 1) * Math.max(0, Math.min(1, left / 5));
+        if (left <= 0 && player.sleep !== 'end') {
+          player.sleep = null;
+          audio?.pause();
+          player.playing = false;
+          applyTimer();
+          publish();
+        }
+      };
+      if (player.sleep !== null) timer = window.setInterval(tick, 100);
+      tick();
+    }
+
+    async function start(position: number, play: boolean) {
+      const token = ++source;
+      audio?.pause();
+      audio = undefined;
+      const item = player.items[player.index];
+      player.itemId = item?.itemId ?? null;
+      player.trackId = item?.trackId ?? null;
+      player.duration = item?.duration ?? 0;
+      player.playing = false;
+      counted = false;
+      elapsed = 0;
+      last = position;
+      if (!item) return publish();
+      if (!load().files.includes(item.audioFile)) {
+        publish();
+        dispatch('playerError', { itemId: item.itemId, trackId: item.trackId, code: 'NOT_FOUND' });
+        return snapshot();
+      }
+      const element = audio = new Audio();
+      const uri = file(item.audioFile).uri;
+      element.src = uri.replace('file://', '/_capacitor_file_').replace('content://', '/_capacitor_content_/');
+      element.currentTime = position;
+      player.starts++;
+      applyTimer();
+      element.onloadedmetadata = () => {
+        if (token !== source) return;
+        player.duration = element.duration;
+        publish();
+      };
+      element.ontimeupdate = () => { if (source === token) sample(); };
+      element.onseeked = () => {
+        if (source === token) {
+          last = element.currentTime;
+          publish();
+        }
+      };
+      element.onpause = () => {
+        if (source !== token || element.ended || !player.playing) return;
+        player.playing = false;
+        sample();
+        publish();
+      };
+      element.onended = () => { if (source === token) void advance(true); };
+      if (play) {
+        await element.play();
+        if (source === token) player.playing = true;
+      }
+      return publish();
+    }
+
+    async function advance(ended: boolean) {
+      if (ended && player.sleep === 'end') {
+        player.sleep = null;
+        audio?.pause();
+        player.playing = false;
+        applyTimer();
+        publish();
+        return;
+      }
+      if (!ended || player.repeat !== 'one') player.index++;
+      if (player.index >= player.items.length) {
+        if (player.repeat === 'all') {
+          player.index = 0;
+          if (player.shuffle) {
+            const items = [...player.items];
+            const lastItem = items.pop()!;
+            for (let i = items.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [items[i], items[j]] = [items[j], items[i]];
+            }
+            player.items = [...items, lastItem];
+            player.revision++;
+          }
+        } else if (ended && !player.shuffle && player.repeat === 'none' && player.upNext.length) {
+          player.items = player.upNext;
+          player.upNext = [];
+          player.index = 0;
+          player.revision++;
+        } else {
+          player.index--;
+          if (ended) {
+            audio?.pause();
+            player.playing = false;
+          }
+          publish();
+          return;
+        }
+      }
+      await start(0, true);
+    }
+
+    async function command(value: Parameters<OpenFyOnlinePlugin['playerCommand']>[0]) {
+      if (!audio) return snapshot();
+      switch (value.action) {
+        case 'play':
+          await audio.play();
+          player.playing = true;
+          break;
+        case 'pause':
+          audio.pause();
+          player.playing = false;
+          sample();
+          break;
+        case 'seek':
+          audio.currentTime = value.position;
+          last = audio.currentTime;
+          break;
+        case 'previous':
+          if (audio.currentTime > 3) audio.currentTime = 0;
+          else {
+            player.index = player.index > 0 ? player.index - 1 : player.repeat === 'all' ? player.items.length - 1 : 0;
+            return start(0, true);
+          }
+          break;
+        case 'next':
+          await advance(false);
+          return snapshot();
+        case 'select':
+          player.index = player.items.findIndex(item => item.itemId === value.itemId);
+          return start(0, true);
+      }
+      return publish();
+    }
+
+    const playerMethods = {
+      async getPlayerState() {
+        return { ...snapshot(), position: audio?.currentTime ?? player.position, at: Date.now(), items: player.items };
+      },
+      async setQueue({ items, index, position, play }: Parameters<OpenFyOnlinePlugin['setQueue']>[0]) {
+        const same = player.itemId && player.itemId === items[index]?.itemId && audio;
+        player.items = items;
+        player.index = index;
+        player.revision++;
+        player.upNext = [];
+        return same ? publish() : start(position, play);
+      },
+      async setUpNext({ items }: { items: NativeQueueItem[] }) {
+        player.upNext = items;
+        update(state => { state.player = player; });
+      },
+      playerCommand: command,
+      async setPlayerOptions(options: NativePlayerOptions) {
+        Object.assign(player.options, options);
+        if (options.sleep !== undefined) player.sleep = options.sleep;
+        if (options.shuffle !== undefined) player.shuffle = options.shuffle;
+        if (options.repeat !== undefined) player.repeat = options.repeat;
+        applyTimer();
+        publish();
+      },
+      async stopPlayback() {
+        player.items = [];
+        player.upNext = [];
+        player.index = -1;
+        player.revision++;
+        await start(0, false);
+      },
+      async setTrackCover() {},
+      async listListening() { return { entries: load().listening }; },
+      async acknowledgeListening({ entryIds }: { entryIds: string[] }) {
+        if (controls.failAck) throw new Error('Confirmação interrompida');
+        update(state => { state.listening = state.listening.filter(entry => !entryIds.includes(entry.entryId)); });
+      },
+      async beginAudioCopy({ trackId, sizeBytes }: Parameters<OpenFyOnlinePlugin['beginAudioCopy']>[0]) {
+        copying = { trackId, sizeBytes, bytes: new Uint8Array(sizeBytes), offset: 0 };
+      },
+      async appendAudioCopy({ trackId, offset, data }: Parameters<OpenFyOnlinePlugin['appendAudioCopy']>[0]) {
+        if (controls.holdCopy) await new Promise<void>(resolve => { releaseCopy = resolve; });
+        const failure = controls.copyFailure ?? sessionStorage.getItem('mock-copy-failure');
+        if (failure) throw Object.assign(new Error('Cópia interrompida'), { code: failure });
+        const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+        if (!copying || copying.trackId !== trackId || offset !== copying.offset || bytes.length > 512 * 1024) {
+          throw new Error('Bloco inválido');
+        }
+        copying.bytes.set(bytes, offset);
+        copying.offset += bytes.length;
+      },
+      async finishAudioCopy({ trackId, sha256 }: Parameters<OpenFyOnlinePlugin['finishAudioCopy']>[0]) {
+        if (!copying || copying.trackId !== trackId || copying.sizeBytes !== copying.offset) throw new Error('Cópia incompleta');
+        const { bytes, sizeBytes } = copying;
+        const hash = await crypto.subtle.digest('SHA-256', bytes);
+        const hex = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+        if (hex !== sha256) throw new Error('SHA-256 inválido');
+        const name = 'import-' + hex + '.mp3';
+        update(state => {
+          if (!state.files.includes(name)) state.files.push(name);
+          state.sizes[name] = sizeBytes;
+        });
+        copying = undefined;
+        return file(name);
+      },
+    };
+
     const methods: Record<string, (options: Options) => Promise<unknown>> = {
       async search() {
         if (controls.searchFail) throw Object.assign(new Error('search failed'), controls.searchFail);
@@ -398,8 +703,11 @@ export async function installPlugin(page: Page, {
           return { folder: { name: state.musicFolder.name, files }, backup: state.backup ?? null, revision: state.revision };
         });
       },
-      async updatePlayback() {},
-      async stopPlayback() {},
+      async getDownloadLimit() { return { limit: load().downloadLimit ?? 4 }; },
+      async setDownloadLimit({ limit }) {
+        update(state => { state.downloadLimit = limit as number; });
+        return { limit };
+      },
       async minimizeApp() {},
       async removeListener({ callbackId }) { callbacks.delete(String(callbackId)); },
       async readPickedFile({ fileId }) {
@@ -407,22 +715,50 @@ export async function installPlugin(page: Page, {
         return { uri: `file:///pick/${fileId}`, mimeType: '' };
       },
       async releaseFolder() {},
+      async saveCarLibrary({ library }) {
+        const { tracks } = library as CarLibrary;
+        return update(state => {
+          state.carLibrary = library as CarLibrary;
+          const keys = new Set(tracks.map(track => track.coverKey).filter(Boolean));
+          const words = new Set(tracks.flatMap(track => track.lyricsKey ?? []));
+          return {
+            missingCovers: [...keys].filter(key => !state.carCovers.includes(key)),
+            missingLyrics: [...words].filter(key => !(key in state.carLyrics)),
+          };
+        });
+      },
+      async saveCarCover({ coverKey }) {
+        update(state => { state.carCovers.push(coverKey as string); });
+      },
+      async saveCarLyrics({ lyrics }) {
+        update(state => {
+          for (const { lyricsKey, text } of lyrics as { lyricsKey: string; text: string }[]) state.carLyrics[lyricsKey] = text;
+        });
+      },
+      async listLibraryChanges() { return { changes: load().libraryChanges }; },
+      async acknowledgeLibraryChanges({ entryIds }) {
+        if (controls.failAck) throw new Error('Confirmação interrompida');
+        update(state => {
+          state.libraryChanges = state.libraryChanges.filter(c => !(entryIds as string[]).includes(c.entryId));
+        });
+      },
     };
 
+    const allMethods = { ...methods, ...playerMethods };
     Object.assign(window, {
       androidBridge: { postMessage() {} },
       Capacitor: {
         PluginHeaders: [{
           name: 'OpenFyOnline',
           methods: [
-            ...Object.keys(methods).map(name => ({ name, rtype: 'promise' })),
+            ...Object.keys(allMethods).map(name => ({ name, rtype: 'promise' })),
             { name: 'addListener', rtype: 'callback' },
             { name: 'removeListener', rtype: 'callback' },
           ],
         }],
         nativePromise(_plugin: string, method: string, options: Options) {
           update(state => { state.calls.push([method, options ?? {}]); });
-          return methods[method](options);
+          return Reflect.apply(allMethods[method as keyof typeof allMethods], null, [options]);
         },
         nativeCallback(_plugin: string, method: string, options: { eventName: string }, callback: (data: unknown) => void) {
           update(state => { state.calls.push([method, options]); });
@@ -450,8 +786,20 @@ export async function installPlugin(page: Page, {
       return player;
     } as unknown as typeof Audio;
 
+    if (keepPlaying) {
+      window.addEventListener('pagehide', () => {
+        publish();
+        // Leaving the page pauses its audio; the real player does not notice.
+        source++;
+      });
+      if (player.itemId) {
+        const starts = player.starts;
+        void start(player.position, player.playing);
+        player.starts = starts;
+      }
+    }
     if (load().jobs.some(j => j.state === 'queued' || j.state === 'running')) void work();
-  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked, askForFolder });
+  }, { songs: SONGS, artists: ARTISTS, album: ALBUM, playlist: PLAYLIST, pages, size: AUDIO.length, picked, askForFolder, keepPlaying });
 
   return { ranges };
 }

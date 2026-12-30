@@ -146,6 +146,8 @@ export interface NativeDownloadRequest {
   title: string;
   artist: string;
   album: string;
+  /** Who the album belongs to, when known. */
+  albumArtist?: string;
   /** https cover on a Google image host, or empty. */
   coverUrl: string;
   /** Seconds. */
@@ -220,6 +222,8 @@ export interface BackupTrack {
   title?: string;
   artist?: string;
   album?: string;
+  /** Who the album belongs to, when known. */
+  albumArtist?: string;
   duration?: number;
   lyrics?: string;
   missing?: boolean;
@@ -237,19 +241,115 @@ export interface BackupRead {
   backup: LibraryBackup | null;
 }
 
-export interface NativePlayback {
+/** One entry of the native queue. Everything is validated again in Kotlin. */
+export interface NativeQueueItem {
+  /** Unique in the queue, also when the same song is in it twice. */
+  itemId: string;
+  trackId: string;
+  /**
+   * Opaque audio name, resolved to a file only when it is about to play. Empty
+   * only for a song chosen in the car that is still downloading: see videoId.
+   */
+  audioFile: string;
+  /** The song being downloaded; required when audioFile is empty. */
+  videoId?: string;
   title: string;
   artist: string;
   album: string;
-  playing: boolean;
-  position: number;
+  /** Seconds; 0 when unknown. */
   duration: number;
-  hasPrevious: boolean;
-  hasNext: boolean;
-  cover?: string;
 }
 
-export type MediaAction = { action: 'play' | 'pause' | 'next' | 'previous' | 'seek'; position?: number };
+export type NativeRepeat = 'none' | 'all' | 'one';
+
+/**
+ * The native player owns the queue, so it goes on with the WebView asleep or
+ * closed. The web side sends intentions and shows the state it gets back.
+ */
+export interface NativePlayerState {
+  /** Grows whenever the order or the content of the queue changes, on either side. */
+  revision: number;
+  /** -1 when the queue is empty. */
+  index: number;
+  itemId: string | null;
+  trackId: string | null;
+  playing: boolean;
+  /** Seconds, at the moment `at` (epoch milliseconds); the page extrapolates while playing. */
+  position: number;
+  at: number;
+  duration: number;
+  repeat: NativeRepeat;
+  shuffle: boolean;
+  /** Epoch milliseconds, 'end' of the song, or null. */
+  sleep: number | 'end' | null;
+}
+
+export interface NativePlayerOptions {
+  /** 0 to 1. */
+  volume?: number;
+  repeat?: NativeRepeat;
+  /** Only changes what happens when the queue starts over: a new order is drawn. */
+  shuffle?: boolean;
+  /** Eight gains in dB, -12 to 12, for EQUALIZER_BANDS. */
+  equalizer?: number[];
+  sleep?: number | 'end' | null;
+}
+
+export interface NativePlayerError {
+  itemId: string;
+  trackId: string;
+  code: NativeErrorCode;
+}
+
+/** Listening measured by the player; kept on disk until acknowledged. */
+export interface NativeListening {
+  entryId: string;
+  trackId: string;
+  /** 1 once the song passed 10 seconds, otherwise 0. */
+  plays: number;
+  seconds: number;
+  /** Epoch milliseconds. */
+  at: number;
+}
+
+/** What Android Auto needs to show and play the library with the page closed. */
+export interface CarTrack {
+  trackId: string;
+  audioFile: string;
+  videoId?: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** Who the album belongs to, when known. */
+  albumArtist?: string;
+  /** Seconds; 0 when unknown. */
+  duration: number;
+  trackNumber?: number;
+  favorite: boolean;
+  playCount: number;
+  /** Epoch milliseconds; 0 when never played. */
+  lastPlayed: number;
+  /** SHA-1 (hex) of the cover's data URL or address, shared by a whole album; empty without cover. */
+  coverKey: string;
+  /** SHA-1 (hex) of the synced lyrics, when there are any. */
+  lyricsKey?: string;
+}
+
+export interface CarLibrary {
+  tracks: CarTrack[];
+  playlists: { id: string; name: string; trackIds: string[] }[];
+  autoplay: boolean;
+}
+
+/** Something changed in the car; kept on disk until acknowledged. */
+export interface NativeLibraryChange {
+  entryId: string;
+  type: 'favorite';
+  trackId: string;
+  favorite: boolean;
+  /** Epoch milliseconds. */
+  at: number;
+}
 
 export interface OpenFyOnlinePlugin {
   search(options: { query: string }): Promise<NativeSearchResult>;
@@ -272,6 +372,9 @@ export interface OpenFyOnlinePlugin {
     /** Stored in the same write as the requests; replaces one with the same id. */
     collection?: NativeCollection;
   }): Promise<void>;
+  /** How many songs download at once, 1 to 8; kept on the native side. */
+  getDownloadLimit(): Promise<{ limit: number }>;
+  setDownloadLimit(options: { limit: number }): Promise<{ limit: number }>;
   /** Every job and collection not yet acknowledged, in queue order. */
   listDownloads(): Promise<{ jobs: NativeJob[]; collections: NativeCollection[] }>;
   /** Stops and forgets queued, running or failed jobs, deleting partial files. */
@@ -298,10 +401,68 @@ export interface OpenFyOnlinePlugin {
   moveDownloads(options: { items: MoveItem[] }): Promise<void>;
   readBackup(): Promise<BackupRead>;
   writeBackup(options: { backup: LibraryBackup; revision: string }): Promise<{ revision: string }>;
-  updatePlayback(options: NativePlayback): Promise<void>;
+
+  /**
+   * Replaces the queue. If the current itemId is also the item at `index`, the
+   * sound is not interrupted and `position` and `play` are ignored.
+   */
+  setQueue(options: {
+    items: NativeQueueItem[];
+    index: number;
+    /** Seconds. */
+    position: number;
+    play: boolean;
+  }): Promise<NativePlayerState>;
+  /**
+   * What takes the place of the queue when it ends with repeat 'none' and
+   * shuffle off (autoplay). Empty turns it off. Cleared by setQueue.
+   */
+  setUpNext(options: { items: NativeQueueItem[] }): Promise<void>;
+  playerCommand(options:
+    | { action: 'play' | 'pause' | 'next' | 'previous' }
+    | { action: 'seek'; position: number }
+    | { action: 'select'; itemId: string }): Promise<NativePlayerState>;
+  setPlayerOptions(options: NativePlayerOptions): Promise<void>;
+  /** With the whole queue, to show a player that went on while the page was closed. */
+  getPlayerState(): Promise<NativePlayerState & { items: NativeQueueItem[] }>;
+  /** JPEG in base64, up to 320x320, for the notification. Empty removes it. */
+  setTrackCover(options: { trackId: string; cover: string }): Promise<void>;
+  /** Stops, empties the queue and removes the notification. */
   stopPlayback(): Promise<void>;
+  addListener(event: 'playerChanged', listener: (state: NativePlayerState) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'playerError', listener: (error: NativePlayerError) => void): Promise<PluginListenerHandle>;
+  /** Oldest first. */
+  listListening(): Promise<{ entries: NativeListening[] }>;
+  acknowledgeListening(options: { entryIds: string[] }): Promise<void>;
+
+  /**
+   * Replaces the native copy of the library, in one atomic write. Unacknowledged
+   * changes made in the car and finished downloads not yet in it still show on
+   * top. Answers with the covers the native side does not have; covers no longer
+   * used are deleted.
+   */
+  saveCarLibrary(options: { library: CarLibrary }): Promise<{ missingCovers: string[]; missingLyrics: string[] }>;
+  /** JPEG in base64, up to 320x320, for every song with this coverKey. */
+  saveCarCover(options: { coverKey: string; cover: string }): Promise<void>;
+  /** Synced lyrics (LRC), up to 100 songs of 60,000 characters at a time. */
+  saveCarLyrics(options: { lyrics: { lyricsKey: string; text: string }[] }): Promise<void>;
+  /** Oldest first. */
+  listLibraryChanges(): Promise<{ changes: NativeLibraryChange[] }>;
+  acknowledgeLibraryChanges(options: { entryIds: string[] }): Promise<void>;
+  /** A change was made in the car while the page is open. */
+  addListener(event: 'libraryChanged', listener: () => void): Promise<PluginListenerHandle>;
+
+  /**
+   * Moves an imported song from the WebView's storage to a file. Starting again
+   * drops an unfinished copy with the same trackId. Chunks go in order, at most
+   * 512 KiB before base64. finishAudioCopy checks size and SHA-256 (hex) before
+   * the file gets its final name; the page deletes its own copy only after that
+   * name is saved in the library. The same content finished twice is one file.
+   */
+  beginAudioCopy(options: { trackId: string; fileName: string; sizeBytes: number }): Promise<void>;
+  appendAudioCopy(options: { trackId: string; offset: number; data: string }): Promise<void>;
+  finishAudioCopy(options: { trackId: string; sha256: string }): Promise<NativeAudioFile>;
   minimizeApp(): Promise<void>;
-  addListener(event: 'mediaAction', listener: (event: MediaAction) => void): Promise<PluginListenerHandle>;
   addListener(event: 'backPressed', listener: () => void): Promise<PluginListenerHandle>;
   /** Copies one picked file to the cache; the previous copy is deleted. */
   readPickedFile(options: { fileId: string }): Promise<{ uri: string; mimeType: string }>;

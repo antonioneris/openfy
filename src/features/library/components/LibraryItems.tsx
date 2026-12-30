@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Heart, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
+import { groupAlbums } from '../../../utils/albums';
 import { Cover } from '../../../components/ui/Cover';
 import { Sheet } from '../../../components/ui/Sheet';
 import styles from '../styles/LibraryView.module.css';
@@ -15,10 +16,12 @@ interface LibraryItem {
   artist?: string;
   recent: number;
   coverArt?: string;
+  /** What was stored for an album when its name was its id. */
+  pinId?: string;
 }
 
 function pinKey(item: LibraryItem) {
-  return item.type + ':' + item.id;
+  return item.type + ':' + (item.pinId ?? item.id);
 }
 
 export function LibraryItems({ activeFilter, searchQuery, sort = 'name', sidebar = false }: {
@@ -61,31 +64,20 @@ export function LibraryItems({ activeFilter, searchQuery, sort = 'name', sidebar
     });
 
     // Albums (group tracks)
-    const albumMap = new Map<string, { name: string; artist: string; recent: number; coverArt?: string }>();
-    tracks.forEach(track => {
-      const key = track.album.toLowerCase();
-      if (!albumMap.has(key)) {
-        albumMap.set(key, {
-          name: track.album,
-          artist: track.artist,
-          recent: recent(track),
-          coverArt: track.coverArt
-        });
-      } else {
-        const group = albumMap.get(key)!;
-        group.coverArt ||= track.coverArt;
-        group.recent = Math.max(group.recent, recent(track));
-      }
-    });
-    albumMap.forEach((album, key) => {
+    const names = new Set<string>();
+    groupAlbums(tracks).forEach(album => {
+      const name = album.name.toLowerCase();
+      const pinId = names.has(name) ? undefined : `album_${name}`;
+      names.add(name);
       items.push({
         type: 'album',
-        id: `album_${key}`,
+        id: album.key,
+        pinId,
         name: album.name,
         subtext: `Álbum • ${album.artist}`,
         artist: album.artist,
-        recent: album.recent,
-        coverArt: album.coverArt
+        recent: Math.max(...album.tracks.map(recent)),
+        coverArt: album.tracks.find(track => track.coverArt)?.coverArt
       });
     });
 

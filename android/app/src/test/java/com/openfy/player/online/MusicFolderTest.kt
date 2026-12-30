@@ -36,15 +36,7 @@ class MusicFolderTest {
     }
 
     @Test
-    fun validatesPlaybackAndMoveRequests() {
-        val state = JSONObject().put("title", "Faixa").put("artist", "").put("album", "")
-            .put("playing", true).put("hasNext", false).put("hasPrevious", false)
-            .put("position", 1.5).put("duration", 10)
-        assertEquals(1500L, Validation.playback(state).position)
-        state.put("position", -1)
-        assertThrows(OnlineException::class.java) { Validation.playback(state) }
-        state.put("position", 0).put("cover", "A".repeat(200001))
-        assertThrows(OnlineException::class.java) { Validation.playback(state) }
+    fun validatesMoveRequests() {
         assertThrows(OnlineException::class.java) {
             Validation.moveItems(JSONArray().put(JSONObject().put("audioFile", "../x.m4a")))
         }

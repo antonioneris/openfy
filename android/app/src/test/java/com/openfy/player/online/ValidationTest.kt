@@ -80,6 +80,10 @@ class ValidationTest {
         assertEquals(125L, request.duration)
         assertEquals("https://lh3.googleusercontent.com/a", request.coverUrl)
         assertEquals(null, Validation.downloadRequest(json { it.put("duration", org.json.JSONObject.NULL) }).duration)
+        // Queues stored by older versions have no album artist.
+        assertEquals("", request.albumArtist)
+        val album = Validation.downloadRequest(json { it.put("albumArtist", "Linkin Park") })
+        assertEquals(album, JobJson.fromStored(JobJson.toStored(Job(album))).request)
     }
 
     @Test

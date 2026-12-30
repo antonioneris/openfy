@@ -40,6 +40,8 @@ object FolderScanner {
 
     fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase()
 
+    fun isAudio(name: String): Boolean = isWanted(name) && extensionOf(name) != "lrc"
+
     fun isWanted(name: String): Boolean = !name.startsWith(".") && extensionOf(name) in TYPES
 
     fun mimeTypeOf(name: String): String = TYPES[extensionOf(name)] ?: "application/octet-stream"

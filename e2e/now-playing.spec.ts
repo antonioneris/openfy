@@ -7,13 +7,6 @@ async function start(page: Page, android: boolean) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const seed = await prepare(page, android);
   await seed();
-  if (android) {
-    await page.evaluate(async modulePath => {
-      const engine: typeof import('../src/utils/libraryEngine') = await import(modulePath);
-      const audio = await (await fetch('/audit-audio.mp3')).blob();
-      await engine.saveTrackOfflineBlob('Importado/faixa-02.mp3', audio);
-    }, '/src/utils/libraryEngine.ts');
-  }
   await page.getByRole('button', { name: 'Sua biblioteca', exact: true }).filter({ visible: true }).click();
   await page.locator('main').getByText(album, { exact: true }).click();
   await page.locator('main tbody tr').first().click();
@@ -103,6 +96,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 412, height: 915 }
       await page.mouse.move(range.x + range.width / 2, range.y + 22, { steps: 6 });
       await page.mouse.up();
       expect(Number(await slider.inputValue())).toBeGreaterThan(1);
+      // Paused, so the position does not move on while it is compared.
+      await screen.getByLabel('Pausar').tap();
       await screen.getByLabel('Abrir letra').tap();
       const lyrics = page.getByRole('dialog', { name: 'Letra da música' });
       await lyrics.getByRole('button', { name: 'Verso 2', exact: true }).tap();

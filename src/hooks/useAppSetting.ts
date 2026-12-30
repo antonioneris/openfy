@@ -14,13 +14,13 @@ export function useAppSetting<T>(key: string, fallback: T) {
     }).catch(error => console.warn('Could not load setting', key, error));
   }, [key]);
 
-  const update = useCallback((change: (previous: T) => T) => {
+  const update = useCallback((change: (previous: T) => T, persist = true) => {
     pending.current = (pending.current ?? Promise.resolve()).then(async () => {
       const next = change(current.current);
       if (next === current.current) return;
       current.current = next;
       setValue(next);
-      await saveAppSetting(key, next);
+      if (persist) await saveAppSetting(key, next);
     }).catch(error => console.warn('Could not save setting', key, error));
   }, [key]);
 

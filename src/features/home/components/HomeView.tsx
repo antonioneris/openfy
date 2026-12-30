@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { FolderPlus, Play, Settings, Heart, Clock, Loader2, ListMusic } from 'lucide-react';
 import type { Track } from '../../../shared/types';
+import { groupAlbums } from '../../../utils/albums';
 import { buildRecommendations } from '../../../utils/recommendations';
 import { Cover, RecommendationShelf } from './HomeShelf';
 import { DiscoveryShelf } from './DiscoveryShelf';
@@ -87,24 +88,9 @@ export const HomeView: React.FC = () => {
   }).reverse().sort((a, b) => b.lastPlayed - a.lastPlayed), [playlists, byId]);
 
   const albums = useMemo(() => {
-    const albumMap: Record<string, { title: string; artist: string; coverArt?: string; tracks: Track[] }> = Object.create(null);
-    tracks.forEach(track => {
-      const key = `${track.album.toLowerCase()}_${track.artist.toLowerCase()}`;
-      if (!albumMap[key]) {
-        albumMap[key] = {
-          title: track.album,
-          artist: track.artist,
-          coverArt: track.coverArt,
-          tracks: []
-        };
-      }
-      if (track.coverArt && !albumMap[key].coverArt) {
-        albumMap[key].coverArt = track.coverArt;
-      }
-      albumMap[key].tracks.push(track);
-    });
-
-    return Object.values(albumMap);
+    return groupAlbums(tracks).map(({ key, name, artist, tracks }) => ({
+      key, title: name, artist, tracks, coverArt: tracks.find(track => track.coverArt)?.coverArt,
+    }));
   }, [tracks]);
 
   const artists = useMemo(() => {
@@ -477,7 +463,7 @@ export const HomeView: React.FC = () => {
                   <div 
                     key={idx} 
                     className={styles.card}
-                    onClick={() => setView('album', { name: album.title })}
+                    onClick={() => setView('album', { id: album.key, name: album.title })}
                   >
                     <div className={styles.cardImgContainer}>
                       <Artwork src={album.coverArt} kind="album" className={styles.cardImg} />
@@ -532,7 +518,7 @@ export const HomeView: React.FC = () => {
               <div 
                 key={idx} 
                 className={styles.card}
-                onClick={() => setView('album', { name: album.title })}
+                onClick={() => setView('album', { id: album.key, name: album.title })}
               >
                 <div className={styles.cardImgContainer}>
                   <Artwork src={album.coverArt} kind="album" className={styles.cardImg} />

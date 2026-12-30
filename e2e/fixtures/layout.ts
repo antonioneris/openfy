@@ -89,7 +89,7 @@ export async function prepare(page: Page, android: boolean) {
       if (!await engine.initSQLiteLibrary()) throw new Error('SQLite indisponível');
       if (android) {
         const blob = await (await fetch('/audit-audio.mp3')).blob();
-        await engine.saveTrackOfflineBlob(tracks[0].id, blob);
+        for (const track of tracks) await engine.saveTrackOfflineBlob(track.id, blob);
       }
       if (!await engine.saveLibraryToCache(tracks, [folder])) throw new Error('Falha ao salvar biblioteca');
       await engine.savePlaylistsToCache(playlists);

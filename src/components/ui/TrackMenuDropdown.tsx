@@ -1,3 +1,4 @@
+import { albumOf } from '../../utils/albums';
 import { buildRadio } from '../../utils/recommendations';
 import { Radio } from 'lucide-react';
 import { useRef, useLayoutEffect, useState } from 'react';
@@ -16,14 +17,17 @@ interface TrackMenuButtonProps {
   className?: string;
   title?: string;
   onRemove?: () => void;
+  /** Keeps the space, for a song the library does not have. */
+  hidden?: boolean;
 }
 
-export function TrackMenuButton({ trackId, className = 'add-to-playlist-btn', title = 'Opções', onRemove }: TrackMenuButtonProps) {
+export function TrackMenuButton({ trackId, className = 'add-to-playlist-btn', title = 'Opções', onRemove, hidden }: TrackMenuButtonProps) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   return (
     <>
       <button
         className={className}
+        style={hidden ? { visibility: 'hidden' } : undefined}
         title={title}
         aria-label={title === 'Opções' ? title : 'Abrir opções da música atual'}
         aria-haspopup="dialog"
@@ -291,7 +295,7 @@ function TrackMenuDropdown({ trackId, anchor, onRemove, onClose }: TrackMenuButt
 
           {track.album && (
             <button className="add-playlist-item" onClick={() => {
-              setView('album', { name: track.album });
+              setView('album', { id: albumOf(tracks, track)?.key, name: track.album });
               onClose();
             }}>
               <Disc size={16} className="icon" />

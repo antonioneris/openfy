@@ -4,6 +4,7 @@ import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { Play, Pause, Clock, Download, Loader2, Check, AlertCircle, ArrowLeft, FolderUp, Trash2 } from 'lucide-react';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track } from '../../../shared/types';
+import { findAlbum } from '../../../utils/albums';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import styles from '../styles/AlbumView.module.css';
@@ -34,8 +35,8 @@ export const AlbumView: React.FC = () => {
   const albumCover = viewParams.coverUrl || '';
 
   // Local tracks
-  const albumTracks = tracks
-    .filter(t => t.album.toLowerCase() === albumName.toLowerCase())
+  const album = isYoutube ? undefined : findAlbum(tracks, albumName, viewParams.id);
+  const albumTracks = [...album?.tracks ?? []]
     .sort((a, b) => (a.trackNumber || 0) - (b.trackNumber || 0));
 
   const firstTrack = albumTracks[0];
@@ -221,7 +222,7 @@ export const AlbumView: React.FC = () => {
           <span className={styles.albumTag}>{isYoutube ? 'Álbum Online' : 'Álbum'}</span>
           <h1 className={styles.albumTitleLg}>{albumName}</h1>
           <div className={styles.albumMeta}>
-            <span className={styles.albumMetaArtist}>{isYoutube ? albumArtist : (firstTrack?.artist || 'Artista Desconhecido')}</span>
+            <span className={styles.albumMetaArtist}>{isYoutube ? albumArtist : (album?.artist || 'Artista Desconhecido')}</span>
             <span className={styles.albumMetaBullet}>•</span>
             {isYoutube ? (
               <>
@@ -267,7 +268,7 @@ export const AlbumView: React.FC = () => {
             {albumTracks.length > 0 && (
               <button
                 className={styles.exportAlbumBtn}
-                onClick={() => deleteAlbum(albumName)}
+                onClick={() => deleteAlbum(albumTracks)}
                 style={{ color: '#e91429', borderColor: '#e91429' }}
               >
                 <Trash2 size={14} />

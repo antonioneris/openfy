@@ -3,6 +3,8 @@ export interface Track {
   title: string;
   artist: string;
   album: string;
+  /** Who the album belongs to, when known; `artist` is who sings this track. */
+  albumArtist?: string;
   duration: number; // in seconds
   trackNumber?: number;
   year?: number;
@@ -19,8 +21,10 @@ export interface Track {
   genre?: string;
   /** YouTube video id of a downloaded track. */
   videoId?: string;
-  /** Opaque name of the audio in the app's private storage (Android downloads). */
+  /** Opaque name of the audio in the app's private storage (Android). */
   audioFile?: string;
+  /** Identity of a copied import, including after the original Blob is gone. */
+  audioHash?: string;
   // Persistent reference to the file
   fileHandle?: FileSystemFileHandle; // Desktop
   fileBlob?: File; // Mobile / In-memory fallback

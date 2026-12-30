@@ -32,7 +32,7 @@ class QueueTest {
         queue = open()
     }
 
-    private fun open() = DownloadQueue(file, { now }, { 0.0 })
+    private fun open() = DownloadQueue(file, { now }, { 0.0 }, parallel = 2)
 
     private fun add(vararg ids: String) = queue.enqueue(ids.map { request(it) })
 

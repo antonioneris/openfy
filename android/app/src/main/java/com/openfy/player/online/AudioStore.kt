@@ -10,6 +10,8 @@ import java.util.Properties
  */
 class AudioStore(private val directory: File, private val folder: MusicFolder? = null) {
 
+    internal val imports = File(directory, "imports")
+
     fun nameFor(videoId: String, container: Container): String =
         "${Validation.videoId(videoId)}.${container.extension}"
 
@@ -21,8 +23,9 @@ class AudioStore(private val directory: File, private val folder: MusicFolder? =
 
     /** Resolves a validated name and refuses anything that lands outside the folder. */
     fun resolve(name: String): File {
-        val file = File(directory, Validation.audioFile(name))
-        if (file.canonicalFile.parentFile != directory.canonicalFile) {
+        val parent = if (Validation.imported(Validation.audioFile(name))) imports else directory
+        val file = File(parent, name)
+        if (file.canonicalFile.parentFile != parent.canonicalFile) {
             throw OnlineException(ErrorCode.INVALID_INPUT, ErrorData(detail = "audioFile"))
         }
         return file
@@ -38,11 +41,13 @@ class AudioStore(private val directory: File, private val folder: MusicFolder? =
     fun find(name: String): AudioFile? {
         val file = resolve(name)
         val size = if (file.isFile) file.length() else 0L
-        val bytes = if (size > 0L) size else folder?.find(name)?.second ?: return null
-        return AudioFile(name, containerOf(name).mimeType, bytes)
+        val imported = Validation.imported(name)
+        val bytes = if (size > 0L) size else if (imported) return null else folder?.find(name)?.second ?: return null
+        return AudioFile(name, FolderScanner.mimeTypeOf(name), bytes)
     }
 
     fun move(item: MoveItem) {
+        if (Validation.imported(item.audioFile)) return
         try {
             folder?.move(item, resolve(item.audioFile), containerOf(item.audioFile).mimeType)
         } catch (_: Exception) {
@@ -98,6 +103,7 @@ class AudioStore(private val directory: File, private val folder: MusicFolder? =
         if (file.exists() && !file.delete()) {
             throw OnlineException(ErrorCode.UNKNOWN, ErrorData(detail = "cannot delete the file"))
         }
+        if (Validation.imported(name)) return size
         metaFor(name).delete()
         return size + (folder?.delete(name) ?: 0L)
     }

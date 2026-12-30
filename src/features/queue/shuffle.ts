@@ -1,6 +1,6 @@
 import type { Track } from '../../shared/types';
 
-export function shuffledQueue(queue: Track[], index: number, fresh: boolean): Track[] {
+export function shuffledQueue<T>(queue: T[], index: number, fresh: boolean): T[] {
   const history = fresh ? [] : queue.slice(0, index);
   const upcoming = fresh ? queue.filter((_, position) => position !== index) : queue.slice(index + 1);
   for (let i = upcoming.length - 1; i > 0; i--) {
@@ -17,13 +17,13 @@ export function restartShuffle(queue: Track[]): Track[] {
   return next;
 }
 
-export function shuffleRemaining(queue: Track[], index: number, start: number) {
+export function shuffleRemaining<T>(queue: T[], index: number, start: number) {
   const history = queue.slice(start, index + 1);
   const rest = [...queue.slice(index + 1), ...queue.slice(0, start)];
   return shuffledQueue([...history, ...rest], history.length - 1, false);
 }
 
-export function restoreOrder(queue: Track[], index: number, original: Track[]) {
+export function restoreOrder<T>(queue: T[], index: number, original: T[]) {
   const order = new Map(original.map((track, position) => [track, position]));
   const upcoming = queue.slice(index + 1).sort((a, b) =>
     (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));

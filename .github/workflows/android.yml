@@ -16,6 +16,43 @@ permissions:
   contents: read
 
 jobs:
+  playback:
+    # A real Android playing real files: the unit tests only simulate the player.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Play songs on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          working-directory: android
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.openfy.player.online || { adb logcat -d | grep -E "OpenFy|ExoPlayer|AndroidRuntime|Capacitor|MediaCodec|PlaybackService" | tail -200; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playback-reports
+          path: android/app/build/reports/androidTests/
+          retention-days: 7
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

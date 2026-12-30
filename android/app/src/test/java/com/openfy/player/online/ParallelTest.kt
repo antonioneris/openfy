@@ -72,7 +72,7 @@ class ParallelTest {
         val store = AudioStore(audio)
         val cdn = FakeCdn()
         val none = AudioHttp { _, _, _ -> status(404) }
-        queue = DownloadQueue(File(folder.root, "queue.json"))
+        queue = DownloadQueue(File(folder.root, "queue.json"), parallel = 2)
         engine = DownloadEngine(
             queue, source, store,
             AudioDownloader(
@@ -113,6 +113,20 @@ class ParallelTest {
 
         assertEquals(2, most)
         assertEquals(List(3) { JobState.DONE }, queue.list().map { it.state })
+    }
+
+    @Test
+    fun aHigherLimitOpensAPlaceAtOnceAndStaysWithinTheMost() {
+        startThree()
+        engine.limit(3)
+        assertEquals(C, nextStarted())
+        listOf(A, B, C).forEach(::letGo)
+        awaitIdle()
+        assertEquals(3, most)
+        engine.limit(99)
+        assertEquals(DownloadQueue.MAX_PARALLEL, queue.parallel)
+        engine.limit(0)
+        assertEquals(1, queue.parallel)
     }
 
     @Test

@@ -80,11 +80,6 @@ test.describe('Biblioteca e player no celular', () => {
 
   test('o mini player troca de música, curte e abre o timer em tela cheia', async ({ page }) => {
     await seed(page);
-    await page.evaluate(async modulePath => {
-      const engine: typeof import('../src/utils/libraryEngine') = await import(modulePath);
-      const blob = await (await fetch('/audit-audio.mp3')).blob();
-      await engine.saveTrackOfflineBlob('Importado/faixa-02.mp3', blob);
-    }, '/src/utils/libraryEngine.ts');
     await page.locator('main').getByText(playlist, { exact: true }).click();
     await page.locator('main tbody tr').first().click();
     const player = page.getByRole('region', { name: 'Reprodutor de áudio' });

@@ -56,6 +56,17 @@ class ExtrasTest {
     }
 
     @Test
+    fun refusesTheLyricsOfAnotherSongOrRecording() {
+        fun answer(track: String, artist: String, seconds: Int) = LyricsClient(http {
+            status(200, body = """{"trackName":"$track","artistName":"$artist","duration":$seconds,"plainLyrics":"la"}""".toByteArray())
+        }).fetch("In the End", "Linkin Park", "", 216, Abort())
+        assertEquals(Lyrics(null, "la"), answer("In The End", "LINKIN PARK", 217))
+        assertNull(answer("Crawling", "Linkin Park", 216))
+        assertNull(answer("In the End", "Outra Banda", 216))
+        assertNull(answer("In the End", "Linkin Park", 250))
+    }
+
+    @Test
     fun badLyricsAnswersMeanNoLyrics() {
         for (answer in listOf("not json", "{}", """{"instrumental":true,"plainLyrics":null}""")) {
             val client = LyricsClient(http { status(200, body = answer.toByteArray()) })

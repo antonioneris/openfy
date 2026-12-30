@@ -55,13 +55,13 @@ export function useAndroidLibrary(
   }, [flush]);
 
   const move = useCallback(async (generation: number) => {
-    const downloads = latest.current.library.getTracks().filter(track => track.audioFile);
+    const downloads = latest.current.library.getTracks().filter(track => track.audioFile && track.videoId);
     for (let i = 0; i < downloads.length; i += 50) {
       if (generation !== session.current.generation) return;
       const { current, library } = latest.current;
       const active = library.getTracks().find(track => track.id === current?.id)?.audioFile ?? current?.audioFile;
       const items = downloads.slice(i, i + 50).filter(track => track.audioFile !== active)
-        .map(({ audioFile, title, artist, album }) => ({ audioFile: audioFile!, title, artist, album }));
+        .map(({ audioFile, title, artist, album, albumArtist }) => ({ audioFile: audioFile!, title, artist: albumArtist || artist, album }));
       if (items.length) await OpenFyOnline.moveDownloads({ items });
     }
     if (generation === session.current.generation) schedule();
@@ -84,7 +84,7 @@ export function useAndroidLibrary(
       const next = mergeBackup(backup, before, lists, imported);
       if (next.tracks.length !== before.length || next.playlists.length !== lists.length) {
         const folders = library.getFolders();
-        const paths = next.tracks.some(track => track.audioFile) && !folders.includes('Baixadas')
+        const paths = next.tracks.some(track => track.audioFile && track.videoId) && !folders.includes('Baixadas')
           ? [...folders, 'Baixadas'] : folders;
         if (!await library.save(next.tracks, paths, next.playlists)) throw new Error('Falha ao restaurar a biblioteca');
         if (state.generation !== generation) return;

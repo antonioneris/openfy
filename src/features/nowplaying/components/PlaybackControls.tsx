@@ -1,6 +1,7 @@
 import { Heart, Pause, Play } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { formatTime } from '../playerUtils';
+import { isOutsideLibrary } from '../../playback/nativePlayer';
 import styles from '../styles/NowPlaying.module.css';
 
 export function FavoriteButton() {
@@ -9,7 +10,8 @@ export function FavoriteButton() {
   const liked = !!tracks.find(track => track.id === currentTrack.id)?.isFavorite;
   return (
     <button aria-label={liked ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-      aria-pressed={liked} onClick={() => toggleTrackFavorite(currentTrack.id)}>
+      aria-pressed={liked} onClick={() => toggleTrackFavorite(currentTrack.id)}
+      style={isOutsideLibrary(currentTrack) ? { visibility: 'hidden' } : undefined}>
       <Heart size={25} fill={liked ? 'currentColor' : 'none'} />
     </button>
   );

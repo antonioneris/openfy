@@ -13,15 +13,35 @@ class OnlineGraph private constructor(context: Context) {
     val source = NewPipeSource(OpenFyDownloader())
     val folder = MusicFolder(context)
     val store = AudioStore(audioDirectory, folder)
+    val copyWorker = Executors.newSingleThreadExecutor()
+    val copies = AudioCopies(store)
+    val listeningWorker = Executors.newSingleThreadExecutor()
+    val listening by lazy { ListeningFile(File(context.noBackupFilesDir, "listening.json")) }
     val covers = CoverStore(File(context.noBackupFilesDir, "covers"), UrlConnectionAudioHttp())
     val catalog = Catalog(source, Executors.newCachedThreadPool())
 
     /** Plugin and service register here; called with the queue locked, so only hand off. */
     val jobListeners = java.util.concurrent.CopyOnWriteArrayList<(Job) -> Unit>()
 
-    private val queue = DownloadQueue(File(context.noBackupFilesDir, "download-queue.json")) { job ->
+    val settings = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+
+    private val queue = DownloadQueue(
+        File(context.noBackupFilesDir, "download-queue.json"),
+        parallel = settings.getInt("downloads", DownloadQueue.DEFAULT_PARALLEL)
+    ) { job ->
         jobListeners.forEach { it(job) }
     }
+
+    /** Lists, searches and waits of the car. */
+    val carWorker = Executors.newCachedThreadPool()
+    val library = CarLibrary(context.noBackupFilesDir) { queue.list() }
+    val thumbnails = Thumbnails(File(context.cacheDir, "car-thumbnails"), UrlConnectionAudioHttp())
+    val saved = SavedQueue(File(context.noBackupFilesDir, SavedQueue.FILE))
+    val online = CarOnline(catalog, queue, store, library, carWorker, { DownloadService.start(context) })
+
+    /** True while a player lives, which can then run downloads the system refuses a service for. */
+    @Volatile
+    var playerAlive = false
 
     val engine = DownloadEngine(
         queue,
@@ -43,12 +63,19 @@ class OnlineGraph private constructor(context: Context) {
 
     fun audioUri(name: String): String {
         val file = store.resolve(name)
-        return if (file.isFile) Uri.fromFile(file).toString()
+        return if (file.isFile || Validation.imported(name)) Uri.fromFile(file).toString()
         else folder.uri(name)?.toString() ?: Uri.fromFile(file).toString()
     }
 
     fun toWire(job: Job): JSONObject =
         JobJson.toWire(job, ::audioUri) { Uri.fromFile(covers.file(it)).toString() }
+
+    init {
+        jobListeners.add { job ->
+            online.onJob()
+            if (job.state == JobState.DONE) carWorker.execute { library.refresh() }
+        }
+    }
 
     companion object {
         private var instance: OnlineGraph? = null

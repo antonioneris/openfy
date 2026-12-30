@@ -24,14 +24,15 @@ export type SaveDownloads = (jobs: FinishedJob[], collections: NativeCollection[
 
 export type DownloadOutcome = { ok: true } | { ok: false; error: DownloadFailure };
 
-/** Whether this WebView plays Opus in WebM, the fallback when there is no M4A. */
-const canPlayWebm = () => document.createElement('audio').canPlayType('audio/webm; codecs="opus"') !== '';
+// Media3 supports the WebM/Opus fallback independently of the WebView.
+const canPlayWebm = () => true;
 
 const toNative = (request: DownloadRequest, allowWebm: boolean): NativeDownloadRequest => ({
   videoId: request.videoId,
   title: request.name,
   artist: request.artist,
   album: request.album,
+  ...(request.albumArtist && { albumArtist: request.albumArtist }),
   coverUrl: request.coverUrl,
   duration: request.duration,
   allowWebm,
@@ -234,11 +235,19 @@ export function createAppDownloads() {
     }
   }
 
+  let readingForeign = false;
+
   /** Subscribes first, so nothing that happens while listing is lost. */
   function subscribeToNative() {
     subscription ??= Promise.resolve(OpenFyOnline.addListener('downloadChanged', job => {
+      const foreign = !requests.has(job.request.videoId);
       touch(job.request.videoId);
       apply(job);
+      // Queued in the car while the page is open: its collection is only in the list.
+      if (foreign && !readingForeign) {
+        readingForeign = true;
+        void reconcile().finally(() => { readingForeign = false; });
+      }
     })).catch(err => {
       subscription = null;
       throw err;
@@ -371,6 +380,8 @@ export function createAppDownloads() {
       return reconcile();
     },
     reconcile,
+    /** Resolves once what the queue had already finished is in the library. */
+    settled: () => reconcile().then(() => saveChain),
     /** Queues a song, or retries it; resolves when it is in the library or has failed. */
     download(request: DownloadRequest): Promise<DownloadOutcome> {
       const { videoId } = request;

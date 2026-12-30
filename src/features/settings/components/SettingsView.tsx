@@ -1,15 +1,18 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { isAndroid, isElectron } from '../../../services/platformService';
+import { hasNativePlugin } from '../../../services/online/android';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   ArrowLeft, Folder, Trash2, FolderPlus, FolderUp, 
   Music, Disc, User, HardDrive, Download, Tv, Wifi,
-  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal
+  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal, Car
 } from 'lucide-react';
 import { appVersion, platformName, releaseNotes } from '../../../appInfo';
+import { groupAlbums } from '../../../utils/albums';
 import { canImportFolder } from '../../../utils/folderImport';
 import { OpenFyOnline, type MusicFolder } from '../../../services/online/nativePlugin';
 import { folderChanged } from '../../../services/online/useAndroidLibrary';
+import { DownloadLimit } from './DownloadLimit';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
 import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
@@ -105,7 +108,7 @@ export const SettingsView: React.FC = () => {
   };
 
   // Compute stats
-  const uniqueAlbums = new Set(tracks.map(t => t.album.toLowerCase())).size;
+  const uniqueAlbums = groupAlbums(tracks).length;
   const uniqueArtists = new Set(tracks.map(t => t.artist.toLowerCase())).size;
 
   const handleRemoveFolder = async (folderName: string) => {
@@ -311,6 +314,8 @@ export const SettingsView: React.FC = () => {
         />
       </div>}
 
+      {activeTab === 'library' && isAndroid() && hasNativePlugin() && <DownloadLimit />}
+
       {activeTab === 'playback' && (
         <button className={styles.autoplay} role="switch" aria-label="Tocar sugestões ao fim da fila"
           aria-checked={autoplay} onClick={toggleAutoplay}>
@@ -402,6 +407,28 @@ export const SettingsView: React.FC = () => {
             Importação do Spotify e transmissão para TV estão disponíveis apenas na versão desktop.
           </p>
         </div>
+      )}
+
+      {activeTab === 'integrations' && isAndroid() && hasNativePlugin() && (
+        <section className={styles.settingsSection} aria-labelledby="android-auto-title">
+          <h2 id="android-auto-title" className={styles.settingsSectionTitle}>
+            <Car size={20} />
+            <span>Android Auto</span>
+          </h2>
+          <p className={styles.settingsSectionDesc}>
+            Ouça sua biblioteca na tela do carro. Como o OpenFy é instalado fora da Play Store, libere uma vez:
+          </p>
+          <ol className={styles.settingsSectionDesc} style={{ paddingLeft: 20, margin: 0 }}>
+            <li>No telefone, abra as configurações do Android Auto.</li>
+            <li>Toque 10 vezes em "Versão" para liberar as configurações de desenvolvedor.</li>
+            <li>No menu de três pontos, abra "Configurações do desenvolvedor" e marque "Fontes desconhecidas".</li>
+            <li>Reconecte o telefone ao carro.</li>
+            <li>Em "Personalizar tela de apps", marque o OpenFy.</li>
+          </ol>
+          <p className={styles.settingsSectionDesc}>
+            No player do carro, o botão de letra mostra o verso cantado no lugar do nome do artista, nas músicas com letra sincronizada.
+          </p>
+        </section>
       )}
 
       {/* Spotify Import Section */}
