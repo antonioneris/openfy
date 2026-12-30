@@ -18,6 +18,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import java.io.File
 import java.io.FileNotFoundException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -166,7 +167,13 @@ class CarServiceTest {
                 .apply { if (i == 1) put("lyricsKey", key) }
         )
         graph.library.save(JSONObject().put("tracks", tracks).put("playlists", JSONArray()).put("autoplay", false))
-        graph.library.saveLyrics(mapOf(key to "[00:00.00] Primeiro verso\n[00:20.00]\n[00:30.00] Outro verso"))
+        graph.library.saveLyrics(mapOf(key to "[00:00.00] Primeiro verso\n[00:03.00]\n[00:05.00] Outro verso"))
+        // Without a file the player fails, and a failed session shows nothing new.
+        val files = listOf("video000001.m4a", "video000002.m4a").map(graph.store::resolve)
+        for (file in files) {
+            file.parentFile!!.mkdirs()
+            File("src/androidTest/assets/tone.m4a").copyTo(file, true)
+        }
         fun artist() = browser.mediaMetadata.artist?.toString()
         fun offers(name: String) = browser.mediaButtonPreferences.any { it.sessionCommand?.customAction == "com.openfy.player.$name" }
         fun ask(name: String) = wait(browser.sendCustomCommand(SessionCommand("com.openfy.player.$name", Bundle.EMPTY), Bundle.EMPTY))
@@ -178,9 +185,9 @@ class CarServiceTest {
         assertTrue(offers("LYRICS_OFF"))
         assertEquals("Canção 1", browser.mediaMetadata.title.toString())
         // Nobody sings here, so the artist is back.
-        browser.seekTo(25_000)
+        browser.seekTo(4_000)
         until { artist() == "Ana" }
-        browser.seekTo(31_000)
+        browser.seekTo(6_000)
         until { artist() == "Outro verso" }
         // The queue of the page keeps the artist.
         val binder = service.get().onBind(Intent(PlaybackService.LOCAL)) as PlaybackService.LocalBinder
@@ -197,6 +204,7 @@ class CarServiceTest {
         until { artist() == "Ana" }
         assertTrue(offers("LYRICS_ON"))
         graph.settings.edit().clear().commit()
+        files.forEach { it.delete() }
     }
 
     @Test
