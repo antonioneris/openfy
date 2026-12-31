@@ -728,3 +728,19 @@
     white-space: normal;
   }
 }
+
+.pluginsHint {
+  display: block;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-subdued);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pluginsHint:hover {
+  color: var(--text-base);
+}

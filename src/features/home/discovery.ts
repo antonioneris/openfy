@@ -116,9 +116,9 @@ export async function discoverDesktop(tracks: Track[]) {
   }
   const artist = pickTop(artists, 5);
   const genre = pickTop(genres, 3);
-  const query = genre ? `${genre} Spotify Playlist` : 'Spotify Playlist Hits';
+  const query = genre ? `${genre} Playlist` : 'Playlist Hits';
   const [music, lists] = await Promise.allSettled([
-    artist && search?.(artist),
+    artist ? search?.(artist) : undefined,
     search?.(query),
   ]);
   const songs: NativeSong[] = music.status === 'fulfilled' && Array.isArray(music.value?.songs)

@@ -32,7 +32,7 @@ const methods = async (page: Page) => (await nativeState(page)).calls.map(([meth
 
 async function library(page: Page, term: string) {
   await nav(page, 'Buscar');
-  await page.getByRole('button', { name: 'Biblioteca Local' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Biblioteca', exact: true }).click();
   await page.getByPlaceholder('O que você quer ouvir na sua biblioteca?').fill(term);
 }
 

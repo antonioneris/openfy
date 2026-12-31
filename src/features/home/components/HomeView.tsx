@@ -13,6 +13,7 @@ import { discoverDesktop } from '../discovery';
 import { MixtapeShelf } from './MixtapeShelf';
 import { isPhone, isElectron } from '../../../services/platformService';
 import { canImportFolder } from '../../../utils/folderImport';
+import { useOnlineServices } from '../../../services/online';
 import styles from '../styles/HomeView.module.css';
 
 export const HomeView: React.FC = () => {
@@ -43,17 +44,25 @@ export const HomeView: React.FC = () => {
   const [now, setNow] = useState(Date.now);
   const [refresh, setRefresh] = useState(0);
   const desktopRequest = useRef<ReturnType<typeof discoverDesktop> | null>(null);
+  const search = useOnlineServices().search;
+  const searchedWith = useRef(search);
   const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof discoverDesktop>>>();
 
   useEffect(() => {
-    if (currentView === 'liked' || !isElectron() || !tracks.length || !navigator.onLine) return;
+    // Another plugin, or none: what was found before is no longer offered.
+    if (searchedWith.current !== search) {
+      searchedWith.current = search;
+      desktopRequest.current = null;
+      setRecommendations(undefined);
+    }
+    if (currentView === 'liked' || !isElectron() || !search || !tracks.length || !navigator.onLine) return;
     // Reuse the initial search when switching categories or replaying effects in Strict Mode.
     desktopRequest.current ??= discoverDesktop(tracks);
     const request = desktopRequest.current;
     void request.then(result => {
       if (desktopRequest.current === request) setRecommendations(result);
     });
-  }, [tracks, currentView]);
+  }, [tracks, currentView, search]);
 
   const refreshDesktop = async () => {
     setRefresh(value => value + 1);

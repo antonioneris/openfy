@@ -19,7 +19,6 @@ export interface OnlineCapabilities {
     /** Where files go: a library folder chosen by the user, or app-private storage. */
     target: 'library-folder' | 'app-storage';
   };
-  spotify: boolean;
   cast: boolean;
 }
 

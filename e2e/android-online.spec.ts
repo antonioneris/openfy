@@ -16,8 +16,8 @@ const nav = (page: Page, name: string) =>
 async function search(page: Page, term = 'canção', { artists = false } = {}) {
   await page.evaluate(hide => { (window as unknown as NativeWindow).__native.noArtists = hide; }, !artists);
   await nav(page, 'Buscar');
-  const online = page.getByRole('button', { name: 'Buscar na internet' });
-  const input = page.getByPlaceholder(/colar link de playlist/i);
+  const online = page.getByRole('button', { name: 'Fonte de teste', exact: true });
+  const input = page.getByPlaceholder(/colar um endereço/i);
   if (!await input.isVisible()) await online.click();
   await input.fill(term);
   await input.press('Enter');
@@ -51,7 +51,7 @@ async function openSettings(page: Page) {
 /** The library tab of the search screen lists every track with its menu. */
 async function findInLibrary(page: Page, name: string) {
   await nav(page, 'Buscar');
-  await page.getByRole('button', { name: 'Biblioteca Local' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Biblioteca', exact: true }).click();
   await page.getByPlaceholder('O que você quer ouvir na sua biblioteca?').fill(name);
 }
 
@@ -66,14 +66,14 @@ const native = <T>(page: Page, change: T) => page.evaluate(
   value => { Object.assign((window as unknown as NativeWindow).__native, value); }, change,
 );
 
-test('search shows artists, albums and playlists, and no Spotify offer', async ({ page }) => {
+test('search shows artists, albums and playlists, and names no service', async ({ page }) => {
   await search(page, 'canção', { artists: true });
   await expect(page.getByRole('heading', { name: 'Dream Theater' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mix', exact: true })).toHaveCount(0);
   await expect(page.getByText('Álbum Escondido')).toBeVisible();
   for (const name of ['Primeira', 'Segunda', 'Terceira', 'Quarta']) await expect(page.getByText(`${name} Canção`)).toBeVisible();
   for (const pill of ['Álbuns', 'Playlists']) await expect(page.getByRole('button', { name: pill, exact: true })).toBeVisible();
-  await expect(page.getByText(/spotify/i)).toHaveCount(0);
+  await expect(page.getByText(/spotify|youtube/i)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await shot(page, '1-busca-com-artista');
 
@@ -90,8 +90,8 @@ test('search shows artists, albums and playlists, and no Spotify offer', async (
   await shot(page, '3-artista');
   expect((await nativeState(page)).calls).toContainEqual(['getArtist', { artistId: 'UCartist000000000000000002' }]);
 
-  await search(page, 'https://open.spotify.com/playlist/abc');
-  await expect(page.getByRole('alert')).toContainText('Links do Spotify funcionam só no computador');
+  await search(page, 'https://example.com/pagina-qualquer');
+  await expect(page.getByRole('alert')).toContainText('Este endereço não é reconhecido pelo plugin.');
 });
 
 test('without an artist every song is still listed, and a failed section is announced', async ({ page }) => {
@@ -104,7 +104,7 @@ test('without an artist every song is still listed, and a failed section is anno
 test('a search failure is explained in Portuguese', async ({ page }) => {
   await page.evaluate(() => { (window as unknown as NativeWindow).__native.searchFail = { code: 'RATE_LIMITED' }; });
   await search(page);
-  await expect(page.getByRole('alert')).toContainText('O YouTube limitou os pedidos');
+  await expect(page.getByRole('alert')).toContainText('O serviço limitou os pedidos');
 });
 
 test('a download keeps going off screen, then plays, seeks, shows lyrics and survives a reload', async ({ page }) => {
@@ -186,7 +186,7 @@ test('a failed download shows the reason and details, and can be retried', async
     code: 'EXTRACTOR_OUTDATED', data: { httpStatus: 403, bytes: 1024, totalBytes: 4096, itag: 140, attempts: 3 },
   } });
   await row(page, 'Segunda').getByTitle('Baixar música').click();
-  await expect(row(page, 'Segunda').getByRole('alert')).toContainText('componente de download está desatualizado');
+  await expect(row(page, 'Segunda').getByRole('alert')).toContainText('Procure uma versão nova do plugin');
   await row(page, 'Segunda').getByText('detalhes').click();
   for (const line of ['código: EXTRACTOR_OUTDATED', 'HTTP: 403', 'bytes: 1024', 'total: 4096', 'itag: 140', 'tentativas: 3']) {
     await expect(row(page, 'Segunda').getByText(line, { exact: true })).toBeVisible();
@@ -197,7 +197,7 @@ test('a failed download shows the reason and details, and can be retried', async
   await page.reload();
   await expect(page.getByRole('button', { name: /1 com erro/ })).toBeVisible();
   await page.getByRole('button', { name: /1 com erro/ }).click();
-  await expect(page.getByRole('alert')).toContainText('desatualizado');
+  await expect(page.getByRole('alert')).toContainText('Procure uma versão nova do plugin');
   await page.getByRole('button', { name: 'Tentar baixar novamente Segunda Canção' }).click();
   await expect(page.getByText(/Nenhum download em andamento/)).toBeVisible();
   await findInLibrary(page, 'Segunda');

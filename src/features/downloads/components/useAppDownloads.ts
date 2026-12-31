@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getOnlineServices, type DownloadState, type NativeCollection } from '../../../services/online';
+import { useOnlineServices, type DownloadState, type NativeCollection } from '../../../services/online';
 
 const NONE: Readonly<Record<string, DownloadState>> = {};
 const NO_COLLECTIONS: readonly NativeCollection[] = [];
@@ -9,7 +9,7 @@ const noSubscription = () => () => {};
 
 /** The downloads not yet in the library; empty where the app has no download queue. */
 export function useAppDownloads() {
-  const { app } = getOnlineServices();
+  const { app } = useOnlineServices();
   const subscribe = app?.subscribe ?? noSubscription;
   const states = useSyncExternalStore(subscribe, app?.getStates ?? none);
   const collections = useSyncExternalStore(subscribe, app?.getCollections ?? noCollections);

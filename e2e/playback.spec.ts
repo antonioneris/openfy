@@ -1,5 +1,4 @@
 import { test, expect } from './fixtures/base';
-import { MOCK_SPOTIFY_PLAYLIST } from './fixtures/electron-mock';
 
 test.describe('Player Controls', () => {
   test('play/pause button shows "Tocar" when no track is loaded', async ({ page }) => {
@@ -77,66 +76,5 @@ test.describe('Player Controls', () => {
 
     const title = await fullscreenBtn.getAttribute('title');
     expect(title).toBe('Tela cheia');
-  });
-});
-
-test.describe('Playback with Spotify Import', () => {
-  test('import playlist via Buscar → YouTube Music → Spotify URL', async ({ page }) => {
-    // Step 1: Click "Buscar" in the sidebar
-    const searchBtn = page.getByRole('button', { name: /buscar/i }).first();
-    const isSearchAvailable = await searchBtn.isVisible();
-    test.skip(!isSearchAvailable, 'Buscar not available');
-
-    await searchBtn.click();
-    await page.waitForTimeout(1000);
-
-    // Step 2: Click "YouTube Music" tab
-    const ytTab = page.getByRole('button', { name: /youtube music/i }).first();
-    const isYtAvailable = await ytTab.isVisible();
-    test.skip(!isYtAvailable, 'YouTube Music tab not available');
-
-    await ytTab.click();
-    await page.waitForTimeout(500);
-
-    // Step 3: Paste Spotify URL in the YouTube Music search bar
-    const searchInput = page.getByPlaceholder(/pesquisar.*youtube/i).first();
-    await expect(searchInput).toBeVisible({ timeout: 5000 });
-
-    await searchInput.fill('https://open.spotify.com/playlist/4iVma1T5JWR8T8PqVpBlyH');
-    await searchInput.press('Enter');
-    await page.waitForTimeout(3000);
-
-    // Step 4: Should navigate to playlist view with tracks
-    const mainContent = page.locator('.main-view').first();
-    await expect(mainContent).toBeVisible({ timeout: 5000 });
-  });
-
-  test('playlist view shows track list after import', async ({ page }) => {
-    // Step 1: Navigate to Buscar → YouTube Music
-    const searchBtn = page.getByRole('button', { name: /buscar/i }).first();
-    const isSearchAvailable = await searchBtn.isVisible();
-    test.skip(!isSearchAvailable, 'Buscar not available');
-
-    await searchBtn.click();
-    await page.waitForTimeout(1000);
-
-    const ytTab = page.getByRole('button', { name: /youtube music/i }).first();
-    const isYtAvailable = await ytTab.isVisible();
-    test.skip(!isYtAvailable, 'YouTube Music tab not available');
-
-    await ytTab.click();
-    await page.waitForTimeout(500);
-
-    // Step 2: Paste Spotify URL and submit
-    const searchInput = page.getByPlaceholder(/pesquisar.*youtube/i).first();
-    await expect(searchInput).toBeVisible({ timeout: 5000 });
-
-    await searchInput.fill('https://open.spotify.com/playlist/4iVma1T5JWR8T8PqVpBlyH');
-    await searchInput.press('Enter');
-    await page.waitForTimeout(3000);
-
-    // Step 3: Playlist view should show tracks
-    const mainContent = page.locator('.main-view').first();
-    await expect(mainContent).toBeVisible({ timeout: 5000 });
   });
 });

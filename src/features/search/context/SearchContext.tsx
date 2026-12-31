@@ -3,8 +3,8 @@ import React, { createContext, useContext, useState } from 'react';
 interface SearchContextType {
   ytSearchQuery: string;
   setYtSearchQuery: React.Dispatch<React.SetStateAction<string>>;
-  ytSearchMode: 'local' | 'youtube';
-  setYtSearchMode: React.Dispatch<React.SetStateAction<'local' | 'youtube'>>;
+  ytSearchMode: 'local' | 'online';
+  setYtSearchMode: React.Dispatch<React.SetStateAction<'local' | 'online'>>;
   ytSearchResults: any | null;
   setYtSearchResults: React.Dispatch<React.SetStateAction<any | null>>;
   ytSearchCategory: string;
@@ -23,7 +23,7 @@ export function useSearch() {
 
 export const SearchProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [ytSearchQuery, setYtSearchQuery] = useState('');
-  const [ytSearchMode, setYtSearchMode] = useState<'local' | 'youtube'>('local');
+  const [ytSearchMode, setYtSearchMode] = useState<'local' | 'online'>('local');
   const [ytSearchResults, setYtSearchResults] = useState<any | null>(null);
   const [ytSearchCategory, setYtSearchCategory] = useState<string>('all');
 

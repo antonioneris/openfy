@@ -2,7 +2,7 @@ import { test, type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANDROID_UA, type NativeWindow } from './fixtures/android-plugin-mock';
-import { MOCK_SPOTIFY_PLAYLIST } from './fixtures/electron-mock';
+import { MOCK_ONLINE_PLAYLIST } from './fixtures/electron-mock';
 import { album, artist, playlist, prepare } from './fixtures/layout';
 import type { ActiveView, ViewParams } from '../src/shared/types';
 
@@ -507,16 +507,16 @@ for (const [width, height] of sizes) {
             await trackMenus('busca-local');
           });
           await step('busca-online', async () => {
-            await click(button('Buscar na internet'));
-            const input = main.getByPlaceholder(android ? /colar link de playlist/i : /Pesquisar músicas/i);
+            await click(button('Fonte de teste'));
+            const input = main.getByPlaceholder(android ? /colar um endereço/i : /Pesquisar (músicas|ou colar um endereço)/i);
             await input.focus();
             await input.fill('Viagem');
             if (!android) {
               await page.getByText('Viagem de verão', { exact: true }).waitFor();
               await measure('busca-sugestoes', 'main [class*="autocomplete"]');
-              await input.fill('https://open.spotify.com/playlist/' + MOCK_SPOTIFY_PLAYLIST.id);
+              await input.fill('https://example.com/playlist/' + MOCK_ONLINE_PLAYLIST.id);
               await page.getByText('Playlist Detectada').waitFor();
-              await measure('busca-spotify', 'main [class*="autocomplete"]');
+              await measure('busca-endereco', 'main [class*="autocomplete"]');
               await input.fill('Viagem');
             }
             await input.press('Enter');
@@ -547,14 +547,14 @@ for (const [width, height] of sizes) {
             }
           });
           if (!android) {
-            await step('playlist-spotify', async () => {
+            await step('playlist-endereco', async () => {
               await navigate('search', page.locator('aside').getByRole('button', { name: 'Buscar', exact: true }));
-              const input = main.getByPlaceholder(/Pesquisar músicas/i);
-              if (!await input.isVisible()) await click(button('Buscar na internet'));
-              await input.fill('https://open.spotify.com/playlist/' + MOCK_SPOTIFY_PLAYLIST.id);
+              const input = main.getByPlaceholder(/Pesquisar (músicas|ou colar um endereço)/i);
+              if (!await input.isVisible()) await click(button('Fonte de teste'));
+              await input.fill('https://example.com/playlist/' + MOCK_ONLINE_PLAYLIST.id);
               await input.press('Enter');
               await main.getByText('Música Teste 1', { exact: true }).waitFor();
-              await measure('playlist-spotify');
+              await measure('playlist-endereco');
             });
           }
           await step('downloads', async () => {
@@ -565,8 +565,8 @@ for (const [width, height] of sizes) {
               });
               if (!await button('Músicas').isVisible()) {
                 await navigate('search', page.locator('aside, ' + nav).getByRole('button', { name: 'Buscar', exact: true }).filter({ visible: true }).first());
-                const input = main.getByPlaceholder(/colar link de playlist/i);
-                if (!await input.isVisible()) await click(button('Buscar na internet'));
+                const input = main.getByPlaceholder(/colar um endereço/i);
+                if (!await input.isVisible()) await click(button('Fonte de teste'));
                 await input.fill('Viagem');
                 await input.press('Enter');
               }
@@ -585,7 +585,7 @@ for (const [width, height] of sizes) {
               await measure('downloads');
             } else {
               await button('Baixar Playlist Completa').waitFor();
-              await dialog('playlist-spotify-download', button('Baixar Playlist Completa'));
+              await dialog('playlist-online-download', button('Baixar Playlist Completa'));
               await measure('downloads-lateral', 'aside .download-queue-panel');
             }
           });

@@ -36,6 +36,18 @@ export interface Playlist {
   trackIds: string[];
   coverUrl?: string;
   ytPlaylistId?: string;
+  /** The songs of the online list, in its order, including those not in the library. */
+  sourceTracks?: SourceTrack[];
+}
+
+export interface SourceTrack {
+  id: string;
+  name: string;
+  artist: string;
+  album?: string;
+  /** Seconds. */
+  duration: number | null;
+  coverUrl: string;
 }
 
 export interface LibraryState {

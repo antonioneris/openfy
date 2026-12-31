@@ -5,7 +5,6 @@ export interface ViewParams {
   name?: string;
   artist?: string;
   coverUrl?: string;
-  source?: 'local' | 'youtube' | 'spotify';
-  tracks?: any[];
+  source?: 'local' | 'online';
   year?: number;
 }

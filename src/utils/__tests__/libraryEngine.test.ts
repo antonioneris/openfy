@@ -33,6 +33,21 @@ describe('getYouTubeIdFromTrack', () => {
     expect(getYouTubeIdFromTrack(track)).toBeNull();
   });
 
+  it.each([
+    ['Song [abc-123].m4a', 'abc-123'],
+    [`Song [${'a'.repeat(48)}].mp3`, 'a'.repeat(48)],
+    ['[Live] Song [xY_9].webm', 'xY_9'],
+    ['Song [dQw4w9WgXcQ] (1).mp3', 'dQw4w9WgXcQ'],
+  ])('reads the id of any plugin in %s', (fileName, id) => {
+    expect(getYouTubeIdFromTrack(makeTrack({ fileName }))).toBe(id);
+  });
+
+  it.each([
+    'Song [ao vivo].mp3', 'Song [abc] remix.mp3', `Song [${'a'.repeat(49)}].mp3`,
+  ])('finds no id in %s', fileName => {
+    expect(getYouTubeIdFromTrack(makeTrack({ fileName }))).toBeNull();
+  });
+
   it('returns null when no YouTube ID found', () => {
     const track = makeTrack({ fileName: 'regular-song.mp3' });
     expect(getYouTubeIdFromTrack(track)).toBeNull();

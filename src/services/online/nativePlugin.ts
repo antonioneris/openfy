@@ -236,7 +236,10 @@ export interface BackupTrack {
 export interface LibraryBackup {
   version: 1;
   tracks: BackupTrack[];
-  playlists: { id: string; name: string; trackIds: string[]; ytPlaylistId?: string }[];
+  playlists: {
+    id: string; name: string; trackIds: string[]; ytPlaylistId?: string;
+    sourceTracks?: import('../../shared/types').SourceTrack[];
+  }[];
 }
 
 export interface BackupRead {

@@ -32,8 +32,8 @@ describe('SearchContext', () => {
   it('switches search mode', () => {
     const { result } = renderHook(() => useSearch(), { wrapper });
 
-    act(() => result.current.setYtSearchMode('youtube'));
-    expect(result.current.ytSearchMode).toBe('youtube');
+    act(() => result.current.setYtSearchMode('online'));
+    expect(result.current.ytSearchMode).toBe('online');
   });
 
   it('sets search results', () => {

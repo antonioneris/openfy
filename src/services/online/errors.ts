@@ -16,12 +16,23 @@ export const ONLINE_ERROR_MESSAGES: Record<DownloadErrorCode, string> = {
   UNKNOWN: 'Não foi possível concluir. Tente novamente.',
 };
 
+const isKnown = (code: unknown): code is DownloadErrorCode =>
+  typeof code === 'string' && Object.prototype.hasOwnProperty.call(ONLINE_ERROR_MESSAGES, code);
+
 /** Reads a rejected plugin call (or any error) into a known code plus its facts. */
 export function toFailure(error: unknown): DownloadFailure {
-  const { code, data } = (error ?? {}) as Partial<DownloadFailure>;
-  return code && Object.prototype.hasOwnProperty.call(ONLINE_ERROR_MESSAGES, code)
-    ? { code, data }
-    : { code: 'UNKNOWN', data };
+  const { code, data, message } = (error ?? {}) as Partial<DownloadFailure> & { message?: unknown };
+  if (isKnown(code)) return { code, data };
+  // Errors from the desktop download keep only their message, with the code inside it.
+  const tagged = typeof message === 'string' ? /\[([A-Z_]+)\]/.exec(message)?.[1] : undefined;
+  return { code: isKnown(tagged) ? tagged : 'UNKNOWN', data };
+}
+
+/** The plugin that was running this was swapped, updated or turned off: not a failure of the song. */
+export function pluginChanged(error: unknown): boolean {
+  const { code, data } = toFailure(error);
+  const { message } = (error ?? {}) as { message?: unknown };
+  return code === 'NO_PLUGIN' && `${data?.detail ?? ''} ${String(message ?? '')}`.includes('plugin changed');
 }
 
 export const errorMessage = (error: unknown): string => ONLINE_ERROR_MESSAGES[toFailure(error).code];

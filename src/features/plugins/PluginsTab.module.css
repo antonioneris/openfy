@@ -1,0 +1,148 @@
+.text {
+  font-size: 13px;
+  color: var(--text-subdued);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.button,
+.primary,
+.danger {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--border-subdued);
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text-base);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--spotify-green);
+  background: var(--spotify-green);
+  color: #000;
+}
+
+.danger {
+  color: #ff6b6b;
+}
+
+.button:hover:not(:disabled),
+.danger:hover:not(:disabled) {
+  border-color: var(--text-base);
+}
+
+.button:disabled,
+.primary:disabled,
+.danger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-subdued);
+  border-radius: 6px;
+  background: var(--bg-base);
+  color: var(--text-base);
+  font: inherit;
+  font-weight: 400;
+}
+
+.plugin {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border-subdued);
+  border-radius: 10px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.name {
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.switch {
+  composes: button;
+}
+
+.switch[aria-checked='true'] {
+  border-color: var(--spotify-green);
+  color: var(--spotify-green);
+}
+
+.message {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--spotify-green);
+}
+
+.error {
+  margin-top: 14px;
+  font-size: 13px;
+  color: #ff6b6b;
+  overflow-wrap: anywhere;
+}
+
+.dialog {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.dialog ul {
+  padding-left: 20px;
+}
+
+.new {
+  font-weight: 700;
+  color: var(--spotify-green);
+}
+
+.warning {
+  padding: 12px;
+  border: 1px solid var(--border-subdued);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* The sheet styles its own buttons; this one stays filled. */
+.dialogActions .primary {
+  background: var(--spotify-green);
+  justify-content: center;
+}

@@ -18,7 +18,7 @@ test.describe('iPhone app', () => {
     await page.goto('/');
     await expect(page.getByText('importe arquivos de áudio do seu celular')).toBeVisible();
     await button(page, 'Buscar').click();
-    await button(page, 'Buscar na internet').click();
+    await button(page, 'Fonte de teste').click();
     await page.getByRole('searchbox').or(page.getByRole('textbox')).first().fill('canção');
     await page.keyboard.press('Enter');
     await button(page, 'Baixar música').first().click();
@@ -73,6 +73,7 @@ test.describe('Android app', () => {
     await page.getByRole('tab', { name: 'Integrações' }).click();
     await expect(page.getByText('Android Auto').first()).toBeVisible();
     await page.getByRole('tab', { name: 'Aplicativo' }).click();
-    await expect(page.getByText(/segue a GPL-3.0/)).toBeVisible();
+    await expect(page.getByText('Código aberto sob licença MIT.')).toBeVisible();
+    await expect(page.getByText(/GPL|NewPipe/)).toHaveCount(0);
   });
 });

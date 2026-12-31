@@ -27,22 +27,23 @@ export function makeBackup(tracks: Track[], playlists: Playlist[]): LibraryBacku
   return {
     version: 1,
     tracks: rows,
-    playlists: playlists.map(({ id, name, trackIds, ytPlaylistId }) => ({
-      id, name, trackIds, ...(ytPlaylistId && { ytPlaylistId }),
+    playlists: playlists.map(({ id, name, trackIds, ytPlaylistId, sourceTracks }) => ({
+      id, name, trackIds, ...(ytPlaylistId && { ytPlaylistId }), ...(sourceTracks?.length && { sourceTracks }),
     })),
   };
 }
 
 function downloaded(row: BackupTrack): Track | undefined {
   const { videoId, audioFile, title, artist, album, albumArtist, duration, lyrics } = row;
-  if (!videoId || !/^[\w-]{11}$/.test(videoId) || !audioFile ||
+  if (!videoId || !/^[\w-]{1,48}$/.test(videoId) || !audioFile ||
       ![videoId + '.m4a', videoId + '.webm'].includes(audioFile)) return;
   const fileName = '[' + videoId + '].' + audioFile.split('.')[1];
   const filePath = downloadPrefix + fileName;
   return {
     id: filePath, filePath, fileName, title: title ?? '', artist: artist ?? '', album: album ?? '', albumArtist,
     duration: duration ?? 0, audioFile, videoId, lastModified: Date.now(),
-    coverArt: 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg',
+    // Backups made before plugins have no cover; theirs can be told from the id.
+    ...(videoId.length === 11 && { coverArt: 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg' }),
     lrcContent: lyrics, hasLrcFile: !!lyrics,
   };
 }

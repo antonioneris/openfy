@@ -69,7 +69,10 @@ export function getYouTubeIdFromTrack(track: Track): string | null {
   if (track.audioFile) return null;
   const source = track.fileName || track.filePath || track.id || '';
   if (!source) return null;
-  // Match bracketed 11-character YouTube video ID
+  // Plugins have their own ids: the last [...] right before the extension, without spaces.
+  const last = source.match(/\[([a-zA-Z0-9_-]{1,48})\]\.[^./\\[\]]+$/);
+  if (last) return last[1];
+  // Older downloads may have text after the 11-character id.
   const match = source.match(/\[([a-zA-Z0-9_-]{11})\]/);
   return match ? match[1] : null;
 }

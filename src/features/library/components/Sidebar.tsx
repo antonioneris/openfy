@@ -1,10 +1,10 @@
+import { useOnlineServices } from '../../../services/online';
 import React, { useRef, useState, useEffect } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
   Home, Search, Library, Plus,
   Music, X, Loader2, Check, Settings
 } from 'lucide-react';
-import { isOnlineCapable } from '../../../services/platformService';
 import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/Sidebar.module.css';
 
@@ -25,6 +25,7 @@ export const Sidebar: React.FC = () => {
     cancelLibraryScan
   } = useMediaLibrary();
 
+  const canDownload = useOnlineServices().capabilities.download.single;
   const activeDownloadsCount = downloadQueue.filter(item => 
     item.status === 'downloading' || item.status === 'resolving' || item.status === 'packaging'
   ).length;
@@ -185,7 +186,7 @@ export const Sidebar: React.FC = () => {
         </div>
 
         {/* Download Queue Panel */}
-        {isOnlineCapable() && downloadQueue && downloadQueue.length > 0 && (
+        {downloadQueue && downloadQueue.length > 0 && (
           <div className="download-queue-panel" style={{
             margin: '12px 8px 4px 8px',
             padding: '10px 12px',
@@ -242,6 +243,13 @@ export const Sidebar: React.FC = () => {
               )}
             </div>
             
+            {!canDownload && pendingCount > 0 && (
+              <button type="button" onClick={() => setView('settings', { id: 'plugins' })}
+                style={{ display: 'block', background: 'none', border: 0, padding: '0 0 8px', color: 'var(--spotify-green)', fontSize: '11px', cursor: 'pointer', textAlign: 'left' }}>
+                Esperando um plugin. Abrir Plugins
+              </button>
+            )}
+
             {/* Progress bar */}
             <div style={{
               width: '100%',

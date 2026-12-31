@@ -5,7 +5,7 @@ import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { 
   ArrowLeft, Folder, Trash2, FolderPlus, FolderUp, 
   Music, Disc, User, HardDrive, Download, Tv, Wifi,
-  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal, Car
+  Info, Mail, Linkedin, Github, ExternalLink, Keyboard, Activity, SlidersHorizontal, Car, Puzzle
 } from 'lucide-react';
 import { appVersion, platformName, releaseNotes } from '../../../appInfo';
 import { groupAlbums } from '../../../utils/albums';
@@ -17,15 +17,17 @@ import { GuitarSwitch } from './GuitarSwitch';
 import { VerseSwitch } from './VerseSwitch';
 import styles from '../styles/SettingsView.module.css';
 import { getPerformanceMetrics } from '../../../services/performanceMetrics';
-import { getAppSetting, saveAppSetting } from '../../../utils/libraryEngine';
+import { useOnlineServices } from '../../../services/online';
+import { PluginsTab } from '../../plugins/PluginsTab';
 import { EQUALIZER_BANDS, EQUALIZER_PRESETS } from '../../../context/MediaLibraryContext';
 
-type SettingsTab = 'library' | 'playback' | 'integrations' | 'app';
+type SettingsTab = 'library' | 'playback' | 'integrations' | 'plugins' | 'app';
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: React.ElementType }> = [
   { id: 'library', label: 'Biblioteca', icon: HardDrive },
   { id: 'playback', label: 'Reprodução', icon: SlidersHorizontal },
   { id: 'integrations', label: 'Integrações', icon: Download },
+  { id: 'plugins', label: 'Plugins', icon: Puzzle },
   { id: 'app', label: 'Aplicativo', icon: Info },
 ];
 
@@ -34,7 +36,7 @@ export const SettingsView: React.FC = () => {
     tracks, 
     folders, 
     playlists,
-    setView, 
+    setView, viewParams,
     scanLocalFolder, missingFolders, pickSongs,
     importLocalFiles, 
     deleteFolder,
@@ -52,10 +54,18 @@ export const SettingsView: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [localIp, setLocalIp] = useState('localhost');
-  const [spotifyClientId, setSpotifyClientId] = useState('');
-  const [spotifyClientSecret, setSpotifyClientSecret] = useState('');
   const [performanceMetrics, setPerformanceMetrics] = useState(getPerformanceMetrics);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('library');
+  // Other screens open a tab by its name.
+  const requested = SETTINGS_TABS.find(tab => tab.id === viewParams.id)?.id;
+  const [activeTab, setActiveTab] = useState<SettingsTab>(requested ?? 'library');
+  const canDownload = useOnlineServices().capabilities.download.single;
+
+  // Adjusted while rendering: a new request arrives while the screen is already open.
+  const [seenParams, setSeenParams] = useState(viewParams);
+  if (seenParams !== viewParams) {
+    setSeenParams(viewParams);
+    if (requested) setActiveTab(requested);
+  }
   const [musicFolder, setMusicFolder] = useState<MusicFolder | null>(null);
 
   useEffect(() => {
@@ -73,22 +83,9 @@ export const SettingsView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const loadSettings = async () => {
-      const [clientId, clientSecret] = await Promise.all([
-        getAppSetting('spotify.clientId', ''),
-        getAppSetting('spotify.clientSecret', ''),
-      ]);
-      if (!active) return;
-      setSpotifyClientId(clientId);
-      setSpotifyClientSecret(clientSecret);
-    };
-
     if (window.electronAPI?.getLocalIp) {
       window.electronAPI.getLocalIp().then(setLocalIp);
     }
-    void loadSettings();
-    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -96,18 +93,6 @@ export const SettingsView: React.FC = () => {
     window.addEventListener('openfy-performance-metric', refreshMetrics);
     return () => window.removeEventListener('openfy-performance-metric', refreshMetrics);
   }, []);
-
-  const handleSpotifyClientIdChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.trim();
-    setSpotifyClientId(val);
-    void saveAppSetting('spotify.clientId', val);
-  };
-
-  const handleSpotifyClientSecretChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.trim();
-    setSpotifyClientSecret(val);
-    void saveAppSetting('spotify.clientSecret', val);
-  };
 
   // Compute stats
   const uniqueAlbums = groupAlbums(tracks).length;
@@ -316,7 +301,7 @@ export const SettingsView: React.FC = () => {
         />
       </div>}
 
-      {activeTab === 'library' && isPhone() && hasNativePlugin() && <DownloadLimit />}
+      {activeTab === 'library' && isPhone() && hasNativePlugin() && canDownload && <DownloadLimit />}
 
       {activeTab === 'playback' && isIos() && hasNativePlugin() && <VerseSwitch />}
 
@@ -370,45 +355,40 @@ export const SettingsView: React.FC = () => {
         <p className={styles.equalizerHint}>O equalizador é aplicado à reprodução local. Transmissões para outros dispositivos usam o player do dispositivo.</p>
       </section>}
 
-      {/* YouTube Music Downloads Section */}
-      {activeTab === 'library' && window.electronAPI?.isElectron && (
+      {activeTab === 'library' && window.electronAPI?.isElectron && canDownload && (
         <div className={styles.settingsSection}>
           <h2 className={styles.settingsSectionTitle}>
             <Download size={20} />
-            <span>Downloads do YouTube Music</span>
+            <span>Downloads</span>
           </h2>
           <p className={styles.settingsSectionDesc}>
-            As músicas baixadas do YouTube Music serão salvas automaticamente na sua pasta de biblioteca principal:
+            As músicas baixadas são salvas na sua pasta de biblioteca principal, organizadas por artista e álbum:
           </p>
-          <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
-            <input 
-              type="text"
-              readOnly
-              placeholder="Nenhuma pasta de biblioteca configurada."
-              value={folders[0] || 'Nenhuma pasta de biblioteca configurada.'}
-              style={{
-                flexGrow: 1,
-                background: '#181818',
-                border: '1px solid #3e3e3e',
-                borderRadius: '4px',
-                padding: '10px 14px',
-                color: folders[0] ? '#ffffff' : 'var(--text-subdued)',
-                fontSize: '14px',
-                outline: 'none',
-                cursor: 'default'
-              }}
-            />
-          </div>
-          <p className={styles.settingsSectionDesc} style={{ marginTop: '8px', fontSize: '12.5px', color: 'var(--text-subdued)', lineHeight: '1.4' }}>
-            💡 Dica: Adicione uma pasta de biblioteca na seção &quot;Pastas da Biblioteca&quot; acima. Os downloads serão organizados por Artista/Álbum dentro dela, e aparecerão automaticamente na sua biblioteca.
-          </p>
+          <input
+            type="text"
+            readOnly
+            aria-label="Pasta dos downloads"
+            value={folders[0] || 'Nenhuma pasta de biblioteca configurada.'}
+            style={{
+              width: '100%',
+              background: '#181818',
+              border: '1px solid #3e3e3e',
+              borderRadius: '4px',
+              padding: '10px 14px',
+              color: folders[0] ? '#ffffff' : 'var(--text-subdued)',
+              fontSize: '14px',
+              cursor: 'default'
+            }}
+          />
         </div>
       )}
+
+      {activeTab === 'plugins' && <PluginsTab />}
 
       {activeTab === 'integrations' && !window.electronAPI?.isElectron && (
         <div className={styles.settingsSection}>
           <p className={styles.settingsSectionDesc} role="note">
-            Importação do Spotify e transmissão para TV estão disponíveis apenas na versão desktop.
+            A transmissão para TV está disponível apenas na versão desktop.
           </p>
         </div>
       )}
@@ -436,60 +416,6 @@ export const SettingsView: React.FC = () => {
             Com o modo guitarrista ativado, aparecem também os botões de A-B e de tom.
           </p>
         </section>
-      )}
-
-      {/* Spotify Import Section */}
-      {activeTab === 'integrations' && window.electronAPI?.isElectron && (
-        <div className={styles.settingsSection}>
-          <h2 className={styles.settingsSectionTitle}>
-            <Music size={20} />
-            <span>Credenciais de Importação do Spotify</span>
-          </h2>
-          <p className={styles.settingsSectionDesc}>
-            Para importar playlists com mais de 100 músicas do Spotify, configure suas próprias chaves de API (são gratuitas!). Sem elas, apenas as primeiras 100 músicas serão importadas.
-          </p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-subdued)' }}>Client ID do Spotify</label>
-              <input 
-                type="text"
-                placeholder="Insira seu Spotify Client ID"
-                value={spotifyClientId}
-                onChange={handleSpotifyClientIdChange}
-                style={{
-                  background: '#181818',
-                  border: '1px solid #3e3e3e',
-                  borderRadius: '4px',
-                  padding: '10px 14px',
-                  color: '#ffffff',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
-              />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-subdued)' }}>Client Secret do Spotify</label>
-              <input 
-                type="password"
-                placeholder="Insira seu Spotify Client Secret"
-                value={spotifyClientSecret}
-                onChange={handleSpotifyClientSecretChange}
-                style={{
-                  background: '#181818',
-                  border: '1px solid #3e3e3e',
-                  borderRadius: '4px',
-                  padding: '10px 14px',
-                  color: '#ffffff',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
-              />
-            </div>
-          </div>
-          <p className={styles.settingsSectionDesc} style={{ marginTop: '12px', fontSize: '12.5px', color: 'var(--text-subdued)', lineHeight: '1.4', marginBottom: '0' }}>
-            💡 <strong>Como obter suas chaves:</strong> Acesse o <a href="#" onClick={(e) => { e.preventDefault(); window.electronAPI?.openExternal('https://developer.spotify.com/dashboard'); }} style={{ color: 'var(--spotify-green)', textDecoration: 'underline' }}>Spotify Developer Dashboard</a>, crie ou use um aplicativo existente (pode configurar <strong>qualquer Redirect URI</strong>, ex: <code>http://localhost:3000</code>), e cole o Client ID e Client Secret aqui. <em style={{ fontSize: '11.5px', opacity: 0.8 }}>(Nota: O app usa o fluxo Client Credentials, portanto a Redirect URI do painel não é enviada ou validada e pode ser qualquer endereço).</em>
-          </p>
-        </div>
       )}
 
       {/* Transmitir Section */}
@@ -665,9 +591,7 @@ export const SettingsView: React.FC = () => {
           </button>
         </div>
         <p className={styles.aboutTagline}>
-          {isAndroid()
-            ? 'Código do OpenFy sob licença MIT. O app Android inclui o NewPipeExtractor e segue a GPL-3.0.'
-            : 'Código aberto sob licença MIT.'}
+          Código aberto sob licença MIT.
         </p>
         <div className={styles.developerCard}>
           <span className={styles.developerLabel}>Desenvolvido por</span>
