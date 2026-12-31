@@ -119,6 +119,18 @@ final class StorageTests: TemporaryTests {
         XCTAssertEqual(missing["missing"] as? Bool, true)
     }
 
+    func testBackupKeepsWhatAPlaylistMisses() throws {
+        let song: JSON = ["id": "abc", "name": "Falta", "artist": "Grupo", "duration": NSNull(), "coverUrl": "https://img.example.com/a.jpg", "extra": 1]
+        let list: JSON = ["id": "p", "name": "Mix", "trackIds": [String](), "ytPlaylistId": "PL1",
+                          "sourceTracks": [song, ["id": "../x", "name": "Ruim", "artist": ""] as JSON]]
+        let clean = try LibraryBackup.validate(["version": 1, "tracks": [JSON](), "playlists": [list]], fromDisk: false)
+        let kept = try XCTUnwrap((clean["playlists"] as? [JSON])?.first?["sourceTracks"] as? [JSON])
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept[0]["name"] as? String, "Falta")
+        XCTAssertEqual(kept[0]["coverUrl"] as? String, "https://img.example.com/a.jpg")
+        XCTAssertNil(kept[0]["extra"])
+    }
+
     func testBrokenBackupIsNeverOverwritten() throws {
         try write("{broken", "Músicas/\(MusicFolder.backup)")
         let (folder, _) = try setUp(picking: true)

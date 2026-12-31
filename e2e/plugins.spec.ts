@@ -42,6 +42,10 @@ for (const phone of [false, true]) {
 
     test('without a plugin there is no online search or download', async ({ page }) => {
       await openSearch(page);
+      // Said on the first screen, before anything is typed.
+      await expect(page.getByRole('main').getByText('Para buscar e baixar da internet, instale um plugin.')).toBeVisible();
+      await expect(page.getByRole('main').getByRole('button', { name: 'Abrir Plugins' })).toBeVisible();
+      await shot(page, phone ? 'busca-sem-plugin' : 'busca-sem-plugin-computador');
       const input = page.getByPlaceholder('O que você quer ouvir na sua biblioteca?');
       await input.fill('nada disso');
       await expect(source(page)).toHaveCount(0);
@@ -64,7 +68,7 @@ for (const phone of [false, true]) {
       await choose(page, pluginPackage());
       const dialog = page.getByRole('dialog', { name: 'Instalar plugin' });
       for (const text of ['Fonte de teste', 'Versão 1.0.0', 'Equipe de teste', 'Baixar músicas', 'api.example.com',
-        '*.media.example.com', 'O OpenFy não verifica', 'você responde pelo uso']) {
+        'todos os subdomínios de media.example.com', 'o que você busca, os dados das músicas que baixa e as chaves', 'O OpenFy não verifica', 'você responde pelo uso']) {
         await expect(dialog).toContainText(text);
       }
       await shot(page, `plugins-${device}-dialogo`);
@@ -85,6 +89,17 @@ for (const phone of [false, true]) {
       await expect(card.getByLabel('Chave', { exact: true })).toHaveAttribute('placeholder', 'Preenchido');
       await expect(card.getByLabel('Região')).toHaveValue('br');
       await shot(page, `plugins-${device}-lista`);
+
+      // Erasing a key asks first and keeps what was typed elsewhere.
+      await card.getByLabel('Região').fill('pt');
+      const modal = page.locator('.system-modal-container');
+      await card.getByRole('button', { name: 'Apagar Chave' }).click();
+      await modal.getByRole('button', { name: 'Cancelar' }).click();
+      await expect(card.getByLabel('Chave', { exact: true })).toHaveAttribute('placeholder', 'Preenchido');
+      await card.getByRole('button', { name: 'Apagar Chave' }).click();
+      await modal.locator('.system-modal-btn.primary').click();
+      await expect(card.getByLabel('Chave', { exact: true })).toHaveAttribute('placeholder', '');
+      await expect(card.getByLabel('Região')).toHaveValue('pt');
 
       await card.getByRole('button', { name: 'Procurar atualização' }).click();
       await expect(page.getByText('Este plugin já está na versão mais nova.')).toBeVisible();
@@ -170,7 +185,18 @@ test('a saved playlist shows what is missing and syncing downloads nothing', asy
   await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
   await page.getByRole('tab', { name: 'Plugins' }).click();
   await page.getByRole('switch', { name: 'Ligar Fonte de teste' }).click();
+  // Three songs waiting: said once, with no progress, and it leads to the plugins.
+  const waiting = page.locator('aside').getByRole('button', { name: /Esperando um plugin/ });
+  await expect(waiting).toContainText('3 músicas');
+  await expect(page.locator('aside')).not.toContainText('Baixando');
   await openSaved();
+  await waiting.click();
+  await expect(page.getByRole('tab', { name: 'Plugins' })).toHaveAttribute('aria-selected', 'true');
+  await openSaved();
+  await expect(page.getByRole('main').getByRole('button', { name: 'Abrir Plugins' })).toHaveCount(1);
+  const play = page.getByRole('button', { name: 'Tocar playlist' });
+  await expect(play).toBeDisabled();
+  await expect(play).toHaveCSS('opacity', '0.35');
   await expect(page.locator('tr[data-missing]').first()).toContainText(/Falta baixar|Esperando um plugin/);
   await expect(page.getByRole('button', { name: /Baixar as que faltam|Sincronizar/ })).toHaveCount(0);
   await expect(page.locator('tr[data-missing]').getByTitle('Baixar música')).toHaveCount(0);
@@ -203,4 +229,121 @@ test('a download cut by a plugin change goes back to the queue, not to failure',
 
   // Three songs, and the one that was cut is asked for again.
   await expect.poll(() => page.evaluate(() => (window as unknown as { asked: number }).asked), { timeout: 20000 }).toBe(4);
+});
+
+const SAVED_LIST = () => {
+  const list = (ids: string[], label: string) => ({
+    type: 'PLAYLIST', playlistId: 'lista', name: 'Lista salva', artist: { artistId: null, name: 'Equipe' },
+    thumbnails: [], year: null, skipped: 0, truncated: false,
+    tracks: ids.map((videoId, i) => ({ videoId, name: `${label} ${i + 1}`, artist: { name: 'Artista' }, thumbnails: [] })),
+  });
+  const w = window as unknown as { __source: Record<string, unknown>; __version: string };
+  w.__version = 'first';
+  w.__source.collection = async () => (w.__version === 'first' ? list(['a1', 'a2'], 'Antiga')
+    : w.__version === 'empty' ? list([], '') : list(['b1'], 'Nova'));
+};
+
+test('syncing a list that was emptied or swapped asks before replacing', async ({ page }) => {
+  await page.addInitScript(ELECTRON_API_SCRIPT);
+  await page.addInitScript(SAVED_LIST);
+  await page.addInitScript(() => {
+    (window.electronAPI as unknown as Record<string, unknown>).ytDownloadTempAudio = () => new Promise(() => {});
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Adicionar pasta de música' }).click();
+  await page.getByRole('button', { name: /buscar/i }).first().click();
+  await page.getByRole('button', { name: 'Fonte de teste', exact: true }).click();
+  const input = page.getByPlaceholder('Pesquisar ou colar um endereço');
+  await input.fill('https://example.com/playlist/lista');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Baixar Playlist Completa' }).click();
+  const modal = page.locator('.system-modal-container');
+  await modal.getByRole('button').last().click();
+  await page.locator('aside').getByText('Lista salva', { exact: true }).first().click();
+  const rows = page.locator('tr[data-missing]');
+  await expect(rows).toHaveCount(2);
+
+  for (const version of ['empty', 'swapped']) {
+    await page.evaluate(value => { (window as unknown as { __version: string }).__version = value; }, version);
+    await page.getByRole('button', { name: 'Sincronizar' }).click();
+    await expect(modal).toContainText('A lista online mudou por completo. Substituir as músicas que faltam?');
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(rows).toHaveCount(2);
+  }
+  await page.getByRole('button', { name: 'Sincronizar' }).click();
+  await modal.locator('.system-modal-btn.primary').click();
+  await expect(modal).toContainText('1 música nova.');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Nova 1');
+});
+
+test('late suggestions never cover the results, and come back only with typing', async ({ page }) => {
+  await page.addInitScript(ELECTRON_API_SCRIPT);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __source: Record<string, () => Promise<unknown>>; suggested: number };
+    w.suggested = 0;
+    w.__source.suggest = () => new Promise(resolve => setTimeout(() => {
+      w.suggested += 1;
+      resolve({ suggestions: ['palpite atrasado'], artists: [] });
+    }, 1500));
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /buscar/i }).first().click();
+  await page.getByRole('button', { name: 'Fonte de teste', exact: true }).click();
+  const input = page.getByPlaceholder('Pesquisar ou colar um endereço');
+  const box = page.getByText('palpite atrasado', { exact: true });
+  const answered = (n: number) => expect.poll(() => page.evaluate(() => (window as unknown as { suggested: number }).suggested)).toBe(n);
+
+  // Enter while the answer is still on its way.
+  await input.fill('rock');
+  await page.waitForTimeout(600);
+  await input.press('Enter');
+  await answered(1);
+  await expect(box).toHaveCount(0);
+
+  // Typing opens it again; choosing closes it, also after the focus returns.
+  await input.fill('rock n');
+  await expect(box).toBeVisible();
+  await box.click();
+  await expect(input).toHaveValue('palpite atrasado');
+  await input.blur();
+  await input.focus();
+  await page.waitForTimeout(2200);
+  await expect(box).toHaveCount(0);
+});
+
+test('without artist pages an artist is searched by name, and cards work from the keyboard', async ({ page }) => {
+  await noPlugin(page);
+  await page.addInitScript(ELECTRON_API_SCRIPT);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __source: Record<string, (args: { query: string }) => Promise<unknown>>; asked: string[] };
+    w.asked = [];
+    w.__source.search = async ({ query }) => {
+      w.asked.push(query);
+      return {
+        songs: [], artists: [{ name: 'Artista Sem Página', artistId: 'x', thumbnails: [] }],
+        albums: [{ name: 'Disco', albumId: 'd', artist: { name: 'Alguém' }, thumbnails: [] }], playlists: [], failed: [],
+      };
+    };
+    w.__source.link = async () => ({ link: { kind: 'artist', id: 'x' } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByTestId('plugin-file').setInputFiles(file(pluginPackage({ capabilities: ['search', 'link'] })));
+  await page.getByRole('dialog').getByRole('button', { name: 'Instalar' }).click();
+  await page.getByRole('button', { name: /buscar/i }).first().click();
+  await page.getByRole('main').getByRole('button', { name: 'Fonte de teste', exact: true }).click();
+  const input = page.getByPlaceholder('Pesquisar ou colar um endereço');
+  await input.fill('teste');
+  await input.press('Enter');
+
+  await expect(page.getByRole('main').getByRole('button', { name: /Disco/ })).toHaveAttribute('tabindex', '0');
+  await page.getByRole('main').getByRole('button', { name: /Artista Sem Página/ }).first().focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { asked: string[] }).asked.at(-1))).toBe('Artista Sem Página');
+
+  await input.fill('https://example.com/artista');
+  await input.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Este endereço não é reconhecido pelo plugin.');
 });

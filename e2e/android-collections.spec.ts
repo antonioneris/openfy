@@ -312,3 +312,20 @@ test('a song waiting to be tried again shows the countdown', async ({ page }) =>
   await expect(page.getByText(/Nova tentativa em \d+ s \(1 já feita\)/)).toBeVisible();
   await shot(page, '9-nova-tentativa');
 });
+
+test('a queue without a plugin says it is waiting, with no progress, and leads to the plugins', async ({ page }) => {
+  await native(page, { hold: true });
+  await paste(page, LINK);
+  await downloadAll(page).click();
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Início' }).click();
+  await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('switch', { name: 'Ligar Fonte de teste' }).click();
+
+  const bar = page.locator('[data-activity-bar]');
+  await expect(bar).toContainText('Esperando um plugin · 4 músicas');
+  await expect(bar).not.toContainText('download');
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Início' }).click();
+  await bar.getByRole('button', { name: /Esperando um plugin/ }).click();
+  await expect(page.getByRole('tab', { name: 'Plugins' })).toHaveAttribute('aria-selected', 'true');
+});

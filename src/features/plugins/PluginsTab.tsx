@@ -27,6 +27,9 @@ function explain(error: unknown): string {
   return code === 'INVALID_INPUT' && data?.detail ? `Plugin recusado: ${data.detail}` : errorMessage(error);
 }
 
+/** `*.a.com` is every subdomain of a.com, and not a.com itself. */
+const reach = (host: string) => (host.startsWith('*.') ? `todos os subdomínios de ${host.slice(2)}` : host);
+
 type Status = { kind: 'success' | 'error'; text: string } | null;
 
 /** One action at a time, with what came of it. */
@@ -79,10 +82,11 @@ function PreviewDialog({ preview, busy, onCancel, onInstall }: {
           <ul>
             {manifest.hosts.map(host => (
               <li key={host} className={newHosts.includes(host) ? styles.new : undefined}>
-                {host}{newHosts.includes(host) && ' (novo)'}
+                {reach(host)}{newHosts.includes(host) && ' (novo)'}
               </li>
             ))}
           </ul>
+          <div>O plugin pode enviar a esses sites o que você busca, os dados das músicas que baixa e as chaves que você preencher.</div>
         </div>
         <div className={styles.warning} role="note">
           Instale só plugins de quem você confia. O OpenFy não verifica o conteúdo de terceiros, e você responde pelo uso.
@@ -100,20 +104,26 @@ function PreviewDialog({ preview, busy, onCancel, onInstall }: {
 
 function PluginSettings({ plugin }: { plugin: PluginInfo }) {
   const { busy, status, run } = useAction();
+  const { showConfirm } = useMediaLibrary();
   const [edited, setEdited] = useState<Record<string, string>>({});
   const id = useId();
 
-  const save = (values: Record<string, string>) => run(async host => {
+  const save = (values: Record<string, string>, sent = Object.keys(values)) => run(async host => {
     applyPlugins(await host.setPluginSettings({ id: plugin.id, values }));
-    setEdited({});
+    // Only what was sent is forgotten; other unsaved fields stay as typed.
+    setEdited(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !sent.includes(key))));
     return 'Configurações salvas.';
   });
+
+  const erase = async (field: PluginInfo['settings'][number]) => {
+    if (await showConfirm('Apagar', `Apagar "${field.label}" de ${plugin.name}?`)) await save({ [field.key]: '' });
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // An empty secret field means "keep what is there".
     const secrets = new Set(plugin.settings.filter(field => field.secret).map(field => field.key));
-    void save(Object.fromEntries(Object.entries(edited).filter(([key, value]) => value || !secrets.has(key))));
+    void save(Object.fromEntries(Object.entries(edited).filter(([key, value]) => value || !secrets.has(key))), Object.keys(edited));
   };
 
   return (
@@ -138,7 +148,7 @@ function PluginSettings({ plugin }: { plugin: PluginInfo }) {
             {field.secret && filled && (
               <div>
                 <button type="button" className={styles.button} disabled={busy} aria-label={`Apagar ${field.label}`}
-                  onClick={() => void save({ [field.key]: '' })}>Apagar</button>
+                  onClick={() => void erase(field)}>Apagar</button>
               </div>
             )}
           </div>

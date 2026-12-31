@@ -60,6 +60,19 @@ export function normalizeAutocompleteData(data: unknown): { suggestions: string[
   return { suggestions, artists };
 }
 
+const UNKNOWN_ADDRESS = 'Este endereço não é reconhecido pelo plugin.';
+
+/** Makes a clickable card reachable with Tab; Enter or space clicks it. */
+const PRESSABLE = {
+  role: 'button',
+  tabIndex: 0,
+  onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    event.currentTarget.click();
+  },
+};
+
 export const SearchView: React.FC = () => {
   const { 
     tracks, 
@@ -112,6 +125,8 @@ export const SearchView: React.FC = () => {
     playlist?: { id: string; name: string; artist: string; coverUrl: string } | null;
   } | null>(null);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
+  // Suggestions are for text being typed: after a search or a choice they wait for the next keystroke.
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(true);
   const autocompleteRequestIdRef = useRef(0);
 
   // Debounced autocomplete search suggestion fetching
@@ -121,7 +136,7 @@ export const SearchView: React.FC = () => {
 
     const link = findLink(searchTerm);
     const { autocomplete, resolveLink, getCollection } = getOnlineServices();
-    if (searchMode !== 'online' || searchTerm.length < 2 || !(link ? resolveLink && getCollection : autocomplete)) {
+    if (suggestionsDismissed || searchMode !== 'online' || searchTerm.length < 2 || !(link ? resolveLink && getCollection : autocomplete)) {
       setAutocompleteData(null);
       return;
     }
@@ -157,7 +172,7 @@ export const SearchView: React.FC = () => {
     }, link ? 300 : 400);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [query, searchMode, online]);
+  }, [query, searchMode, online, suggestionsDismissed]);
 
   const [recent, updateRecent] = useAppSetting<string[]>('search.recent', []);
   const normalizedQuery = query.trim();
@@ -200,6 +215,7 @@ export const SearchView: React.FC = () => {
   };
 
   const handleYtSearchDirect = async (searchQuery: string) => {
+    setSuggestionsDismissed(true);
     if (!capabilities.search.songs) return;
     searchQuery = searchQuery.trim();
     if (!searchQuery) return;
@@ -217,6 +233,14 @@ export const SearchView: React.FC = () => {
 
     // A pasted address, with any text around it, opens what it points at.
     const address = findLink(searchQuery);
+    if (address && !resolveLink) {
+      searchRequestIdRef.current++;
+      setLastSearchQuery(searchQuery);
+      setYtResults(null);
+      setIsSearchingYt(false);
+      setSearchError(UNKNOWN_ADDRESS);
+      return;
+    }
     if (address && resolveLink) {
       const requestId = ++searchRequestIdRef.current;
       setLastSearchQuery(searchQuery);
@@ -228,7 +252,7 @@ export const SearchView: React.FC = () => {
         if (requestId !== searchRequestIdRef.current) return;
         if (link?.kind === 'collection') setView('playlist', { id: link.id, source: 'online' });
         else if (link?.kind === 'artist') void handleYtSelectArtist(link.id, '');
-        else setSearchError(link?.kind === 'unsupported' ? link.message : 'Este endereço não é reconhecido pelo plugin.');
+        else setSearchError(link?.kind === 'unsupported' ? link.message : UNKNOWN_ADDRESS);
       } catch (err) {
         if (requestId !== searchRequestIdRef.current) return;
         console.error('Failed to open the address:', err);
@@ -274,8 +298,16 @@ export const SearchView: React.FC = () => {
   };
 
   const handleYtSelectArtist = async (artistId: string, artistName: string) => {
+    setSuggestionsDismissed(true);
     const { getArtist } = online;
-    if (!getArtist) return;
+    if (!getArtist) {
+      // No artist pages in this plugin: its songs are looked for by name.
+      if (artistName) {
+        setQuery(artistName);
+        void handleYtSearchDirect(artistName);
+      } else setSearchError(UNKNOWN_ADDRESS);
+      return;
+    }
     setIsSearchingYt(true);
     if (artistName) setQuery(artistName);
     setYtResults(null);
@@ -300,6 +332,18 @@ export const SearchView: React.FC = () => {
     } finally {
       setIsSearchingYt(false);
     }
+  };
+
+  const openArtist = (artist: { artistId?: string | null; name: string }) => {
+    if (artist.artistId) void handleYtSelectArtist(artist.artistId, artist.name);
+    else {
+      setQuery(artist.name);
+      void handleYtSearchDirect(artist.name);
+    }
+  };
+
+  const openList = (view: 'album' | 'playlist', id: string, item: { name: string; thumbnails?: { url: string }[] }, artist: string) => {
+    setView(view, { id, name: item.name, artist, coverUrl: item.thumbnails?.at(-1)?.url ?? '', source: 'online' });
   };
 
   const handleDownload = async (item: any, autoPlay: boolean = false) => {
@@ -527,7 +571,7 @@ export const SearchView: React.FC = () => {
               type="text" 
               placeholder={online.resolveLink ? 'Pesquisar ou colar um endereço' : 'Pesquisar músicas'}
               value={query}
-              onChange={event => { if (!event.target.value) clearSearch(); else setQuery(event.target.value); }}
+              onChange={event => { setSuggestionsDismissed(false); if (!event.target.value) clearSearch(); else setQuery(event.target.value); }}
               onFocus={() => setShowAutocomplete(true)}
               onBlur={() => setTimeout(() => setShowAutocomplete(false), 250)}
               className={styles.searchInput}
@@ -566,6 +610,7 @@ export const SearchView: React.FC = () => {
                   <div 
                     onMouseDown={(e) => {
                       e.preventDefault();
+                      setSuggestionsDismissed(true);
                       if (autocompleteData.playlist) {
                         setView('playlist', {
                           id: autocompleteData.playlist.id,
@@ -691,6 +736,12 @@ export const SearchView: React.FC = () => {
 
       {!normalizedQuery && (
         <section className={styles.explore}>
+          {!capabilities.search.songs && (
+            <div role="note">
+              <p>Para buscar e baixar da internet, instale um plugin.</p>
+              <button type="button" className={styles.pluginsHint} onClick={() => setView('settings', { id: 'plugins' })}>Abrir Plugins</button>
+            </div>
+          )}
           {recent.length > 0 && (
             <>
               <div className={styles.recentHeader}>
@@ -851,10 +902,12 @@ export const SearchView: React.FC = () => {
                 <div className={styles.topResultContainer}>
                   <div className={styles.topResultLeft}>
                     <h3>Resultado principal</h3>
-                    <div className={styles.artistCardLarge} onClick={() => { if (topArtist.artistId) { handleYtSelectArtist(topArtist.artistId, topArtist.name); } else { setQuery(topArtist.name); handleYtSearchDirect(topArtist.name); } }} style={{ cursor: 'pointer' }}>
-                      <Cover src={topArtist.thumbnails?.at(-1)?.url} kind="artist" className={styles.artistArtLarge} />
-                      <h2>{topArtist.name}</h2>
-                      <p>Artista</p>
+                    <div className={styles.artistCardLarge} onClick={() => openArtist(topArtist)} style={{ cursor: 'pointer' }}>
+                      <div className={styles.artistCardMain} {...PRESSABLE}>
+                        <Cover src={topArtist.thumbnails?.at(-1)?.url} kind="artist" className={styles.artistArtLarge} />
+                        <h2>{topArtist.name}</h2>
+                        <p>Artista</p>
+                      </div>
                       {!inAppDownloads && <div className={styles.artistCardActions} onClick={(e) => e.stopPropagation()}>
                         <button className={styles.playBtnGreen} onClick={() => {
                           if (topTracks.length > 0) handleYtRowClick(topTracks[0]);
@@ -1066,7 +1119,7 @@ export const SearchView: React.FC = () => {
                 <div style={{ marginTop: '20px' }}>
                   <div className={inAppDownloads ? `${styles.gridCards} ${styles.appGrid}` : styles.gridCards}>
                     {artistsToShow.map((artist: any) => (
-                      <div key={artist.artistId} className={styles.card} onClick={() => { if (artist.artistId) { handleYtSelectArtist(artist.artistId, artist.name); } else { setQuery(artist.name); handleYtSearchDirect(artist.name); } }} style={{ cursor: 'pointer' }}>
+                      <div key={artist.artistId} className={styles.card} onClick={() => openArtist(artist)} {...PRESSABLE} style={{ cursor: 'pointer' }}>
                         <div className={styles.cardImgContainer} style={{ borderRadius: '50%' }}>
                           <Cover src={artist.thumbnails?.at(-1)?.url} alt={artist.name} kind="artist" className={styles.cardImg} />
                         </div>
@@ -1087,13 +1140,8 @@ export const SearchView: React.FC = () => {
                       <div 
                         key={album.albumId} 
                         className={styles.card} 
-                        onClick={() => setView('album', { 
-                          id: album.albumId, 
-                          name: album.name, 
-                          artist: album.artist?.name || 'Artista Desconhecido', 
-                          coverUrl: album.thumbnails && album.thumbnails.length > 0 ? album.thumbnails[album.thumbnails.length - 1].url : '',
-                          source: 'online'
-                        })} 
+                        onClick={() => openList('album', album.albumId, album, album.artist?.name || 'Artista Desconhecido')}
+                        {...PRESSABLE}
                         style={{ cursor: 'pointer' }}
                       >
                         <div className={styles.cardImgContainer}>
@@ -1116,13 +1164,8 @@ export const SearchView: React.FC = () => {
                       <div 
                         key={playlist.playlistId} 
                         className={styles.card} 
-                        onClick={() => setView('playlist', { 
-                          id: playlist.playlistId, 
-                          name: playlist.name, 
-                          artist: playlist.artist?.name || '', 
-                          coverUrl: playlist.thumbnails && playlist.thumbnails.length > 0 ? playlist.thumbnails[playlist.thumbnails.length - 1].url : '',
-                          source: 'online'
-                        })}
+                        onClick={() => openList('playlist', playlist.playlistId, playlist, playlist.artist?.name || '')}
+                        {...PRESSABLE}
                         style={{ cursor: 'pointer' }}
                       >
                         <div className={styles.cardImgContainer}>

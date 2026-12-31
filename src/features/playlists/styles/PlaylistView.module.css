@@ -93,6 +93,15 @@
   transform: scale(0.92);
 }
 
+.playCircleLg:disabled,
+.playCircleLg:disabled:hover,
+.playCircleLg:disabled:active {
+  opacity: 0.35;
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
 .syncPlaylistBtn {
   background: none;
   border: 1px solid #727272;

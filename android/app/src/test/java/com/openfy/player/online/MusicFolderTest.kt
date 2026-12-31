@@ -36,6 +36,21 @@ class MusicFolderTest {
     }
 
     @Test
+    fun aBackupKeepsWhatAPlaylistMisses() {
+        val song = JSONObject().put("id", "abc").put("name", "Falta").put("artist", "Grupo")
+            .put("duration", JSONObject.NULL).put("coverUrl", "https://img.example.com/a.jpg").put("extra", 1)
+        val bad = JSONObject().put("id", "../x").put("name", "Ruim").put("artist", "")
+        val list = JSONObject().put("id", "p").put("name", "Mix").put("trackIds", JSONArray())
+            .put("ytPlaylistId", "PL1").put("sourceTracks", JSONArray().put(song).put(bad))
+        val backup = JSONObject().put("version", 1).put("tracks", JSONArray()).put("playlists", JSONArray().put(list))
+        val kept = LibraryBackup.validate(backup, false).getJSONArray("playlists").getJSONObject(0).getJSONArray("sourceTracks")
+        assertEquals(1, kept.length())
+        assertEquals("Falta", kept.getJSONObject(0).getString("name"))
+        assertEquals("https://img.example.com/a.jpg", kept.getJSONObject(0).getString("coverUrl"))
+        assertFalse(kept.getJSONObject(0).has("extra"))
+    }
+
+    @Test
     fun validatesMoveRequests() {
         assertThrows(OnlineException::class.java) {
             Validation.moveItems(JSONArray().put(JSONObject().put("audioFile", "../x.m4a")))

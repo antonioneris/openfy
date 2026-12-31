@@ -122,6 +122,11 @@ export const PlaylistView: React.FC = () => {
       const latest = await getCollection(playlist.ytPlaylistId);
       const sources = toSourceTracks(latest.tracks, latest.thumbnails.at(-1)?.url);
       const known = new Set((playlist.sourceTracks ?? []).map(source => source.id));
+      // An emptied or swapped list is not taken without asking.
+      if (known.size > 0 && !sources.some(source => known.has(source.id)) && !await showConfirm(
+        'Sincronizar',
+        'A lista online mudou por completo. Substituir as músicas que faltam?',
+      )) return;
       const current = new Set(playlist.trackIds);
       const added = sources.filter(source => {
         if (known.has(source.id)) return false;
@@ -537,6 +542,13 @@ export const PlaylistView: React.FC = () => {
             {hasDates && <option value="recent">Adicionadas recentemente</option>}
           </select>
         </div>
+      )}
+
+      {!isOnline && !canDownload && missing.length > 0 && (
+        <button type="button" className={styles.syncPlaylistBtn} style={{ marginTop: 16 }}
+          onClick={() => setView('settings', { id: 'plugins' })}>
+          Abrir Plugins
+        </button>
       )}
 
       {/* Tracks Table */}

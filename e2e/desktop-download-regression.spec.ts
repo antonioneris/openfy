@@ -64,14 +64,16 @@ async function openOnlineSearch(page: Page) {
 test('search sends the query and the autocomplete request', async ({ page }) => {
   const input = await openOnlineSearch(page);
   await input.fill('  daft punk  ');
+  // Suggestions are asked while typing; after Enter nothing more is asked for.
+  await expect.poll(() => calls(page).then(list => list.length)).toBe(1);
   await input.press('Enter');
   await page.getByRole('button', { name: 'Músicas', exact: true }).click();
   await expect(page.getByText('YT Result 1')).toBeVisible();
   await page.waitForTimeout(800);
 
   expect(await calls(page)).toEqual([
-    ['search', { query: 'daft punk' }],
     ['suggest', { query: 'daft punk' }],
+    ['search', { query: 'daft punk' }],
   ]);
 });
 

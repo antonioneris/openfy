@@ -36,6 +36,8 @@ export const Sidebar: React.FC = () => {
   const completedCount = downloadQueue.filter(item => item.status === 'completed').length;
   const errorCount = downloadQueue.filter(item => item.status === 'error').length;
   const totalCount = downloadQueue.length;
+  // Without a plugin nothing moves, whatever each song was doing.
+  const waitingCount = canDownload ? 0 : totalCount - completedCount - errorCount;
   const percent = totalCount > 0 ? Math.round(((completedCount + errorCount) / totalCount) * 100) : 0;
   const activeScanStatus = libraryStatus.phase === 'refreshing' || libraryStatus.phase === 'scanning'
     ? libraryStatus
@@ -186,7 +188,16 @@ export const Sidebar: React.FC = () => {
         </div>
 
         {/* Download Queue Panel */}
-        {downloadQueue && downloadQueue.length > 0 && (
+        {waitingCount > 0 && (
+          <button type="button" className="download-queue-panel" onClick={() => setView('settings', { id: 'plugins' })}
+            style={{ margin: '12px 8px 4px 8px', padding: '10px 12px', backgroundColor: '#181818', borderRadius: '8px', border: '1px solid #282828', flexShrink: 0, textAlign: 'left', cursor: 'pointer', color: 'var(--text-base)', fontSize: '12px', fontWeight: 600 }}>
+            Esperando um plugin
+            <span style={{ display: 'block', marginTop: '2px', fontSize: '11px', fontWeight: 'normal', color: 'var(--text-subdued)' }}>
+              {waitingCount} {waitingCount === 1 ? 'música' : 'músicas'} · Abrir Plugins
+            </span>
+          </button>
+        )}
+        {waitingCount === 0 && downloadQueue && downloadQueue.length > 0 && (
           <div className="download-queue-panel" style={{
             margin: '12px 8px 4px 8px',
             padding: '10px 12px',
@@ -243,13 +254,6 @@ export const Sidebar: React.FC = () => {
               )}
             </div>
             
-            {!canDownload && pendingCount > 0 && (
-              <button type="button" onClick={() => setView('settings', { id: 'plugins' })}
-                style={{ display: 'block', background: 'none', border: 0, padding: '0 0 8px', color: 'var(--spotify-green)', fontSize: '11px', cursor: 'pointer', textAlign: 'left' }}>
-                Esperando um plugin. Abrir Plugins
-              </button>
-            )}
-
             {/* Progress bar */}
             <div style={{
               width: '100%',
