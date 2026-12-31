@@ -2,7 +2,7 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
-## [Não publicado]
+## [1.4.3] - 2026-12-31
 
 ### iPhone
 
