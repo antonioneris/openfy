@@ -8,9 +8,6 @@ import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
-import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
-import org.schabi.newpipe.extractor.exceptions.ParsingException
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 
 class ErrorsTest {
     private fun code(error: Throwable, bytes: Long = 0) = Errors.map(error, ErrorData(bytes = bytes)).code
@@ -26,12 +23,10 @@ class ErrorsTest {
     }
 
     @Test
-    fun mapsExtractorExceptions() {
-        assertEquals(ErrorCode.RATE_LIMITED, code(ReCaptchaException("429", "https://example.com")))
-        assertEquals(ErrorCode.UNAVAILABLE, code(AgeRestrictedContentException("age")))
-        assertEquals(ErrorCode.UNAVAILABLE, code(ParsingException("wrapped", AgeRestrictedContentException("age"))))
-        assertEquals(ErrorCode.EXTRACTOR_OUTDATED, code(ParsingException("missing field")))
-        assertEquals(ErrorCode.OFFLINE, code(ParsingException("wrapped", UnknownHostException("host"))))
+    fun mapsOtherFailures() {
+        assertEquals(ErrorCode.UNAVAILABLE, code(OnlineException(ErrorCode.UNAVAILABLE)))
+        assertEquals(ErrorCode.CANCELLED, code(RuntimeException(InterruptedException())))
+        assertEquals(ErrorCode.OFFLINE, code(RuntimeException("wrapped", UnknownHostException("host"))))
         assertEquals(ErrorCode.NO_SPACE, code(IOException("write failed: ENOSPC (No space left on device)")))
         assertEquals(ErrorCode.UNKNOWN, code(IllegalStateException("bug")))
     }

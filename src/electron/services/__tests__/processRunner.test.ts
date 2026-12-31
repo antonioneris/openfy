@@ -1,4 +1,4 @@
-import { getBinaryDownloads, runExecutable } from '../ytdlpService.cjs';
+import { getBinaryDownloads, runExecutable } from '../mediaTools.cjs';
 
 describe('external process runner', () => {
   it('passes arguments literally without invoking a shell', async () => {
@@ -15,7 +15,7 @@ describe('external process runner', () => {
   it('selects x64 Linux binaries for the private player dependencies', () => {
     const downloads = getBinaryDownloads('linux', 'x64');
 
-    expect(downloads.ytDlp).toContain('/yt-dlp_linux');
+    expect(Object.keys(downloads)).toEqual(['ffmpeg', 'ffprobe']);
     expect(downloads.ffmpeg).toContain('/ffmpeg-linux-x64.gz');
     expect(downloads.ffprobe).toContain('/ffprobe-linux-x64.gz');
   });

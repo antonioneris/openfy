@@ -93,6 +93,8 @@ class OpenFyOnlinePlugin : Plugin() {
 
     private val onLibrary: (Boolean) -> Unit = { liked -> if (liked) notifyListeners("libraryChanged", JSObject()) }
 
+    private val onPlugins: () -> Unit = { notifyListeners("pluginsChanged", pluginList()) }
+
     private val back = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (hasListeners("backPressed")) {
@@ -110,11 +112,10 @@ class OpenFyOnlinePlugin : Plugin() {
 
     override fun load() {
         activity.onBackPressedDispatcher.addCallback(activity, back)
-        // Runs after Capacitor's own plugins, which install the cookie jar.
-        NoYouTubeCookies.install()
         executor.execute {
             graph.jobListeners.add(onJob)
             graph.library.listeners.add(onLibrary)
+            graph.plugins.listeners.add(onPlugins)
             // Copies left by a closed app.
             folders.clearCache()
         }
@@ -124,7 +125,7 @@ class OpenFyOnlinePlugin : Plugin() {
     override fun handleOnResume() {
         super.handleOnResume()
         executor.execute {
-            if (graph.engine.queue.hasQueued()) DownloadService.start(context)
+            if (graph.engine.hasWork()) DownloadService.start(context)
         }
     }
 
@@ -136,9 +137,65 @@ class OpenFyOnlinePlugin : Plugin() {
         executor.execute {
             graph.jobListeners.remove(onJob)
             graph.library.listeners.remove(onLibrary)
+            graph.plugins.listeners.remove(onPlugins)
         }
         executor.shutdown()
         super.handleOnDestroy()
+    }
+
+    private fun pluginList(): JSObject = JSObject().put("plugins", graph.plugins.list())
+
+    @PluginMethod
+    fun listPlugins(call: PluginCall) = answer(call) { pluginList() }
+
+    @PluginMethod
+    fun previewPlugin(call: PluginCall) = answer(call) {
+        val data = call.data
+        val preview = when {
+            data.has("data") -> graph.plugins.previewData(data.opt("data") as? String ?: Validation.invalid("data"))
+            data.has("url") -> graph.plugins.previewUrl(Validation.link(data.opt("url") as? String))
+            else -> graph.plugins.previewUpdate(Validation.pluginId(data.opt("updateOf") as? String))
+        }
+        JSObject().put("preview", preview?.let { JSObject(it.toString()) } ?: JSONObject.NULL)
+    }
+
+    @PluginMethod
+    fun installPlugin(call: PluginCall) = answer(call) {
+        graph.plugins.install(call.data.opt("token") as? String ?: Validation.invalid("token"))
+        pluginList()
+    }
+
+    @PluginMethod
+    fun setPluginEnabled(call: PluginCall) = answer(call) {
+        val id = Validation.pluginId(call.data.opt("id") as? String)
+        graph.plugins.setEnabled(id, Validation.flag(call.data, "enabled"))
+        pluginList()
+    }
+
+    @PluginMethod
+    fun setPluginSettings(call: PluginCall) = answer(call) {
+        val id = Validation.pluginId(call.data.opt("id") as? String)
+        graph.plugins.setSettings(id, call.data.optJSONObject("values") ?: Validation.invalid("values"))
+        pluginList()
+    }
+
+    @PluginMethod
+    fun removePlugin(call: PluginCall) = answer(call) {
+        graph.plugins.remove(Validation.pluginId(call.data.opt("id") as? String))
+        pluginList()
+    }
+
+    @PluginMethod
+    fun resolveLink(call: PluginCall) = answer(call) {
+        JSObject(graph.catalog.link(call.getString("url")).toString())
+    }
+
+    @PluginMethod
+    fun suggest(call: PluginCall) = answer(call) {
+        val found = graph.catalog.suggest(call.getString("query"))
+        JSObject()
+            .put("suggestions", JSArray().also { list -> found.suggestions.forEach { list.put(it) } })
+            .put("artists", array(found.artists) { toJson(it) })
     }
 
     @PluginMethod
@@ -171,6 +228,7 @@ class OpenFyOnlinePlugin : Plugin() {
             .put("playlistId", page.playlistId)
             .put("name", page.name)
             .put("artist", artistRef(page.artistId, page.artistName))
+            .put("year", page.year ?: JSONObject.NULL)
             .put("thumbnails", thumbnails(page.thumbnails))
             .put("tracks", array(page.tracks) { toJson(it) })
             .put("skipped", page.skipped)
@@ -211,7 +269,7 @@ class OpenFyOnlinePlugin : Plugin() {
     }
 
     private fun startDownloads(call: PluginCall) {
-        if (graph.engine.queue.hasQueued()) DownloadService.start(context)
+        if (graph.engine.hasWork()) DownloadService.start(context)
         call.resolve()
     }
 
@@ -508,7 +566,6 @@ class OpenFyOnlinePlugin : Plugin() {
         try {
             worker.execute {
                 val result = try {
-                    NoYouTubeCookies.install()
                     block()
                 } catch (error: Throwable) {
                     reject(call, Errors.map(error))
@@ -550,7 +607,8 @@ class OpenFyOnlinePlugin : Plugin() {
         .put("videoId", song.videoId)
         .put("name", song.name)
         .put("artist", artistRef(song.artistId, song.artistName))
-        .put("album", JSONObject.NULL)
+        .put("album", if (song.albumName.isEmpty()) JSONObject.NULL
+            else JSObject().put("albumId", "").put("name", song.albumName))
         .put("duration", song.duration ?: JSONObject.NULL)
         .put("thumbnails", thumbnails(song.thumbnails))
 

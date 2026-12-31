@@ -21,30 +21,27 @@ class CarOnlineTest {
     val folder = TemporaryFolder()
 
     private val album = "OLAK5uy_abcdefghijklmnop"
-    private val songs = List(3) { SongResult("video00000$it", "Canção $it", null, "Bia", 100, emptyList()) }
+    private val songs = MutableList(3) { SongResult("video00000$it", "Canção $it", null, "Bia", 100, emptyList()) }
     private var failure: Exception? = null
     private var searches = 0
     private var hold: CountDownLatch? = null
     private val executor = Executors.newCachedThreadPool()
 
-    private val source = object : OnlineSource {
-        override fun searchSongs(query: String): List<SongResult> {
+    private var audioPlugin = true
+
+    private val source = object : FakeSource() {
+        override fun hasAudio() = audioPlugin
+        override fun search(query: String): SearchResults {
             searches++
             hold?.await()
             failure?.let { throw it }
-            return songs
+            val record = CollectionResult(album, "Disco", null, "Bia", emptyList())
+            return SearchResults(songs, emptyList(), listOf(record), emptyList(), emptyList())
         }
-        override fun searchArtists(query: String): List<ArtistResult> = failure?.let { throw it } ?: emptyList()
-        override fun searchAlbums(query: String): List<CollectionResult> =
-            failure?.let { throw it } ?: listOf(CollectionResult(album, "Disco", null, "Bia", emptyList()))
-        override fun searchPlaylists(query: String): List<CollectionResult> = failure?.let { throw it } ?: emptyList()
-        override fun artistHeader(artistId: String) = ArtistHeader("", emptyList())
-        override fun collection(playlistId: String, limit: Int, isCancelled: () -> Boolean): CollectionPage {
+        override fun collection(playlistId: String, isCancelled: () -> Boolean): CollectionPage {
             failure?.let { throw it }
             return CollectionPage("ALBUM", playlistId, "Disco", null, "Bia", emptyList(), songs, 0, false)
         }
-        override fun resolveAudio(videoId: String) = throw UnsupportedOperationException()
-        override fun streamUserAgent() = "test"
     }
 
     private lateinit var queue: DownloadQueue
@@ -56,7 +53,7 @@ class CarOnlineTest {
     fun open() {
         queue = DownloadQueue(File(folder.root, "queue.json")) { online.onJob() }
         library = CarLibrary(folder.root) { queue.list() }
-        online = CarOnline(Catalog(source, executor), queue, AudioStore(File(folder.root, "audio")), library,
+        online = CarOnline(Catalog(source), queue, AudioStore(File(folder.root, "audio")), library,
             executor, { started.add(Unit) }, searchTimeoutMs = 300, playTimeoutMs = 5000)
     }
 
@@ -195,5 +192,33 @@ class CarOnlineTest {
         assertEquals("Um", run.request.title)
         queue.complete(run, result(VIDEO_ID))
         assertEquals("$VIDEO_ID.m4a", waiting.get(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun withoutAPluginTheCarKnowsOnlyTheLibrary() {
+        val nodes = online.nodes("bia")
+        audioPlugin = false
+        online.forget()
+
+        assertTrue(online.nodes("bia").isEmpty())
+        assertNull(online.voice("bia"))
+        assertEquals(emptyList<CarNode>(), online.children(nodes[3].id))
+        assertEquals(false, online.download(nodes[1].id))
+        // A song left in the queue says why, and nothing is queued for it.
+        try {
+            online.audio("video000000")
+            fail()
+        } catch (error: OnlinePlayException) {
+            assertEquals(ErrorCode.NO_PLUGIN, error.code)
+        }
+        assertTrue(queue.list().isEmpty())
+    }
+
+    @Test
+    fun theCoverAddressGoesAsThePluginSentIt() {
+        val url = "https://images.example.com/a=w60-h60"
+        songs[0] = songs[0].copy(thumbnails = listOf(Thumbnail(url, 60, 60)))
+        online.nodes("bia")
+        assertEquals(url, online.coverUrl("video000000"))
     }
 }

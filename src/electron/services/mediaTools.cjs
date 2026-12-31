@@ -6,6 +6,7 @@ const { pipeline } = require('stream/promises');
 const { execFile } = require('child_process');
 const { dialog } = require('electron');
 const state = require('../utils/state.cjs');
+const { follow } = require('../plugins/network.cjs');
 
 const FFMPEG_RELEASE = 'b6.1.1';
 let dependenciesPromise = null;
@@ -18,16 +19,6 @@ function initPaths(userDataPath) {
   state.localFfprobePath = process.platform === 'win32' 
     ? path.join(state.localBinDir, 'ffprobe.exe') 
     : path.join(state.localBinDir, 'ffprobe');
-  state.localYtdlpPath = process.platform === 'win32' 
-    ? path.join(state.localBinDir, 'yt-dlp.exe') 
-    : path.join(state.localBinDir, 'yt-dlp');
-}
-
-function getYtdlpExecutable() {
-  if (state.localYtdlpPath && fs.existsSync(state.localYtdlpPath)) {
-    return state.localYtdlpPath;
-  }
-  throw new Error('O binario privado do yt-dlp ainda nao esta disponivel. Reinicie o aplicativo conectado a internet.');
 }
 
 function getFfmpegExecutable() {
@@ -44,9 +35,6 @@ function isDependencyAvailable(cmd) {
       state.localFfprobePath && fs.existsSync(state.localFfprobePath)
     ));
   }
-  if (cmd === 'yt-dlp') {
-    return Promise.resolve(Boolean(state.localYtdlpPath && fs.existsSync(state.localYtdlpPath)));
-  }
   return Promise.resolve(false);
 }
 
@@ -56,20 +44,13 @@ function getBinaryDownloads(platform = process.platform, arch = process.arch) {
     linux: { x64: 'x64', arm64: 'arm64', arm: 'armhf', ia32: 'ia32' },
     win32: { x64: 'x64', ia32: 'ia32' }
   };
-  const ytDlpAssets = {
-    darwin: { x64: 'yt-dlp_macos', arm64: 'yt-dlp_macos' },
-    linux: { x64: 'yt-dlp_linux', arm64: 'yt-dlp_linux_aarch64' },
-    win32: { x64: 'yt-dlp.exe', arm64: 'yt-dlp_arm64.exe', ia32: 'yt-dlp_x86.exe' }
-  };
   const ffmpegArch = ffmpegArchitectures[platform]?.[arch];
-  const ytDlpAsset = ytDlpAssets[platform]?.[arch];
-  if (!ffmpegArch || !ytDlpAsset) {
+  if (!ffmpegArch) {
     throw new Error(`Sistema nao suportado para download automatico: ${platform}/${arch}`);
   }
   const ffmpegPlatform = platform === 'win32' ? 'win32' : platform;
   const base = `https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_RELEASE}`;
   return {
-    ytDlp: `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${ytDlpAsset}`,
     ffmpeg: `${base}/ffmpeg-${ffmpegPlatform}-${ffmpegArch}.gz`,
     ffprobe: `${base}/ffprobe-${ffmpegPlatform}-${ffmpegArch}.gz`
   };
@@ -123,39 +104,31 @@ async function downloadBinary(url, destination, options) {
   }
 }
 
-async function downloadDependencies(win, downloadFfmpeg, downloadYtdlp) {
+async function downloadDependencies(win) {
   if (!fs.existsSync(state.localBinDir)) {
     fs.mkdirSync(state.localBinDir, { recursive: true });
   }
 
   if (win) dialog.showMessageBox(win, {
     type: 'info',
-    title: 'Baixando Dependências',
-    message: 'O download das dependências começou em segundo plano.',
+    title: 'Baixando o FFmpeg',
+    message: 'O download do FFmpeg começou em segundo plano.',
     detail: 'Isso pode levar alguns minutos dependendo da sua conexão de internet. Você receberá um aviso assim que terminar.',
     buttons: ['OK']
   });
 
   try {
     const downloads = getBinaryDownloads();
-    if (downloadYtdlp) {
-      console.log('[Deps] Downloading yt-dlp...');
-      await downloadBinary(downloads.ytDlp, state.localYtdlpPath);
-      console.log('[Deps] yt-dlp downloaded successfully.');
-    }
-
-    if (downloadFfmpeg) {
-      console.log('[Deps] Downloading FFmpeg...');
-      await downloadBinary(downloads.ffmpeg, state.localFfmpegPath, { gunzip: true });
-      await downloadBinary(downloads.ffprobe, state.localFfprobePath, { gunzip: true });
-      console.log('[Deps] FFmpeg and FFprobe downloaded successfully.');
-    }
+    console.log('[Deps] Downloading FFmpeg...');
+    await downloadBinary(downloads.ffmpeg, state.localFfmpegPath, { gunzip: true });
+    await downloadBinary(downloads.ffprobe, state.localFfprobePath, { gunzip: true });
+    console.log('[Deps] FFmpeg and FFprobe downloaded successfully.');
 
     if (win) await dialog.showMessageBox(win, {
       type: 'info',
       title: 'Sucesso',
-      message: 'Os componentes do player foram preparados com sucesso!',
-      detail: 'Os binários privados estão prontos. Nenhuma instalação no sistema foi feita.',
+      message: 'O FFmpeg foi preparado com sucesso!',
+      detail: 'Ele fica na pasta do aplicativo. Nenhuma instalação no sistema foi feita.',
       buttons: ['OK']
     });
 
@@ -164,7 +137,7 @@ async function downloadDependencies(win, downloadFfmpeg, downloadYtdlp) {
     if (win) await dialog.showMessageBox(win, {
       type: 'error',
       title: 'Erro no Download',
-      message: 'Não foi possível baixar as dependências automaticamente.',
+      message: 'Não foi possível baixar o FFmpeg automaticamente.',
       detail: `Erro: ${err.message}\n\nVerifique sua conexão e abra o aplicativo novamente. Nenhuma instalação manual é necessária.`,
       buttons: ['OK']
     });
@@ -182,21 +155,13 @@ async function checkAndPromptDependencies(win) {
 }
 
 async function ensureDependencies(win) {
-  const hasFfmpeg = await isDependencyAvailable('ffmpeg');
-  const hasYtdlp = await isDependencyAvailable('yt-dlp');
-
-  if (hasFfmpeg && hasYtdlp) {
+  if (await isDependencyAvailable('ffmpeg')) {
     console.log(`[Deps] Private binaries ready at ${state.localBinDir}.`);
     return;
   }
 
-  const missing = [];
-  if (!hasFfmpeg) missing.push('FFmpeg');
-  if (!hasYtdlp) missing.push('yt-dlp');
-
-  console.log(`[Deps] Missing dependencies: ${missing.join(', ')}`);
-
-  await downloadDependencies(win, !hasFfmpeg, !hasYtdlp);
+  console.log('[Deps] Missing dependency: FFmpeg');
+  await downloadDependencies(win);
 }
 
 function runExecutable(executable, args, options = {}) {
@@ -216,10 +181,6 @@ function runExecutable(executable, args, options = {}) {
   });
 }
 
-function runYtdlp(args, options) {
-  return runExecutable(getYtdlpExecutable(), args, options);
-}
-
 function runFfmpeg(args, options) {
   return runExecutable(getFfmpegExecutable(), args, options);
 }
@@ -228,25 +189,15 @@ function sanitizeFilename(name) {
   return name.replace(/[\\/*?:"<>|]/g, "");
 }
 
-function downloadImage(url, dest) {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
-    https.get(url, (response) => {
-      if (response.statusCode !== 200) {
-        reject(new Error(`Failed to download image: ${response.statusCode}`));
-        return;
-      }
-      response.pipe(file);
-      file.on('finish', () => {
-        file.close(resolve);
-      });
-    }).on('error', (err) => {
-      fs.unlink(dest, () => reject(err));
-    });
-  });
+/** Covers come from any public https server, with a name and not an address. */
+async function downloadImage(url, dest) {
+  if (typeof url !== 'string' || url.length > 2048) throw new TypeError('URL da capa inválida.');
+  const sent = await follow(url, {});
+  if (sent.response.status !== 200) throw new Error(`Failed to download image: ${sent.response.status}`);
+  await fs.promises.writeFile(dest, await sent.read(5 * 1024 * 1024));
 }
 
-// Clean track title and artist name of typical YouTube/music video clutter and separators
+// Clean track title and artist name of typical video clutter and separators
 function parseVideoTitleAndArtist(title, artistName) {
   if (!title || typeof title !== 'string') {
     return { title: '', artist: artistName || 'Artista Desconhecido' };
@@ -347,7 +298,7 @@ function fetchLrcLyrics(title, artist, album, duration) {
 
     const options = {
       headers: {
-        'User-Agent': 'OpenFy/1.0 (https://github.com/antonioneris/cloneSpotfy)'
+        'User-Agent': 'OpenFy/1.0 (https://github.com/antonioneris/openfy)'
       }
     };
 
@@ -454,7 +405,6 @@ function fetchLrcLyrics(title, artist, album, duration) {
 
 module.exports = {
   initPaths,
-  getYtdlpExecutable,
   getFfmpegExecutable,
   getBinaryDownloads,
   isDependencyAvailable,
@@ -462,7 +412,6 @@ module.exports = {
   downloadDependencies,
   checkAndPromptDependencies,
   runExecutable,
-  runYtdlp,
   runFfmpeg,
   sanitizeFilename,
   downloadImage,

@@ -36,7 +36,7 @@ class AudioStore(private val directory: File, private val folder: MusicFolder? =
     private fun metaFor(name: String): File = File(directory, "$name.meta")
 
     private fun containerOf(name: String): Container =
-        if (name.endsWith(".webm")) Container.WEBM else Container.M4A
+        Container.entries.find { name.endsWith(".${it.extension}") } ?: Container.M4A
 
     fun find(name: String): AudioFile? {
         val file = resolve(name)
@@ -59,12 +59,17 @@ class AudioStore(private val directory: File, private val folder: MusicFolder? =
         find(name) ?: throw OnlineException(ErrorCode.NOT_FOUND)
 
     fun findDownload(videoId: String, allowWebm: Boolean): Download? {
-        val containers = if (allowWebm) listOf(Container.M4A, Container.WEBM) else listOf(Container.M4A)
+        // New downloads are never WebM; the old ones only play where Opus does.
+        val containers = Container.entries.filter { allowWebm || it != Container.WEBM }
         for (container in containers) {
             val name = nameFor(videoId, container)
             val file = find(name) ?: continue
             val meta = readMeta(name)
-            val defaultItag = if (container == Container.M4A) 140 else 251
+            val defaultItag = when (container) {
+                Container.M4A -> 140
+                Container.WEBM -> 251
+                Container.MP3 -> 0
+            }
             return Download(
                 videoId,
                 file,
@@ -110,7 +115,7 @@ class AudioStore(private val directory: File, private val folder: MusicFolder? =
 
     /** Removes the partial files of one video, when nothing is writing them. */
     fun removeParts(videoId: String) {
-        for (container in Container.values()) partFor(nameFor(videoId, container)).delete()
+        for (container in Container.entries) partFor(nameFor(videoId, container)).delete()
     }
 
     /** Removes partial files left by a closed app, except those being written now. */

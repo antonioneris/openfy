@@ -7,6 +7,7 @@
  * sends stream URLs, paths or file names it made up.
  */
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type { PluginHost, PluginLink, PluginList } from '../../plugins/types';
 
 export const NATIVE_PLUGIN_NAME = 'OpenFyOnline';
 
@@ -21,6 +22,7 @@ export type NativeErrorCode =
   | 'INVALID_INPUT'
   | 'UNSUPPORTED_FORMAT'
   | 'NOT_FOUND' // the audio file is not on the device
+  | 'NO_PLUGIN' // no plugin is on, or it does not do this
   | 'UNKNOWN';
 
 /** Facts about a failed download, without URLs, so a failure can be reported. */
@@ -52,7 +54,7 @@ export interface NativeSong {
   videoId: string;
   name: string;
   artist: { artistId: string | null; name: string };
-  /** The extractor does not report the album in song searches. */
+  /** albumId is empty when only the name is known. */
   album: { albumId: string; name: string } | null;
   /** Seconds. */
   duration: number | null;
@@ -118,7 +120,8 @@ export interface NativeCollectionPage {
   name: string;
   artist: { artistId: string | null; name: string };
   thumbnails: NativeThumbnail[];
-  /** In the original order, each video once. */
+  year: number | null;
+  /** In the original order, each song once. */
   tracks: NativeSong[];
   /** Entries left out: removed, private or repeated. */
   skipped: number;
@@ -149,7 +152,7 @@ export interface NativeDownloadRequest {
   album: string;
   /** Who the album belongs to, when known. */
   albumArtist?: string;
-  /** https cover on a Google image host, or empty. */
+  /** https cover, or empty. */
   coverUrl: string;
   /** Seconds. */
   duration: number | null;
@@ -379,7 +382,11 @@ export interface NativeLibraryChange {
   at: number;
 }
 
-export interface OpenFyOnlinePlugin {
+export interface OpenFyOnlinePlugin extends PluginHost {
+  addListener(event: 'pluginsChanged', listener: (list: PluginList) => void): Promise<PluginListenerHandle>;
+  /** null when the plugin does not know the address. */
+  resolveLink(options: { url: string }): Promise<{ link: PluginLink | null }>;
+  suggest(options: { query: string }): Promise<{ suggestions: string[]; artists: NativeArtist[] }>;
   search(options: { query: string }): Promise<NativeSearchResult>;
   getArtist(options: { artistId: string }): Promise<NativeArtistPage>;
 

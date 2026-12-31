@@ -19,14 +19,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return null;
     }
   },
-  searchYouTubeMusic: (query) => ipcRenderer.invoke('yt-search', query),
-  downloadSong: (options) => ipcRenderer.invoke('yt-download', options),
-  getAlbumTracks: (albumId) => ipcRenderer.invoke('yt-get-album-tracks', albumId),
-  getYtArtistDetails: (artistId) => ipcRenderer.invoke('yt-get-artist-details', artistId),
-  getPlaylistTracks: (playlistId) => ipcRenderer.invoke('yt-get-playlist-tracks', playlistId),
-  getPlaylistDetails: (playlistId) => ipcRenderer.invoke('yt-get-playlist-details', playlistId),
-  getSearchAutocomplete: (query) => ipcRenderer.invoke('yt-search-autocomplete', query),
-  resolveSpotifyUrl: (url, credentials) => ipcRenderer.invoke('resolve-spotify-url', url, credentials),
+  plugins: {
+    listPlugins: () => ipcRenderer.invoke('plugins:list'),
+    previewPlugin: (source) => ipcRenderer.invoke('plugins:preview', source),
+    installPlugin: (options) => ipcRenderer.invoke('plugins:install', options),
+    setPluginEnabled: (options) => ipcRenderer.invoke('plugins:enable', options),
+    setPluginSettings: (options) => ipcRenderer.invoke('plugins:settings', options),
+    removePlugin: (options) => ipcRenderer.invoke('plugins:remove', options),
+    call: (kind, args) => ipcRenderer.invoke('plugins:call', kind, args),
+    onChanged: (callback) => {
+      const listener = (event, list) => callback(list);
+      ipcRenderer.on('plugins:changed', listener);
+      return () => ipcRenderer.removeListener('plugins:changed', listener);
+    }
+  },
+  downloadSong: (options) => ipcRenderer.invoke('download-song', options),
   selectFolder: () => ipcRenderer.invoke('select-folder'),
   authorizeFolder: (dirPath) => ipcRenderer.invoke('authorize-folder', dirPath),
   readDirectory: (dirPath, scanId) => ipcRenderer.invoke('read-directory', dirPath, scanId),
@@ -45,12 +52,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   castScan: () => ipcRenderer.invoke('cast-scan'),
   castToDevice: (device) => ipcRenderer.invoke('cast-to-device', device),
   castStop: (device) => ipcRenderer.invoke('cast-stop', device),
-  ytResolveId: (options) => ipcRenderer.invoke('yt-resolve-id', options),
-  ytDownloadTempAudio: (options) => ipcRenderer.invoke('yt-download-temp-audio', options),
-  ytDownloadTempCover: (options) => ipcRenderer.invoke('yt-download-temp-cover', options),
-  ytPackageAudio: (options) => ipcRenderer.invoke('yt-package-audio', options),
-  ytFetchSaveLyrics: (options) => ipcRenderer.invoke('yt-fetch-save-lyrics', options),
-  ytCleanupTempFiles: (options) => ipcRenderer.invoke('yt-cleanup-temp-files', options),
+  ytDownloadTempAudio: (options) => ipcRenderer.invoke('download-temp-audio', options),
+  ytDownloadTempCover: (options) => ipcRenderer.invoke('download-temp-cover', options),
+  ytPackageAudio: (options) => ipcRenderer.invoke('download-package-audio', options),
+  ytFetchSaveLyrics: (options) => ipcRenderer.invoke('download-fetch-save-lyrics', options),
+  ytCleanupTempFiles: (options) => ipcRenderer.invoke('download-cleanup-temp-files', options),
   onCastPlaybackChanged: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('cast-playback-changed', listener);

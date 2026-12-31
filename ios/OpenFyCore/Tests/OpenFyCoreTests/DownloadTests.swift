@@ -27,7 +27,7 @@ final class DownloaderTests: TemporaryTests {
             if request.url!.path == "/1" && request.value(forHTTPHeaderField: "Range") != "bytes=0-999" { return (403, [:], Data()) }
             return FakeHTTP.range(request, of: self.file)
         }
-        _ = try await download(http) { asked += 1; return audio("https://r.googlevideo.com/\(asked)") }
+        _ = try await download(http) { asked += 1; return audio("https://r.media.example.com/\(asked)") }
         XCTAssertEqual(try Data(contentsOf: path("\(id).m4a")), file)
         XCTAssertEqual(http.requests.last?.value(forHTTPHeaderField: "Range"), "bytes=2000-2499")
         XCTAssertEqual(asked, 2)
@@ -70,7 +70,7 @@ final class DownloaderTests: TemporaryTests {
             if request.url!.path == "/2" && range != "bytes=1000-1999" { return (403, [:], Data()) }
             return FakeHTTP.range(request, of: self.file)
         }
-        _ = try await download(http) { asked += 1; return audio("https://r.googlevideo.com/\(asked)") }
+        _ = try await download(http) { asked += 1; return audio("https://r.media.example.com/\(asked)") }
         XCTAssertEqual(try Data(contentsOf: path("\(id).m4a")), file)
         XCTAssertEqual(asked, 3)
     }
@@ -86,6 +86,12 @@ final class DownloaderTests: TemporaryTests {
             await assertCode(code) { try await self.download(FakeHTTP { _ in answer }) }
             assertNothingLeft()
         }
+    }
+
+    func testAPieceTooLargeToHoldIsRefused() async {
+        let whole = Data(count: PluginNet.maxResponse + 1)
+        await assertCode(.interrupted) { try await self.download(FakeHTTP { _ in (200, [:], whole) }) }
+        assertNothingLeft()
     }
 
     func testOffline() async {
@@ -106,13 +112,12 @@ final class DownloaderTests: TemporaryTests {
         assertNothingLeft()
     }
 
-    func testCoversComeLarge() async throws {
+    func testCovers() async throws {
         let http = FakeHTTP { _ in (200, ["Content-Type": "image/jpeg; x"], Data([1])) }
         let covers = CoverStore(directory: path("covers"), http: http)
         let name = await covers.fetch(id, "https://yt3.googleusercontent.com/abc=w120-h120-l90-rj")
         XCTAssertEqual(name, "\(id).jpg")
-        XCTAssertEqual(http.requests[0].url!.absoluteString, "https://yt3.googleusercontent.com/abc=w544-h544-l90-rj")
-        XCTAssertEqual(CoverStore.large("https://i.ytimg.com/vi/x/hqdefault.jpg"), "https://i.ytimg.com/vi/x/hqdefault.jpg")
+        XCTAssertEqual(http.requests[0].url!.absoluteString, "https://yt3.googleusercontent.com/abc=w120-h120-l90-rj")
         http.answer = { _ in (200, ["Content-Type": "text/html"], Data([1])) }
         let page = await covers.fetch(id, "https://yt3.googleusercontent.com/abc")
         XCTAssertNil(page)
@@ -147,7 +152,7 @@ final class QueueTests: TemporaryTests {
 
     func testSurvivesClosing() throws {
         let first = queue()
-        let collection = DownloadCollection(collectionId: Rows.playlist, type: "PLAYLIST", name: "L", artist: "", coverUrl: "", videoIds: [videoId(1)])
+        let collection = DownloadCollection(collectionId: "PL0123456789abcdef", type: "PLAYLIST", name: "L", artist: "", coverUrl: "", videoIds: [videoId(1)])
         try first.enqueue((1...3).map { request(videoId($0)) }, collection)
         let run = first.next()!
         XCTAssertTrue(first.complete(run, result))
@@ -156,7 +161,7 @@ final class QueueTests: TemporaryTests {
         XCTAssertEqual(states(second), ["1done", "2queued", "3queued"])
         XCTAssertEqual(second.snapshot.collections, [collection])
         XCTAssertEqual(try second.acknowledge([videoId(1), videoId(2)]), [videoId(1)])
-        try second.acknowledgeCollections([Rows.playlist, "other"])
+        try second.acknowledgeCollections(["PL0123456789abcdef", "other"])
         XCTAssertEqual(states(queue()), ["2queued", "3queued"])
         XCTAssertEqual(queue().snapshot.collections, [])
     }

@@ -19,14 +19,3 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
-
-## NewPipeExtractor. Not used while minifyEnabled is false; kept for when it is turned on.
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.classfile.ClassFileWriter
--dontwarn org.mozilla.javascript.tools.**
--keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
--keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
-    <fields>;
-}
--dontwarn javax.script.**
--dontwarn jdk.dynalink.**

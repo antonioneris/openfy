@@ -26,7 +26,7 @@ protocol AudioOutput: AnyObject {
 }
 
 /// AVAudioEngine, because it has an equalizer and reads the right duration of the
-/// songs downloaded: AVPlayer takes YouTube's M4A for twice as long. Main thread only.
+/// songs downloaded: AVPlayer takes some M4A for twice as long. Main thread only.
 final class EngineOutput: AudioOutput {
     static let bands: [Float] = [60, 170, 310, 600, 1000, 3000, 6000, 12000]
     private let engine: AVAudioEngine

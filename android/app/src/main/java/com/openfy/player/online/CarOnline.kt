@@ -15,7 +15,7 @@ import java.util.concurrent.TimeoutException
  */
 class OnlinePlayException(val code: ErrorCode) : FileNotFoundException(code.message)
 
-/** Search, albums and playlists of YouTube Music in the car, and songs played while they download. */
+/** Search, albums and playlists of the plugin in the car, and songs played while they download. */
 class CarOnline(
     private val catalog: Catalog,
     private val queue: DownloadQueue,
@@ -43,10 +43,17 @@ class CarOnline(
         changed.notifyAll()
     }
 
+    /** The plugin changed: what the old one found is not offered again. */
+    fun forget() {
+        synchronized(searches) { searches.clear() }
+        synchronized(pages) { pages.clear() }
+    }
+
     /** Results for the query, or null when there are none in time; blocks. */
     fun search(query: String): SearchResults? {
         val key = query.trim()
-        if (key.isEmpty() || key.length > 200) return null
+        // Without a way to play them, the car shows only the library.
+        if (key.isEmpty() || key.length > 200 || !catalog.hasAudio()) return null
         val future = synchronized(searches) {
             searches.getOrPut(key) { CompletableFuture.supplyAsync({ catalog.search(key) }, executor) }
         }
@@ -70,9 +77,10 @@ class CarOnline(
     /** null when the id is not one of these; throws OnlineException without a connection. */
     fun children(id: String): List<CarNode>? {
         val listId = listIdOf(id) ?: return null
+        if (!catalog.hasAudio()) return emptyList()
         val page = page(listId)
         val all = CarNode(ALL + listId, "Tocar tudo", "${page.tracks.size} músicas", playable = true,
-            icon = "car_play", action = action(page))
+            icon = "car_play", action = offered(action(page)))
         return listOf(all) + page.tracks.map { song(it, listId) }
     }
 
@@ -112,6 +120,7 @@ class CarOnline(
 
     /** Queues the song, or the whole album or playlist, for download; false for an unknown id. */
     fun download(id: String): Boolean {
+        if (!catalog.hasAudio()) return false
         val listId = listIdOf(id) ?: if (id.startsWith(ALL)) Validation.playlistId(id.removePrefix(ALL)) else null
         if (listId == null) {
             val request = split(id)?.let { (_, videoId) -> synchronized(requests) { requests[videoId] } } ?: return false
@@ -146,6 +155,7 @@ class CarOnline(
     fun audio(videoId: String): String {
         library.current().byVideo[videoId]?.audioFile?.let { if (store.find(it) != null) return it }
         val request = synchronized(requests) { requests[videoId] } ?: throw OnlinePlayException(ErrorCode.NOT_FOUND)
+        if (!catalog.hasAudio()) throw OnlinePlayException(ErrorCode.NO_PLUGIN)
         try {
             queue.prefer(videoId)
             queue.enqueue(listOf(request))
@@ -163,7 +173,7 @@ class CarOnline(
                     return job.result?.file?.audioFile ?: throw OnlinePlayException(ErrorCode.NOT_FOUND)
                 }
                 if (job.state == JobState.FAILED) throw OnlinePlayException(job.error?.code ?: ErrorCode.UNKNOWN)
-                // Waiting for a connection or for YouTube's limit to pass takes too long in a car.
+                // Waiting for a connection or for the service's limit to pass takes too long in a car.
                 val wait = if (job.state == JobState.QUEUED) queue.readyIn(videoId) else 0
                 if (wait > 15_000) throw OnlinePlayException(job.error?.code ?: ErrorCode.RATE_LIMITED)
                 if (System.nanoTime() > deadline) throw OnlinePlayException(ErrorCode.INTERRUPTED)
@@ -194,7 +204,8 @@ class CarOnline(
     }
 
     private fun request(song: SongResult, album: String, owner: String = "") = DownloadRequest(
-        song.videoId, song.name, song.artistName, album, cover(song.thumbnails), song.duration, true, owner
+        song.videoId, song.name, song.artistName, album.ifEmpty { song.albumName }, cover(song.thumbnails),
+        song.duration, true, owner
     )
 
     private fun cover(items: List<Thumbnail>) = items.lastOrNull()?.url?.takeIf(Validation::isImageUrl).orEmpty()
@@ -213,17 +224,21 @@ class CarOnline(
 
     private fun song(request: DownloadRequest, place: String) = CarNode(
         "$SONG$place|${request.videoId}", request.title, request.artist, playable = true,
-        coverUrl = request.coverUrl, action = action(request.videoId)
+        coverUrl = request.coverUrl, action = offered(action(request.videoId))
     )
 
     private fun list(value: CollectionResult, kind: String): CarNode {
         val page = synchronized(pages) { pages[value.playlistId] }
-        val action = page?.let(::action)
-            ?: if (queue.collections().any { it.collectionId == value.playlistId }) CarAction.DOWNLOADING else CarAction.DOWNLOAD
+        val action = offered(page?.let(::action)
+            ?: if (queue.collections().any { it.collectionId == value.playlistId }) CarAction.DOWNLOADING else CarAction.DOWNLOAD)
         val subtitle = listOf(kind, value.artistName).filter { it.isNotEmpty() }.joinToString(" • ")
         return CarNode(LIST + value.playlistId, value.name, subtitle, browsable = true,
             coverUrl = cover(value.thumbnails), action = action)
     }
+
+    /** No download button without a plugin that downloads. */
+    private fun offered(action: CarAction) =
+        action.takeIf { it == CarAction.DOWNLOADED || catalog.hasAudio() }
 
     private fun action(videoId: String): CarAction {
         if (videoId in library.current().byVideo) return CarAction.DOWNLOADED

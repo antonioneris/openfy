@@ -14,6 +14,7 @@ public enum ErrorCode: String, Codable {
     case invalidInput = "INVALID_INPUT"
     case unsupportedFormat = "UNSUPPORTED_FORMAT"
     case notFound = "NOT_FOUND"
+    case noPlugin = "NO_PLUGIN"
     case unknown = "UNKNOWN"
 
     public var message: String {
@@ -21,13 +22,14 @@ public enum ErrorCode: String, Codable {
         case .offline: return "Sem conexão com a internet. Verifique a rede e tente novamente."
         case .noSpace: return "Não há espaço suficiente no aparelho para baixar a música."
         case .unavailable: return "Esta música não está disponível (removida, privada, paga ou restrita por idade ou região)."
-        case .rateLimited: return "O YouTube limitou os pedidos desta conexão. Aguarde um tempo antes de tentar novamente."
-        case .extractorOutdated: return "O YouTube mudou e o app não conseguiu baixar. Pode ser preciso atualizar o OpenFy."
+        case .rateLimited: return "O serviço limitou os pedidos desta conexão. Aguarde um tempo antes de tentar novamente."
+        case .extractorOutdated: return "O serviço mudou e o plugin não conseguiu ler a resposta. Procure uma versão nova do plugin."
         case .interrupted: return "A conexão caiu durante a operação. Tente novamente."
         case .cancelled: return "A operação foi cancelada."
         case .invalidInput: return "Pedido inválido."
         case .unsupportedFormat: return "Não há um formato de áudio desta música que o aparelho consiga tocar."
         case .notFound: return "O arquivo de áudio não está mais no aparelho."
+        case .noPlugin: return "Nenhum plugin ligado faz isso. Veja Configurações → Plugins."
         case .unknown: return "Não foi possível concluir a operação."
         }
     }

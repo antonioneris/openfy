@@ -10,7 +10,6 @@ import org.json.JSONObject
 class OnlineGraph private constructor(context: Context) {
     private val audioDirectory = File(context.noBackupFilesDir, "audio")
 
-    val source = NewPipeSource(OpenFyDownloader())
     val folder = MusicFolder(context)
     val store = AudioStore(audioDirectory, folder)
     val copyWorker = Executors.newSingleThreadExecutor()
@@ -18,7 +17,15 @@ class OnlineGraph private constructor(context: Context) {
     val listeningWorker = Executors.newSingleThreadExecutor()
     val listening by lazy { ListeningFile(File(context.noBackupFilesDir, "listening.json")) }
     val covers = CoverStore(File(context.noBackupFilesDir, "covers"), UrlConnectionAudioHttp())
-    val catalog = Catalog(source, Executors.newCachedThreadPool())
+    private val pluginEngine = PluginEngine(
+        SandboxScripts(context),
+        // Copied from public/ by "cap sync".
+        { context.assets.open("public/plugin-runtime.js").use { String(it.readBytes(), Charsets.UTF_8) } },
+        UrlConnectionAudioHttp()
+    )
+    val plugins = PluginStore(File(context.noBackupFilesDir, "plugins"), pluginEngine, UrlConnectionAudioHttp())
+    val source: OnlineSource = PluginSource(plugins, pluginEngine)
+    val catalog = Catalog(source)
 
     /** Plugin and service register here; called with the queue locked, so only hand off. */
     val jobListeners = java.util.concurrent.CopyOnWriteArrayList<(Job) -> Unit>()
@@ -50,15 +57,12 @@ class OnlineGraph private constructor(context: Context) {
         AudioDownloader(
             http = UrlConnectionAudioHttp(),
             store = store,
-            freeSpace = { audioDirectory.usableSpace },
-            userAgent = { source.streamUserAgent() }
+            freeSpace = { audioDirectory.usableSpace }
         ),
         covers,
         LyricsClient(UrlConnectionAudioHttp()),
         worker = Executors.newFixedThreadPool(DownloadQueue.MAX_PARALLEL),
-        closer = Executors.newSingleThreadExecutor(),
-        // Capacitor installs its cookie jar again whenever the activity is recreated.
-        beforeJob = { NoYouTubeCookies.install() }
+        closer = Executors.newSingleThreadExecutor()
     )
 
     fun audioUri(name: String): String {
@@ -75,6 +79,12 @@ class OnlineGraph private constructor(context: Context) {
             online.onJob()
             if (job.state == JobState.DONE) carWorker.execute { library.refresh() }
         }
+        plugins.listeners.add {
+            online.forget()
+            // The car asks again for its lists.
+            library.listeners.forEach { it(false) }
+            if (engine.hasWork()) DownloadService.start(context)
+        }
     }
 
     companion object {
@@ -83,7 +93,6 @@ class OnlineGraph private constructor(context: Context) {
         /** Reads the queue from disk the first time: call it off the main thread when possible. */
         @Synchronized
         fun get(context: Context): OnlineGraph {
-            NoYouTubeCookies.install()
             return instance ?: OnlineGraph(context.applicationContext).also { instance = it }
         }
     }

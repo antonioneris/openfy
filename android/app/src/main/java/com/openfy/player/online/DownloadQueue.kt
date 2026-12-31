@@ -290,6 +290,8 @@ class DownloadQueue(
                 }
             }
             ErrorCode.NO_SPACE -> store(failAll())
+            // The plugin was turned off meanwhile: the song waits for another, at no cost.
+            ErrorCode.NO_PLUGIN -> store(listOf(job.copy(state = JobState.QUEUED, bytes = 0, totalBytes = null)))
             ErrorCode.OFFLINE -> {
                 if (attempts < MAX_ATTEMPTS) {
                     val until = now + jittered(OFFLINE_DELAYS[attempts - 1], 0.5)
@@ -512,7 +514,7 @@ class DownloadQueue(
 
     companion object {
         const val DEFAULT_PARALLEL = 4
-        /** The most the settings offer: more only brings YouTube's limits sooner. */
+        /** The most the settings offer: more only brings the service's limits sooner. */
         const val MAX_PARALLEL = 8
         const val MAX_ATTEMPTS = 4
         const val MAX_JOBS = 10_000

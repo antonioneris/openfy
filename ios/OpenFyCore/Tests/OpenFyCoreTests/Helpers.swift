@@ -66,6 +66,6 @@ func request(_ id: String, title: String = "Song") -> DownloadRequest {
     DownloadRequest(videoId: id, title: title, artist: "Band", album: "Album", albumArtist: "", coverUrl: "", duration: 200, allowWebm: true)
 }
 
-func audio(_ url: String = "https://r1.googlevideo.com/a", size: Int? = nil, itag: Int = 140) -> ResolvedAudio {
-    ResolvedAudio(duration: 200, candidates: [AudioCandidate(url: url, itag: itag, bitrate: 128, contentLength: size, original: true)], offered: 1)
+func audio(_ url: String = "https://r1.media.example.com/a", size: Int? = nil, version: Int = 140) -> ResolvedAudio {
+    ResolvedAudio(url: url, format: "m4a", size: size, version: version, duration: 200, hosts: ["*.media.example.com"])
 }

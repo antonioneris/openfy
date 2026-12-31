@@ -1,6 +1,21 @@
+import type { PluginCapability, PluginHost, PluginList } from '../../plugins/types';
+import type { NativeErrorCode, NativeErrorData } from '../../services/online/nativePlugin';
+
+/** Errors lose their code on the way out of Electron, so they travel as data. */
+export type Answer<T> = { value: T } | { error: { code: NativeErrorCode; message: string; data?: NativeErrorData } };
+
+type Answered<T> = { [K in keyof T]: T[K] extends (...args: infer A) => Promise<infer R> ? (...args: A) => Promise<Answer<R>> : never };
+
+export type DesktopPlugins = Answered<PluginHost> & {
+  /** search, suggest, artist, collection or link, as docs/plugins/hospedeiro.md describes. */
+  call(kind: Exclude<PluginCapability, 'audio'>, args: Record<string, string>): Promise<Answer<unknown>>;
+  onChanged(callback: (list: PluginList) => void): () => void;
+};
+
 export interface ElectronAPI {
   isElectron: boolean;
   platform: string;
+  plugins?: DesktopPlugins;
   saveDatabase: (arrayBuffer: ArrayBuffer) => Promise<boolean>;
   loadDatabase: () => Promise<ArrayBuffer | null>;
   getWasmBinary: () => ArrayBuffer | null;

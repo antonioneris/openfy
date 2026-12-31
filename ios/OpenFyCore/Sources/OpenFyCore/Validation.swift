@@ -10,6 +10,9 @@ public enum Validation {
     static let maxLyrics = 60_000
     static let maxInteger = 9_007_199_254_740_991.0
 
+    private static let songId = "[A-Za-z0-9_-]{1,48}"
+    private static let pageId = "[A-Za-z0-9_-]{1,80}"
+
     static func matches(_ value: String, _ pattern: String) -> Bool {
         value.range(of: "^(?:\(pattern))\\z", options: .regularExpression) != nil
     }
@@ -77,23 +80,26 @@ public enum Validation {
     }
 
     public static func videoId(_ value: Any?) throws -> String {
-        guard let id = value as? String, matches(id, "[A-Za-z0-9_-]{11}") else { throw OnlineError.invalid("videoId") }
+        guard let id = value as? String, matches(id, songId) else { throw OnlineError.invalid("videoId") }
         return id
     }
 
     public static func artistId(_ value: Any?) throws -> String {
-        guard let id = value as? String, matches(id, "UC[A-Za-z0-9_-]{22}") else { throw OnlineError.invalid("artistId") }
+        guard let id = value as? String, matches(id, pageId) else { throw OnlineError.invalid("artistId") }
         return id
-    }
-
-    /// Public and unlisted lists only: mixes (RD) never end and LM, WL and LL need an account.
-    static func isPlaylistId(_ id: String) -> Bool {
-        matches(id, "(PL|OLAK5uy_)[A-Za-z0-9_-]{10,62}|(UU|FL)[A-Za-z0-9_-]{22}")
     }
 
     public static func playlistId(_ value: Any?) throws -> String {
-        guard let id = value as? String, isPlaylistId(id) else { throw OnlineError.invalid("playlistId") }
+        guard let id = value as? String, matches(id, pageId) else { throw OnlineError.invalid("playlistId") }
         return id
+    }
+
+    /// An address the user pasted.
+    static func url(_ value: Any?) throws -> String {
+        let url = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard url.utf16.count <= 2048, !hasControl(url), url.lowercased().hasPrefix("https://"),
+              URL(string: url)?.host != nil else { throw OnlineError.invalid("url") }
+        return url
     }
 
     static func imported(_ name: String) -> Bool {
@@ -102,7 +108,7 @@ public enum Validation {
 
     /// The opaque name of a song: never a path.
     public static func audioFile(_ value: Any?) throws -> String {
-        guard let name = value as? String, matches(name, "[A-Za-z0-9_-]{11}\\.(m4a|webm)") || imported(name) else {
+        guard let name = value as? String, matches(name, "\(songId)\\.(m4a|mp3|webm)") || imported(name) else {
             throw OnlineError.invalid("audioFile")
         }
         return name
@@ -228,21 +234,25 @@ public enum Validation {
 
     // MARK: Addresses
 
-    static func isAudioUrl(_ value: String) -> Bool { isHttps(value, [".googlevideo.com"]) }
-
-    static func isImageUrl(_ value: String) -> Bool {
-        value.utf8.count <= 2048 && isHttps(value, [".googleusercontent.com", ".ytimg.com", ".ggpht.com"])
+    /// The server of an https address on port 443 without user or password; nil for anything else.
+    static func httpsHost(_ value: String) -> String? {
+        guard let url = URL(string: value), let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443, let host = parts.host?.lowercased(),
+              url.host?.lowercased() == host, matches(host, "[a-z0-9.-]+") else { return nil }
+        return host
     }
 
-    static func isLyricsUrl(_ value: String) -> Bool { isHttps(value, ["lrclib.net"]) }
-
-    /// A host starting with "." means any host under it; otherwise that exact one.
-    private static func isHttps(_ value: String, _ hosts: [String]) -> Bool {
-        guard let parts = URLComponents(string: value), parts.scheme?.lowercased() == "https",
-              parts.user == nil, parts.password == nil, parts.port == nil || parts.port == 443,
-              let host = parts.host?.lowercased(), matches(host, "[a-z0-9.-]+") else { return false }
-        return hosts.contains { $0.hasPrefix(".") ? host.hasSuffix($0) : host == $0 }
+    /// A server with a public name: not an IP, not this device or its network.
+    static func isPublicUrl(_ value: String) -> Bool {
+        guard let host = httpsHost(value) else { return false }
+        return matches(host, "([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z][a-z0-9-]*[a-z0-9]")
+            && !host.hasSuffix(".local") && !host.hasSuffix(".internal")
     }
+
+    static func isImageUrl(_ value: String) -> Bool { value.utf8.count <= 2048 && isPublicUrl(value) }
+
+    static func isLyricsUrl(_ value: String) -> Bool { httpsHost(value) == "lrclib.net" }
 }
 
 /// The files the app plays, by extension.

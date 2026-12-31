@@ -14,10 +14,11 @@ class ValidationTest {
 
     @Test
     fun refusesBadVideoIds() {
-        for (value in listOf(null, "", "short", "NPdgPZ0u3zQx", "../../../etc", "NPdgPZ0u3z/", "NPdgPZ0u3z.")) {
+        for (value in listOf(null, "", "a".repeat(49), "../../../etc", "NPdgPZ0u3z/", "NPdgPZ0u3z.", "a b")) {
             expectError(ErrorCode.INVALID_INPUT) { Validation.videoId(value) }
         }
         assertEquals(VIDEO_ID, Validation.videoId(VIDEO_ID))
+        assertEquals("a".repeat(48), Validation.videoId("a".repeat(48)))
     }
 
     @Test
@@ -34,7 +35,7 @@ class ValidationTest {
         val outside = folder.newFile("NPdgPZ0u3zQ.m4a")
         val names = listOf(
             null, "", "..", "../$VIDEO_ID.m4a", "/etc/passwd", "a/$VIDEO_ID.m4a", "$VIDEO_ID.m4a/..",
-            "$VIDEO_ID.mp3", "$VIDEO_ID.m4a.part", "$VIDEO_ID.m4a.meta", "..\\$VIDEO_ID.m4a"
+            "$VIDEO_ID.ogg", "${"a".repeat(49)}.mp3", "$VIDEO_ID.m4a.part", "$VIDEO_ID.m4a.meta", "..\\$VIDEO_ID.m4a"
         )
         for (name in names) {
             expectError(ErrorCode.INVALID_INPUT) { store.delete(Validation.audioFile(name)) }
@@ -52,13 +53,17 @@ class ValidationTest {
     }
 
     @Test
-    fun allowsOnlyHttpsAudioHosts() {
-        assertTrue(Validation.isAudioUrl("$HOST_URL?itag=140"))
+    fun allowsOnlyTheHostsOfThePlugin() {
+        fun allowed(url: String) =
+            PluginHttp.publicUrl(url)?.let { PluginHttp.allowed(it, listOf("*.googlevideo.com", "api.example.com")) } == true
+        assertTrue(allowed("$HOST_URL?itag=140"))
+        assertTrue(allowed("https://api.example.com:443/a"))
         val refused = listOf(
             "http://rr1.googlevideo.com/a",
             "https://googlevideo.com.evil.test/a",
             "https://evilgooglevideo.com/a",
             "https://googlevideo.com/a",
+            "https://x.api.example.com/a",
             "https://user@rr1.googlevideo.com/a",
             "https://rr1.googlevideo.com:8443/a",
             "https://evil.test/?u=.googlevideo.com",
@@ -66,7 +71,25 @@ class ValidationTest {
             "file:///data/data/x",
             "not a url"
         )
-        for (url in refused) assertFalse(url, Validation.isAudioUrl(url))
+        for (url in refused) assertFalse(url, allowed(url))
+    }
+
+    @Test
+    fun aCoverComesFromAPublicServerOnly() {
+        assertTrue(Validation.isImageUrl("https://images.example.com/a.jpg"))
+        for (url in listOf(
+            "http://example.com/a", "https://192.168.0.1/a", "https://127.0.0.1/a", "https://[::1]/a",
+            "https://localhost/a", "https://printer.local/a", "https://db.internal/a",
+            "https://example.com/" + "a".repeat(2048)
+        )) assertFalse(url, Validation.isImageUrl(url))
+    }
+
+    @Test
+    fun aPastedAddressIsHttpsAndShort() {
+        assertEquals("https://example.com/list/1", Validation.link("  https://example.com/list/1 "))
+        for (url in listOf(null, "", "http://example.com", "https://a b", "file:///x", "https://" + "a".repeat(2048))) {
+            expectError(ErrorCode.INVALID_INPUT) { Validation.link(url) }
+        }
     }
 
     private fun json(change: (org.json.JSONObject) -> Unit = {}) = org.json.JSONObject()
@@ -109,7 +132,7 @@ class ValidationTest {
 
     @Test
     fun dropsACoverFromAnotherHost() {
-        for (url in listOf("https://evil.test/a.jpg", "file:///etc/passwd", "https://googleusercontent.com.evil.test/a")) {
+        for (url in listOf("https://10.0.0.1/a.jpg", "file:///etc/passwd", "http://example.com/a")) {
             assertEquals("", Validation.downloadRequest(json { it.put("coverUrl", url) }).coverUrl)
         }
     }
@@ -120,6 +143,7 @@ class ValidationTest {
             expectError(ErrorCode.INVALID_INPUT) { Validation.fileId(value) }
         }
         assertEquals("0123abcd-7", Validation.fileId("0123abcd-7"))
-        expectError(ErrorCode.INVALID_INPUT) { Validation.artistId("UC123") }
+        expectError(ErrorCode.INVALID_INPUT) { Validation.artistId("a".repeat(81)) }
+        expectError(ErrorCode.INVALID_INPUT) { Validation.playlistId("../x") }
     }
 }

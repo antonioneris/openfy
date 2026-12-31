@@ -30,8 +30,7 @@ const state = {
   bonjourBrowser: null,
   localBinDir: '',
   localFfmpegPath: '',
-  localFfprobePath: '',
-  localYtdlpPath: ''
+  localFfprobePath: ''
 };
 
 module.exports = state;

@@ -60,7 +60,7 @@ enum Disk {
     }
 }
 
-/// The private audio folder: "<videoId>.m4a" and "imports/<sha256>.<ext>".
+/// The private audio folder: "<videoId>.<ext>" and "imports/<sha256>.<ext>".
 public final class AudioStore {
     let directory: URL
     var imports: URL { directory.appendingPathComponent("imports") }
@@ -71,7 +71,7 @@ public final class AudioStore {
         self.folder = folder
     }
 
-    static func name(for videoId: String) -> String { "\(videoId).m4a" }
+    static func name(for videoId: String, _ ext: String) -> String { "\(videoId).\(ext)" }
 
     /// Only takes a name that was validated, so it cannot leave the folder.
     func resolve(_ name: String) throws -> URL {
@@ -106,7 +106,7 @@ public final class AudioStore {
         return size + (Validation.imported(name) ? 0 : try folder?.delete(name) ?? 0)
     }
 
-    func part(for videoId: String) -> URL { directory.appendingPathComponent("\(videoId).m4a.part") }
+    func part(for videoId: String, _ ext: String) -> URL { directory.appendingPathComponent("\(videoId).\(ext).part") }
 
     /// Left by a closed app.
     func removeStaleParts() {

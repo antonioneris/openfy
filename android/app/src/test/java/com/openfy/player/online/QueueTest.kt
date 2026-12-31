@@ -292,12 +292,12 @@ class QueueTest {
             .put("type", "PLAYLIST")
             .put("name", "Lista")
             .put("artist", "Dono")
-            .put("coverUrl", "https://example.com/a.jpg")
+            .put("coverUrl", "https://192.168.0.1/a.jpg")
             .put("videoIds", JSONArray().put(A))
 
         assertEquals("", Validation.collection(json()).coverUrl)
         val broken = listOf<(JSONObject) -> Unit>(
-            { it.put("collectionId", "WL") },
+            { it.put("collectionId", "../x") },
             { it.put("type", "MIX") },
             { it.put("name", "a".repeat(1001)) },
             { it.put("videoIds", JSONArray().put("../../../a")) },

@@ -1,8 +1,7 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
 buildscript {
-    // Defined here so that the app and the Kotlin Capacitor plugins build with the same
-    // version. NewPipeExtractor ships kotlin-stdlib 2.5.0, so the compiler must match.
+    // Defined here so that the app and the Kotlin Capacitor plugins build with the same version.
     ext.kotlin_version = '2.5.0'
 
     repositories {
@@ -25,14 +24,6 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        // Only for NewPipeExtractor and its JSON library.
-        maven {
-            url = 'https://jitpack.io'
-            content {
-                includeGroup 'com.github.teamnewpipe'
-                includeGroup 'com.github.TeamNewPipe'
-            }
-        }
     }
 }
 
