@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [1.4.3] - 2026-12-31
+
+### iPhone
+
+- Quando o YouTube recusa o resto de uma música depois do começo, a fila espera e continua sozinha, em vez de falhar pedindo para atualizar o OpenFy.
+
 ## [1.4.2] - 2026-12-30
 
 ### Android e iPhone

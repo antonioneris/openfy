@@ -41,6 +41,40 @@ final class DownloaderTests: TemporaryTests {
         assertNothingLeft()
     }
 
+    func testRefusedAfterTheStartIsARateLimit() async {
+        var asked = 0
+        let http = FakeHTTP { request in
+            if request.value(forHTTPHeaderField: "Range") != "bytes=0-999" { return (403, [:], Data()) }
+            return FakeHTTP.range(request, of: self.file)
+        }
+        do {
+            _ = try await download(http) { asked += 1; return audio() }
+            XCTFail("did not fail")
+        } catch {
+            let failure = error as? OnlineError
+            XCTAssertEqual(failure?.code, .rateLimited, "\(error)")
+            XCTAssertEqual(failure?.data.httpStatus, 403)
+            XCTAssertEqual(failure?.data.bytes, 1000)
+            XCTAssertEqual(failure?.data.totalBytes, 2500)
+            XCTAssertEqual(failure?.data.attempts, 2)
+        }
+        XCTAssertEqual(asked, 2)
+        assertNothingLeft()
+    }
+
+    func testProgressBetweenRefusalsContinues() async throws {
+        var asked = 0
+        let http = FakeHTTP { request in
+            let range = request.value(forHTTPHeaderField: "Range")!
+            if request.url!.path == "/1" && range != "bytes=0-999" { return (403, [:], Data()) }
+            if request.url!.path == "/2" && range != "bytes=1000-1999" { return (403, [:], Data()) }
+            return FakeHTTP.range(request, of: self.file)
+        }
+        _ = try await download(http) { asked += 1; return audio("https://r.googlevideo.com/\(asked)") }
+        XCTAssertEqual(try Data(contentsOf: path("\(id).m4a")), file)
+        XCTAssertEqual(asked, 3)
+    }
+
     func testBadAnswers() async {
         let cases: [(ErrorCode, FakeHTTP.Answer)] = [
             (.rateLimited, (429, [:], Data())), (.interrupted, (503, [:], Data())), (.extractorOutdated, (418, [:], Data())),
@@ -98,7 +132,13 @@ final class DownloaderTests: TemporaryTests {
 }
 
 final class QueueTests: TemporaryTests {
-    private var now = 1_000_000.0
+    // The engine reads the clock from several threads.
+    private let clockLock = NSLock()
+    private var time = 1_000_000.0
+    private var now: Double {
+        get { clockLock.withLock { time } }
+        set { clockLock.withLock { time = newValue } }
+    }
     private func queue(_ parallel: Int = 4) -> DownloadQueue {
         DownloadQueue(path("queue"), parallel: parallel, clock: { self.now }, jitter: { 0 })
     }
@@ -226,6 +266,34 @@ final class QueueTests: TemporaryTests {
         XCTAssertEqual(Disk.contents(path("audio")).count, 8)
         let row = queue.snapshot.jobs[0].json(audioUri: { "file:///\($0)" }, coverUri: { $0 })
         XCTAssertTrue(JSONSerialization.isValidJSONObject(row))
+    }
+
+    func testEngineWaitsWhenRefusedAfterTheStart() async throws {
+        let music = Data(count: (1 << 20) + 100)
+        let http = FakeHTTP { request in
+            if request.url!.host == "lrclib.net" { return (404, [:], Data()) }
+            if !request.value(forHTTPHeaderField: "Range")!.hasPrefix("bytes=0-") { return (403, [:], Data()) }
+            return FakeHTTP.range(request, of: music)
+        }
+        let queue = queue(3)
+        let engine = DownloadEngine(queue: queue, resolve: { _ in audio() }, store: AudioStore(path("audio")), covers: path("covers"), http: http)
+        let held = expectation(description: "held")
+        let done = expectation(description: "done")
+        held.assertForOverFulfill = false
+        done.assertForOverFulfill = false
+        engine.onActive = { if !$0 { (queue.hasQueued ? held : done).fulfill() } }
+        try queue.enqueue((1...5).map { request(videoId($0)) })
+        engine.start()
+        await fulfillment(of: [held], timeout: 10)
+        XCTAssertEqual(states(queue), (1...5).map { "\($0)queued" })
+        XCTAssertEqual(queue.readyIn(), 60_000)
+
+        // Nothing is running, so the server can be changed.
+        http.answer = { $0.url!.host == "lrclib.net" ? (404, [:], Data()) : FakeHTTP.range($0, of: music) }
+        now += 60_001
+        engine.start()
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual(states(queue), (1...5).map { "\($0)done" })
     }
 
     func testCancelDeletesTheFiles() async throws {
