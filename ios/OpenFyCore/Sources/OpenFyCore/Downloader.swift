@@ -7,7 +7,8 @@ struct DownloadedAudio {
 }
 
 /// Downloads one song in ranged requests into a partial file, renamed only when
-/// complete. A refused address is asked for again, twice at most.
+/// complete. A refused address is asked for again, twice at most. Refused after the
+/// start and again at the same byte, it is a rate limit: only waiting helps.
 struct AudioDownloader {
     let http: HTTP
     let store: AudioStore
@@ -27,6 +28,7 @@ struct AudioDownloader {
         var total: Int?
         var offset = 0
         var restarted = false
+        var refusedAt: Int?
         do {
             while true {
                 try Task.checkCancellation()
@@ -38,13 +40,21 @@ struct AudioDownloader {
                     Disk.remove(part)
                     total = nil
                     offset = 0
+                    refusedAt = nil
                 }
                 facts.itag = candidate.itag
                 do {
                     try await transfer(candidate, to: part, total: &total, offset: &offset, progress: progress)
                 } catch let refused as Refused {
                     facts.httpStatus = refused.status
-                    if facts.attempts! >= 3 {
+                    // The address may only have expired, so a new one is tried first.
+                    if offset > 0 {
+                        if offset == refusedAt || facts.attempts! >= 3 {
+                            facts.detail = "audio refused after the start"
+                            throw OnlineError(.rateLimited, facts)
+                        }
+                        refusedAt = offset
+                    } else if facts.attempts! >= 3 {
                         facts.detail = "audio address refused"
                         throw OnlineError(.extractorOutdated, facts)
                     }
@@ -55,6 +65,7 @@ struct AudioDownloader {
                     Disk.remove(part)
                     total = nil
                     offset = 0
+                    refusedAt = nil
                     continue
                 }
                 guard let total, Disk.size(part) == total else { throw OnlineError(.interrupted, detail: "incomplete file") }
