@@ -80,6 +80,11 @@ describe('clean', () => {
       .toEqual({ url: 'https://example.com/a', format: 'mp3', headers: { 'X-A': 'b c' }, size: 5, version: 0, duration: null });
   });
 
+  it('drops a duration no song has', () => {
+    const { value } = clean('search', { songs: [{ ...song, duration: 90_000 }, { ...song, duration: 86_400 }] });
+    expect(value.songs.map((row: { duration: number | null }) => row.duration)).toEqual([null, 86_400]);
+  });
+
   it('reads links', () => {
     expect(clean('link', null).value).toEqual({ link: null });
     expect(clean('link', { type: 'album', id: 'L1' }).value).toEqual({ link: { kind: 'collection', id: 'L1' } });

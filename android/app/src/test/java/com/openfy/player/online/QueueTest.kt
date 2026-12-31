@@ -307,4 +307,14 @@ class QueueTest {
             expectError(ErrorCode.INVALID_INPUT) { Validation.collection(json().also(change)) }
         }
     }
+
+    @Test
+    fun aRecordThatCannotBeReadIsLeftOutAlone() {
+        val file = File(folder.root, "partly.json")
+        val written = DownloadQueue(file)
+        written.enqueue(listOf(request(A), request(B)))
+        file.writeText(file.readText().replaceFirst("\"videoId\":\"$A\"", "\"videoId\":\"../x\""))
+
+        assertEquals(listOf(B), DownloadQueue(file).list().map { it.videoId })
+    }
 }

@@ -1,14 +1,16 @@
 // The same rules as the iPhone's Downloader: ranged requests into a partial file,
 // renamed only when complete. A refused address is asked for again, twice at most.
 // Refused after the start and again at the same byte, it is a rate limit.
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { fail, follow, filterHeaders } = require('./network.cjs');
 
 const CHUNK = 1024 * 1024;
 const MARGIN = 16 * 1024 * 1024;
-// Only reached when a server ignores the range and sends the whole file.
-const MAX_ANSWER = 300 * 1024 * 1024;
+// Held in memory, so also the limit of a server that ignores the range.
+const MAX_ANSWER = 16 * 1024 * 1024;
+const running = new Map();
 
 async function diskFree(folder) {
   const stats = await fs.promises.statfs(folder);
@@ -45,10 +47,22 @@ function check(response, data, offset, end) {
 
 /**
  * resolve() gives what `audio` answers plus the plugin's `hosts`.
- * Returns { path, format, duration }.
+ * Returns { path, format, duration }. `signal` aborts when that plugin is no longer on.
  */
-async function downloadAudio({ id, folder, resolve, fetch: send, chunk = CHUNK, freeSpace = diskFree }) {
-  const part = path.join(folder, `temp_audio_${id}.part`);
+function downloadAudio(options) {
+  const key = path.join(options.folder, options.id);
+  const same = running.get(key);
+  if (same && same.signal === options.signal && !options.signal?.aborted) return same.promise;
+  const entry = { signal: options.signal };
+  entry.promise = download(options).finally(() => { if (running.get(key) === entry) running.delete(key); });
+  running.set(key, entry);
+  return entry.promise;
+}
+
+async function download({ id, folder, resolve, signal, fetch: send, chunk = CHUNK, freeSpace = diskFree }) {
+  const name = path.join(folder, `temp_audio_${id}_${crypto.randomUUID()}`);
+  const part = `${name}.part`;
+  const stopIfChanged = () => { if (signal?.aborted) throw signal.reason; };
   let audio = null;
   let total = null;
   let offset = 0;
@@ -67,13 +81,14 @@ async function downloadAudio({ id, folder, resolve, fetch: send, chunk = CHUNK, 
     const file = await fs.promises.open(part, offset === 0 ? 'w' : 'r+');
     try {
       while (total === null || offset < total) {
+        stopIfChanged();
         const end = Math.min(offset + chunk, total ?? Infinity) - 1;
         let sent;
         let data;
         try {
           sent = await follow(audio.url, {
             headers: { ...filterHeaders(audio.headers), 'Accept-Encoding': 'identity', Range: `bytes=${offset}-${end}` },
-            hosts: audio.hosts, fetch: send, timeout: 60_000
+            hosts: audio.hosts, fetch: send, signal, timeout: 60_000
           });
           data = await sent.read(MAX_ANSWER);
         } catch (error) {
@@ -99,6 +114,7 @@ async function downloadAudio({ id, folder, resolve, fetch: send, chunk = CHUNK, 
   try {
     await fs.promises.mkdir(folder, { recursive: true });
     for (;;) {
+      stopIfChanged();
       attempts += 1;
       const found = await resolve();
       // Only the same stream of the same size can be continued.
@@ -129,11 +145,14 @@ async function downloadAudio({ id, folder, resolve, fetch: send, chunk = CHUNK, 
       }
       const { size } = await fs.promises.stat(part);
       if (total === null || size !== total) throw fail('INTERRUPTED', 'incomplete file');
-      const target = path.join(folder, `temp_audio_${id}.${audio.format}`);
+      stopIfChanged();
+      const target = `${name}.${audio.format}`;
       await fs.promises.rename(part, target);
       return { path: target, format: audio.format, duration: audio.duration };
     }
-  } catch (error) {
+  } catch (failure) {
+    // The abort reason is shared by everything of that plugin, so it is copied.
+    const error = signal?.aborted ? fail(signal.reason.code, signal.reason.message) : failure;
     const data = {
       ...error.data, httpStatus: error.data?.httpStatus ?? httpStatus,
       itag: audio?.version, bytes: offset, totalBytes: total ?? undefined, attempts

@@ -12,7 +12,9 @@ class InstalledPlugin(
     val manifest: JSONObject,
     val code: String,
     val settings: Map<String, String>,
-    val sha256: String
+    val sha256: String,
+    /** The activation it was taken from; see [PluginStore.active]. */
+    val turn: Int = 0
 ) {
     val id: String = manifest.getString("id")
     val version: String = manifest.getString("version")
@@ -21,6 +23,8 @@ class InstalledPlugin(
     val settingFields: List<JSONObject> = manifest.getJSONArray("settings").let { list ->
         List(list.length()) { list.getJSONObject(it) }
     }
+
+    fun at(turn: Int) = InstalledPlugin(manifest, code, settings, sha256, turn)
 
     private fun strings(list: JSONArray) = List(list.length()) { list.getString(it) }
 }
@@ -34,6 +38,9 @@ class PluginStore(private val directory: File, private val engine: PluginEngine,
 
     private val plugins = LinkedHashMap<String, InstalledPlugin>()
     private var enabled: String? = null
+
+    /** Grows whenever the plugin that is on is turned on or off, changed, updated or removed. */
+    private var turn = 0
 
     /** What the last preview showed: the only thing [install] accepts. */
     private var pending: Pending? = null
@@ -58,12 +65,12 @@ class PluginStore(private val directory: File, private val engine: PluginEngine,
     }
 
     /** Under this lock, so the engine never sees an older choice after a newer one. */
-    private fun announce() = engine.activate(enabled?.let { plugins[it] }?.sha256)
+    private fun announce() = engine.activate(turn)
 
     /** The plugin that is on, if it does this. */
     @Synchronized
     fun active(capability: String): InstalledPlugin? =
-        enabled?.let { plugins[it] }?.takeIf { capability in it.capabilities }
+        enabled?.let { plugins[it] }?.takeIf { capability in it.capabilities }?.at(turn)
 
     /** PluginInfo[] of src/plugins/types.ts. */
     @Synchronized
@@ -153,7 +160,7 @@ class PluginStore(private val directory: File, private val engine: PluginEngine,
             val kept = old?.settings.orEmpty().filterKeys { it in secrets && secrets[it] == before[it] }
             save(InstalledPlugin(next.manifest, next.code, kept, token))
             // A new plugin is turned on; an update stays as it was.
-            if (old == null) turnOn(id)
+            if (old == null) turnOn(id) else if (enabled == id) turn++
             pending = null
             announce()
         }
@@ -215,6 +222,7 @@ class PluginStore(private val directory: File, private val engine: PluginEngine,
 
     private fun turnOn(id: String?) {
         write(ENABLED, id.orEmpty())
+        if (id != enabled) turn++
         enabled = id
     }
 

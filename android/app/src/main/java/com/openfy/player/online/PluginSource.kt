@@ -77,7 +77,7 @@ class PluginSource(private val plugins: PluginStore, private val engine: PluginE
             contentLength = if (value.isNull("size")) -1L else value.getLong("size"),
             headers = PluginHttp.headers(headers.keys().asSequence().associateWith { headers.opt(it) }),
             hosts = plugin.hosts,
-            isCurrent = { engine.isOn(plugin.sha256) }
+            isCurrent = { engine.isOn(plugin.turn) }
         )
         return ResolvedAudio(if (value.isNull("duration")) null else value.getLong("duration"), candidate)
     }

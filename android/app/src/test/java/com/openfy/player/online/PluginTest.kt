@@ -31,11 +31,14 @@ private class FakeScripts : ScriptFactory {
     val started = mutableListOf<JSONObject>()
     val delivered = mutableListOf<JSONObject>()
     var broken = false
+    /** The longest wait asked of any script. */
+    var longestWait = 0L
 
-    override fun create(): ScriptContext {
+    override fun create(waitMs: Long): ScriptContext {
         created++
         return object : ScriptContext {
-            override fun evaluate(code: String): String = when {
+            override fun evaluate(code: String, waitMs: Long): String = when {
+                waitMs.also { longestWait = maxOf(longestWait, it) } <= 0 -> throw AssertionError("no time left")
                 code.startsWith("__openfy.check(") ->
                     JSONObject().put("value", JSONObject(unquote(code))).toString()
                 code.startsWith("__openfy.clean(") ->
@@ -261,7 +264,7 @@ class PluginTest {
         install()
         val quick = PluginEngine(scripts, { "runtime" }, web, timeoutMs = 100)
         val plugin = store.active("search")!!
-        quick.activate(plugin.sha256)
+        quick.activate(plugin.turn)
         web.answer = {
             Thread.sleep(300)
             status(200)
@@ -523,5 +526,107 @@ class PluginTest {
         web.answer = { status(200, body = ByteArray(1_500_001)) }
         expectError(ErrorCode.INTERRUPTED) { store.previewUrl("https://example.org/p") }
         expectError(ErrorCode.INVALID_INPUT) { store.previewData("a".repeat(1_500_001)) }
+    }
+
+    @Test
+    fun offAndOnAgainEndsACallWithAPendingRequest() {
+        install()
+        val running = store.active("search")!!
+        web.answer = {
+            store.setEnabled("demo", false)
+            store.setEnabled("demo", true)
+            status(200)
+        }
+        scripts.takes.add { asks(get(1, "https://api.example.com/a")) }
+        scripts.takes.add { result(JSONObject()) }
+
+        val error = expectError(ErrorCode.NO_PLUGIN) { engine.call(running, "search", JSONObject()) }
+
+        assertEquals("plugin changed", error.data.detail)
+        assertEquals(running.sha256, store.active("search")!!.sha256)
+    }
+
+    @Test
+    fun settingsAndOtherPluginsDoNotEndTheActivation() {
+        install()
+        install(pack(id = "other"))
+        store.setEnabled("demo", true)
+        val turn = store.active("search")!!.turn
+        store.setSettings("demo", JSONObject().put("region", "br"))
+        store.setEnabled("demo", true)
+        store.setEnabled("other", false)
+        store.remove("other")
+        assertEquals(turn, store.active("search")!!.turn)
+    }
+
+    @Test
+    fun aDeadSandboxDoesNotStartTheTimeAgain() {
+        install()
+        val quick = PluginEngine(scripts, { "runtime" }, web, timeoutMs = 400)
+        val plugin = store.active("search")!!
+        quick.activate(plugin.turn)
+        scripts.takes.add {
+            Thread.sleep(300)
+            throw ScriptGone()
+        }
+        scripts.takes.add {
+            Thread.sleep(200)
+            result(JSONObject())
+        }
+
+        val error = expectError(ErrorCode.INTERRUPTED) { quick.call(plugin, "search", JSONObject()) }
+
+        assertEquals("plugin timeout", error.data.detail)
+        assertTrue(scripts.longestWait <= 180_000)
+    }
+
+    @Test
+    fun aResultThatComesTooLateIsNotAccepted() {
+        install()
+        val quick = PluginEngine(scripts, { "runtime" }, web, timeoutMs = 200)
+        val plugin = store.active("search")!!
+        quick.activate(plugin.turn)
+        scripts.longestWait = 0
+        scripts.takes.add {
+            Thread.sleep(300)
+            result(JSONObject())
+        }
+
+        expectError(ErrorCode.INTERRUPTED) { quick.call(plugin, "search", JSONObject()) }
+
+        assertTrue(scripts.longestWait <= 200)
+    }
+
+    @Test
+    fun theTimeOfARequestCoversAllItsRedirects() {
+        fun fetch() = PluginHttp.fetch(
+            web, "GET", "https://api.example.com/a", emptyMap(), null, Abort(), 100, totalMs = 200
+        ) { true }
+        web.answer = {
+            Thread.sleep(90)
+            status(302, mapOf("Location" to "/again"))
+        }
+
+        assertEquals("response too slow", expectError(ErrorCode.INTERRUPTED) { fetch() }.data.detail)
+        assertTrue(web.requests.size <= 3)
+    }
+
+    @Test
+    fun aBlockedRequestIsClosedWhenItsTimeEnds() {
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val stuck = object : AudioHttp {
+            override fun get(url: String, headers: Map<String, String>, abort: Abort): AudioResponse {
+                abort.onAbort { closed.countDown() }
+                assertTrue(closed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                throw java.net.SocketException("Socket closed")
+            }
+        }
+
+        try {
+            PluginHttp.fetch(stuck, "GET", "https://api.example.com/a", emptyMap(), null, Abort(), 100, 100) { true }
+            org.junit.Assert.fail()
+        } catch (_: java.net.SocketException) {
+            assertEquals(0L, closed.count)
+        }
     }
 }

@@ -304,4 +304,22 @@ class AudioDownloaderTest {
         assertEquals(1, resolutions)
         assertNothingLeft()
     }
+
+    @Test
+    fun theDownloadKeepsTheActivationOfItsFirstResolution() {
+        var first = true
+        cdn.intercept = { if (it == 2) status(403) else null }
+
+        // The plugin changes while the second address is asked: the new one does not take over.
+        val error = expectError(ErrorCode.NO_PLUGIN) {
+            download {
+                if (it == 1) candidate(isCurrent = { first }) else candidate().also { first = false }
+            }
+        }
+
+        assertEquals("plugin changed", error.data.detail)
+        assertEquals(2, resolutions)
+        assertEquals(2, cdn.ranges.size)
+        assertNothingLeft()
+    }
 }

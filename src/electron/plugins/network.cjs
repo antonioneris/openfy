@@ -6,11 +6,17 @@ const MAX_BODY = 1024 * 1024;
 const MAX_TEXT = 16 * 1024 * 1024;
 const TIMEOUT = 30_000;
 const REDIRECTS = [301, 302, 303, 307, 308];
+// The runtime's pattern, which only covers what goes wrong inside the plugin.
+const ADDRESSES = /[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 const DROPPED = /^(cookie|host|content-length|connection|transfer-encoding|origin-trial|proxy-.*|sec-.*)$/i;
+
+/** Addresses carry keys and signatures: none goes into a log or to the interface. */
+const scrub = value => String(value).replace(ADDRESSES, '<url>');
 
 /** An error that keeps its code and facts on the way to the interface. */
 function fail(code, detail, data) {
-  return Object.assign(new Error(detail || code), { code, data: { detail, ...data } });
+  const safe = detail === undefined ? detail : scrub(detail);
+  return Object.assign(new Error(safe || code), { code, data: { detail: safe, ...data } });
 }
 
 function hostAllowed(hostname, hosts) {
@@ -61,6 +67,8 @@ async function follow(address, { method = 'GET', headers = {}, body = null, host
       try { name = new URL(target).hostname; } catch { /* not an address */ }
       throw fail('INVALID_INPUT', `host not allowed: ${name}`);
     }
+    // Past the deadline nothing new goes out.
+    if (limit.aborted) throw transportError(null, limit, 'INTERRUPTED');
     let response;
     try {
       response = await send(url.href, { method, headers: sent, body, redirect: 'manual', credentials: 'omit', signal: limit });
@@ -118,8 +126,8 @@ async function performRequest(request, hosts, options = {}) {
     delete received['set-cookie'];
     return { id, response: { status: sent.response.status, url: sent.url, headers: received, text } };
   } catch (error) {
-    return { id, error: { code: error.code || 'INTERRUPTED', detail: String(error.message).slice(0, 300) } };
+    return { id, error: { code: error.code || 'INTERRUPTED', detail: scrub(error.message).slice(0, 300) } };
   }
 }
 
-module.exports = { fail, hostAllowed, parseAddress, filterHeaders, follow, performRequest };
+module.exports = { scrub, fail, hostAllowed, parseAddress, filterHeaders, follow, performRequest };

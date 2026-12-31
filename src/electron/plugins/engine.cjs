@@ -107,6 +107,7 @@ function guard(context) {
       waiting.forEach(reject => reject(error));
       waiting.clear();
       context.destroy();
+      box.onDestroy?.();
     }
   };
   context.onGone?.(() => box.destroy(fail('INTERRUPTED', 'plugin stopped')));
@@ -124,14 +125,26 @@ function createEngine({ runtime, createContext = createWindowContext, fetch: sen
   };
 
   let current = null; // { key, box: Promise }
+  let owner; // { key, abort }: the plugin that is on, once known
+  const boxes = new Set();
+  let disposals = 0;
   let lastCall = 0;
 
-  async function load(code) {
+  /** Loads code in a new context; `probe` is evaluated under the same deadline. */
+  async function load(code, probe) {
+    const generation = disposals;
     const box = guard(await createContext());
+    if (generation !== disposals) {
+      box.destroy(fail('INTERRUPTED', 'plugin stopped'));
+      throw box.gone;
+    }
+    boxes.add(box);
+    box.onDestroy = () => boxes.delete(box);
     const timer = setTimeout(() => box.destroy(timeout()), loadTimeout);
     try {
       await box.evaluate(`${runtime}\n;void 0`);
       await box.evaluate(`${code}\n;void 0`);
+      if (probe) box.probed = await box.evaluate(probe);
       return box;
     } catch (error) {
       box.destroy(error);
@@ -141,21 +154,35 @@ function createEngine({ runtime, createContext = createWindowContext, fetch: sen
     }
   }
 
-  function discard(error = fail('INTERRUPTED', 'plugin changed')) {
+  function discard(error) {
     const old = current;
     current = null;
     old?.box.then(box => box.destroy(error), () => {});
   }
 
-  const keyOf = plugin => (plugin ? `${plugin.sha256} ${JSON.stringify(plugin.settings)}` : '');
+  const changedError = () => fail('NO_PLUGIN', 'plugin changed');
+  const keyOf = plugin => plugin?.sha256 || '';
+  const own = key => ({ key, abort: new AbortController() });
 
-  /** Throws the plugin's context away when the plugin that is on changed. */
+  /** Told of the plugin that is on: another package ends everything the old one had going. */
   function sync(plugin) {
-    if (current && current.key !== keyOf(plugin)) discard();
+    if (owner?.key === keyOf(plugin)) return;
+    const old = owner;
+    owner = own(keyOf(plugin));
+    old?.abort.abort(changedError());
+    if (current && current.key !== owner.key) discard(changedError());
   }
 
-  async function context(plugin) {
-    sync(plugin);
+  /** Aborts when this plugin stops being the one that is on. */
+  function lease(plugin) {
+    if (!plugin) throw fail('NO_PLUGIN', 'no plugin does this');
+    owner ||= own(keyOf(plugin));
+    if (owner.key !== keyOf(plugin)) throw changedError();
+    return owner.abort.signal;
+  }
+
+  async function context(plugin, signal) {
+    if (signal.aborted) throw signal.reason;
     if (!current) {
       const entry = { key: keyOf(plugin) };
       entry.box = load(plugin.code).catch(error => {
@@ -166,16 +193,17 @@ function createEngine({ runtime, createContext = createWindowContext, fetch: sen
     }
     const entry = current;
     const box = await entry.box;
+    if (signal.aborted) throw signal.reason;
     if (!box.gone) return box;
     if (current === entry) current = null;
-    return context(plugin);
+    return context(plugin, signal);
   }
 
   async function requestAll(requests, hosts, signal) {
     const answers = [];
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(PARALLEL, requests.length) }, async () => {
-      while (next < requests.length) {
+      while (next < requests.length && !signal.aborted) {
         const index = next++;
         answers[index] = await performRequest(requests[index], hosts, { fetch: send, signal });
       }
@@ -206,17 +234,15 @@ function createEngine({ runtime, createContext = createWindowContext, fetch: sen
     }
   }
 
-  async function run(plugin, kind, input) {
-    if (!plugin || !plugin.manifest.capabilities.includes(kind)) throw fail('NO_PLUGIN', 'no plugin does this');
-    const args = readArgs(kind, input);
-    const box = await context(plugin);
-    const timer = setTimeout(() => discard(timeout()), callTimeout);
+  async function perform(plugin, kind, args, signal) {
+    const box = await context(plugin, signal);
+    // Over the limits: the context goes, and everything waiting on it.
+    const timer = setTimeout(() => box.destroy(timeout()), callTimeout);
     let result;
     try {
       result = await exchange(box, plugin, kind, args);
     } catch (error) {
-      // Over the limits: the context goes, and everything waiting on it.
-      if (error.message === 'plugin timeout') discard(error);
+      if (error.message === 'plugin timeout') box.destroy(error);
       throw error.code ? error : fail('EXTRACTOR_OUTDATED', String(error.message).slice(0, 300));
     } finally {
       clearTimeout(timer);
@@ -228,17 +254,39 @@ function createEngine({ runtime, createContext = createWindowContext, fetch: sen
     return answer('clean', JSON.stringify({ kind, value: result.value, input: args }));
   }
 
+  async function run(plugin, kind, input) {
+    if (!plugin || !plugin.manifest.capabilities.includes(kind)) throw fail('NO_PLUGIN', 'no plugin does this');
+    const args = readArgs(kind, input);
+    const signal = lease(plugin);
+    let stop;
+    const changed = new Promise((resolve, reject) => {
+      stop = () => reject(signal.reason);
+      signal.addEventListener('abort', stop, { once: true });
+    });
+    try {
+      return await Promise.race([perform(plugin, kind, args, signal), changed]);
+    } finally {
+      signal.removeEventListener('abort', stop);
+    }
+  }
+
   return {
     run,
     sync,
-    dispose: () => discard(),
+    lease,
+    /** Closes every context, of calls and of previews. */
+    dispose() {
+      disposals += 1;
+      current = null;
+      boxes.forEach(box => box.destroy(fail('INTERRUPTED', 'plugin stopped')));
+    },
     /** A package's text -> { manifest, code }, refused unless it loads and does what it declares. */
     async inspect(source) {
       const pack = answer('check', source);
       let box;
       try {
-        box = await load(pack.code);
-        const ready = String(await box.evaluate('__openfy.ready()')).split(',');
+        box = await load(pack.code, '__openfy.ready()');
+        const ready = String(box.probed).split(',');
         const missing = pack.manifest.capabilities.filter(item => !ready.includes(item));
         if (missing.length) throw fail('INVALID_INPUT', `O plugin não implementa: ${missing.join(', ')}.`);
       } catch (error) {

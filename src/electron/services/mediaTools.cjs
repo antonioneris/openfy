@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -183,6 +184,20 @@ function runExecutable(executable, args, options = {}) {
 
 function runFfmpeg(args, options) {
   return runExecutable(getFfmpegExecutable(), args, options);
+}
+
+/**
+ * ffmpeg writes beside `target`, which is replaced only on success: a saved song
+ * is never left cut short.
+ */
+async function writeWithFfmpeg(args, target) {
+  const temporary = path.join(path.dirname(target), `.openfy-${crypto.randomUUID()}${path.extname(target)}`);
+  try {
+    await runFfmpeg([...args, temporary]);
+    await fs.promises.rename(temporary, target);
+  } finally {
+    await fs.promises.rm(temporary, { force: true });
+  }
 }
 
 function sanitizeFilename(name) {
@@ -413,6 +428,7 @@ module.exports = {
   checkAndPromptDependencies,
   runExecutable,
   runFfmpeg,
+  writeWithFfmpeg,
   sanitizeFilename,
   downloadImage,
   parseVideoTitleAndArtist,

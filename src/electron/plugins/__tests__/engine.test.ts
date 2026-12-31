@@ -118,4 +118,76 @@ describe('engine', () => {
     await expect(host.run(active(''), 'artist', { id: 'x' })).rejects.toMatchObject({ code: 'NO_PLUGIN' });
     await expect(host.run(active(''), 'search', { query: 1 })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
+
+  it('ends a call when the plugin is turned off, and never loads it again', async () => {
+    const destroyed = jest.fn();
+    const contexts = jest.fn(async () => ({ ...await vmContext(), destroy: destroyed }));
+    const host = createEngine({ runtime: RUNTIME, createContext: contexts });
+    const plugin = active(`await new Promise(() => {});`);
+    const call = host.run(plugin, 'search', { query: 'x' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    host.sync(null);
+    await expect(call).rejects.toMatchObject({ code: 'NO_PLUGIN', data: { detail: 'plugin changed' } });
+    await expect(host.run(plugin, 'search', { query: 'x' })).rejects.toMatchObject({ code: 'NO_PLUGIN' });
+    expect(contexts).toHaveBeenCalledTimes(1);
+    expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on with a call when only the settings change', async () => {
+    const host = engine(jest.fn(async () => {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return answer('ok');
+    }));
+    const plugin = active(`const sent = await context.fetch('https://api.example.com/'); return ${song('sent.text')};`);
+    const call = host.run(plugin, 'search', { query: 'x' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    host.sync({ ...plugin, settings: { a: 'b' } });
+    expect((await call).songs[0].name).toBe('ok');
+  });
+
+  it('starts no request after the deadline', async () => {
+    const fetch = jest.fn(async () => {
+      await new Promise(resolve => setTimeout(resolve, 80));
+      return answer('x');
+    });
+    const plugin = active(`await Promise.all(Array.from({ length: 30 }, () => context.fetch('https://api.example.com/')));`);
+    await expect(engine(fetch, { callTimeout: 40 }).run(plugin, 'search', { query: 'x' })).rejects.toMatchObject({ code: 'INTERRUPTED' });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(fetch).toHaveBeenCalledTimes(8);
+  });
+
+  const hanging = (destroy: jest.Mock) => async () => {
+    const context = await vmContext();
+    return {
+      destroy,
+      evaluate: (code: string) => (code === '__openfy.ready()' ? new Promise<string>(() => {}) : context.evaluate(code)),
+    };
+  };
+  const source = JSON.stringify({ manifest: manifest(), code: searching('') });
+
+  it('keeps the load deadline while asking what the plugin implements', async () => {
+    const destroy = jest.fn();
+    const host = createEngine({ runtime: RUNTIME, createContext: hanging(destroy), loadTimeout: 40 });
+    await expect(host.inspect(source)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('closes the context of a preview on dispose', async () => {
+    const destroy = jest.fn();
+    const host = createEngine({ runtime: RUNTIME, createContext: hanging(destroy) });
+    const preview = host.inspect(source);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    host.dispose();
+    await expect(preview).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('keeps addresses out of error details', async () => {
+    const plugin = active(`await context.fetch('https://api.example.com/?key=secret');`);
+    const fetch = jest.fn(async () => { throw new Error('cannot reach https://api.example.com/?key=secret'); });
+    const sent = await performRequest({ id: 1, url: 'https://api.example.com/', method: 'GET', headers: {}, body: null }, ['api.example.com'], { fetch });
+    expect(sent.error.detail).toBe('cannot reach <url>');
+    const error = await engine(fetch).run(plugin, 'search', { query: 'x' }).catch(problem => problem);
+    expect(JSON.stringify([error.message, error.data])).not.toContain('secret');
+  });
 });

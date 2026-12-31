@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const state = require('../utils/state.cjs');
 const { assertTrustedSender } = require('../utils/ipcSecurity.cjs');
-const { fail } = require('./network.cjs');
+const { fail, scrub } = require('./network.cjs');
 const { createEngine } = require('./engine.cjs');
 const { createStore } = require('./store.cjs');
 
@@ -31,9 +31,9 @@ function register() {
     try {
       return { value: await run(...args) };
     } catch (error) {
-      console.warn(`[Plugins] ${channel}:`, error.message);
+      console.warn(`[Plugins] ${channel}:`, scrub(error.message));
       // Only our errors carry `data`; any other code would mean nothing to the interface.
-      return { error: { code: error.data ? error.code : 'UNKNOWN', message: error.message, data: error.data } };
+      return { error: { code: error.data ? error.code : 'UNKNOWN', message: scrub(error.message), data: error.data } };
     }
   });
   handle('plugins:list', () => store.list());
@@ -48,16 +48,19 @@ function register() {
   });
 }
 
-/** Where the audio of a song is now, with the servers it may come from. */
-async function resolveAudio(args) {
+/** A download belongs to the plugin that is on when it starts. */
+function audioSession() {
   const plugin = store.active();
-  const audio = await engine.run(plugin, 'audio', args);
-  return { ...audio, hosts: plugin.manifest.hosts };
+  return {
+    signal: engine.lease(plugin),
+    /** Where the audio of a song is now, with the servers it may come from. */
+    resolve: async args => ({ ...await engine.run(plugin, 'audio', args), hosts: plugin.manifest.hosts })
+  };
 }
 
-/** Closes the hidden window a plugin runs in; the next call opens another. */
+/** Closes the hidden windows plugins run in; the next call opens another. */
 function dispose() {
   engine?.dispose();
 }
 
-module.exports = { register, resolveAudio, dispose };
+module.exports = { register, audioSession, dispose };

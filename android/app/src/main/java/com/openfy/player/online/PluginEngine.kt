@@ -20,12 +20,12 @@ import org.json.JSONObject
 /** One isolated JavaScript context: no network, files or DOM. */
 interface ScriptContext {
     /** The text the script ends with. Throws [ScriptGone] or [ScriptTimeout]. */
-    fun evaluate(code: String): String
+    fun evaluate(code: String, waitMs: Long): String
     fun close()
 }
 
 fun interface ScriptFactory {
-    fun create(): ScriptContext
+    fun create(waitMs: Long): ScriptContext
 }
 
 /** The context or its process died; a new one may work. */
@@ -36,27 +36,29 @@ class ScriptTimeout : Exception("plugin timeout")
 /** Contexts of androidx.javascriptengine, in one separate process for the whole app. */
 class SandboxScripts(private val context: Context, private val timeoutMs: Long = 30_000) : ScriptFactory {
 
-    override fun create(): ScriptContext {
+    override fun create(waitMs: Long): ScriptContext {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !JavaScriptSandbox.isSupported()) throw tooOld()
         return try {
-            isolate()
+            isolate(minOf(waitMs, timeoutMs))
         } catch (_: IllegalStateException) {
             // The sandbox had died since it was last used.
             drop()
-            isolate()
+            isolate(minOf(waitMs, timeoutMs))
+        } catch (_: TimeoutException) {
+            throw ScriptTimeout()
         }
     }
 
-    private fun isolate(): ScriptContext {
-        val sandbox = sandbox()
+    private fun isolate(waitMs: Long): ScriptContext {
+        val sandbox = sandbox(waitMs)
         return Isolate(sandbox, sandbox.createIsolate())
     }
 
-    private fun sandbox(): JavaScriptSandbox = synchronized(SandboxScripts) { shared ?: connect() }
+    private fun sandbox(waitMs: Long): JavaScriptSandbox = synchronized(SandboxScripts) { shared ?: connect(waitMs) }
 
-    private fun connect(): JavaScriptSandbox {
+    private fun connect(waitMs: Long): JavaScriptSandbox {
         val created = JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext)
-            .get(timeoutMs, TimeUnit.MILLISECONDS)
+            .get(waitMs, TimeUnit.MILLISECONDS)
         // Pages of a plugin are bigger than what one Binder transaction carries.
         if (!created.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)) {
             created.close()
@@ -80,8 +82,8 @@ class SandboxScripts(private val context: Context, private val timeoutMs: Long =
         private val sandbox: JavaScriptSandbox,
         private val isolate: JavaScriptIsolate
     ) : ScriptContext {
-        override fun evaluate(code: String): String = try {
-            isolate.evaluateJavaScriptAsync(code).get(timeoutMs, TimeUnit.MILLISECONDS)
+        override fun evaluate(code: String, waitMs: Long): String = try {
+            isolate.evaluateJavaScriptAsync(code).get(minOf(waitMs, timeoutMs), TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
             // Without this feature, closing the isolate would leave the loop running.
             if (!sandbox.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_ISOLATE_TERMINATION)) drop(sandbox)
@@ -129,11 +131,11 @@ class PluginEngine(
     /** Guards [on] and [loaded], and is never held while a script runs. */
     private val state = Any()
 
-    /** The hash of the package of the plugin that is on. */
-    private var on: String? = null
+    /** The activation that is on; see [PluginStore.active]. */
+    private var on = 0
 
-    /** Its context, by that hash. */
-    private var loaded: Pair<String, ScriptContext>? = null
+    /** Its context, by that activation. */
+    private var loaded: Pair<Int, ScriptContext>? = null
 
     /** Held while a context is created, so there is only one. */
     private val creating = Any()
@@ -146,9 +148,10 @@ class PluginEngine(
     fun verify(code: String, capabilities: List<String>) {
         var context: ScriptContext? = null
         try {
-            context = scripts.create()
-            load(context, code)
-            val ready = context.evaluate("__openfy.ready()").split(',')
+            val deadline = now() + timeoutMs
+            context = scripts.create(left(deadline))
+            load(context, code, deadline)
+            val ready = context.evaluate("__openfy.ready()", left(deadline)).split(',')
             if (!ready.containsAll(capabilities)) invalid("O plugin não faz tudo o que declara em \"capabilities\".")
         } catch (error: OnlineException) {
             if (error.code == ErrorCode.EXTRACTOR_OUTDATED) invalid("O código do plugin não carrega.")
@@ -163,15 +166,15 @@ class PluginEngine(
     }
 
     /** Tells which plugin is on now; calls of any other end. */
-    fun activate(sha256: String?) {
+    fun activate(turn: Int) {
         val old = synchronized(state) {
-            on = sha256
-            loaded?.takeIf { it.first != sha256 }?.also { loaded = null }
+            on = turn
+            loaded?.takeIf { it.first != turn }?.also { loaded = null }
         }
         old?.second?.close()
     }
 
-    fun isOn(sha256: String): Boolean = synchronized(state) { on == sha256 }
+    fun isOn(turn: Int): Boolean = synchronized(state) { on == turn }
 
     /** The cleaned answer of one call to the plugin. */
     fun call(
@@ -180,15 +183,18 @@ class PluginEngine(
         args: JSONObject,
         isCancelled: () -> Boolean = { false }
     ): JSONObject {
+        // One deadline for the whole call, also over a second try.
+        val deadline = now() + timeoutMs
         var retried = false
         while (true) {
             var context: ScriptContext? = null
             try {
-                context = contextOf(plugin)
-                val value = run(context, plugin, kind, args, isCancelled)
+                context = contextOf(plugin, deadline)
+                val value = run(context, plugin, kind, args, deadline, isCancelled)
                 val input = JSONObject().put("kind", kind).put("value", value).put("input", args)
-                val cleaned = trusted("__openfy.clean(${quote(input.toString())})")
+                val cleaned = trusted("__openfy.clean(${quote(input.toString())})", deadline)
                 ensureOn(plugin)
+                left(deadline)
                 return cleaned
             } catch (_: ScriptTimeout) {
                 context?.let(::discard)
@@ -210,28 +216,28 @@ class PluginEngine(
     }
 
     private fun ensureOn(plugin: InstalledPlugin) {
-        if (!isOn(plugin.sha256)) throw changed()
+        if (!isOn(plugin.turn)) throw changed()
     }
 
     private fun changed() = OnlineException(ErrorCode.NO_PLUGIN, ErrorData(detail = "plugin changed"))
 
     /** A late call never brings back the context of a plugin that is no longer on. */
-    private fun contextOf(plugin: InstalledPlugin): ScriptContext = synchronized(creating) {
-        current(plugin) ?: create(plugin)
+    private fun contextOf(plugin: InstalledPlugin, deadline: Long): ScriptContext = synchronized(creating) {
+        current(plugin) ?: create(plugin, deadline)
     }
 
     private fun current(plugin: InstalledPlugin): ScriptContext? = synchronized(state) {
         ensureOn(plugin)
-        loaded?.takeIf { it.first == plugin.sha256 }?.second
+        loaded?.takeIf { it.first == plugin.turn }?.second
     }
 
-    private fun create(plugin: InstalledPlugin): ScriptContext {
-        val context = scripts.create()
+    private fun create(plugin: InstalledPlugin, deadline: Long): ScriptContext {
+        val context = scripts.create(left(deadline))
         try {
-            load(context, plugin.code)
+            load(context, plugin.code, deadline)
             synchronized(state) {
                 ensureOn(plugin)
-                loaded = plugin.sha256 to context
+                loaded = plugin.turn to context
             }
         } catch (error: Exception) {
             context.close()
@@ -245,24 +251,31 @@ class PluginEngine(
         context.close()
     }
 
-    private fun load(context: ScriptContext, code: String) {
-        context.evaluate(runtime())
+    private fun load(context: ScriptContext, code: String, deadline: Long) {
+        context.evaluate(runtime(), left(deadline))
         // Ends in text, whatever the code ends with.
-        context.evaluate("$code\n;''")
+        context.evaluate("$code\n;''", left(deadline))
     }
 
-    private fun trusted(expression: String): JSONObject {
+    /** What remains of a deadline, for the next wait. */
+    private fun left(deadline: Long): Long {
+        val rest = deadline - now()
+        if (rest <= 0) throw ScriptTimeout()
+        return rest
+    }
+
+    private fun trusted(expression: String, deadline: Long = now() + timeoutMs): JSONObject {
         var retried = false
         while (true) {
             var context: ScriptContext? = null
             try {
                 context = synchronized(lock) {
-                    trusted ?: scripts.create().also {
-                        it.evaluate(runtime())
+                    trusted ?: scripts.create(left(deadline)).also {
+                        it.evaluate(runtime(), left(deadline))
                         trusted = it
                     }
                 }
-                val answer = JSONObject(context.evaluate(expression))
+                val answer = JSONObject(context.evaluate(expression, left(deadline)))
                 answer.optJSONObject("error")?.let { throw failure(it) }
                 return answer.getJSONObject("value")
             } catch (_: ScriptTimeout) {
@@ -289,23 +302,23 @@ class PluginEngine(
         plugin: InstalledPlugin,
         kind: String,
         args: JSONObject,
+        deadline: Long,
         isCancelled: () -> Boolean
     ): Any {
         val key = calls.incrementAndGet()
         val settings = JSONObject()
         plugin.settings.forEach { (name, value) -> settings.put(name, value) }
         val input = JSONObject().put("call", key).put("kind", kind).put("args", args).put("settings", settings)
-        context.evaluate("__openfy.start(${quote(input.toString())})")
+        context.evaluate("__openfy.start(${quote(input.toString())})", left(deadline))
 
-        val deadline = now() + timeoutMs
         var made = 0
         while (true) {
             ensureOn(plugin)
             if (isCancelled()) throw OnlineException(ErrorCode.CANCELLED)
-            if (now() >= deadline) throw ScriptTimeout()
-            val step = JSONObject(context.evaluate("__openfy.take($key)"))
+            val step = JSONObject(context.evaluate("__openfy.take($key)", left(deadline)))
             val result = step.optJSONObject("result")
             if (result != null) {
+                left(deadline)
                 result.optJSONObject("error")?.let { throw failure(it) }
                 return result.opt("value") ?: JSONObject.NULL
             }
@@ -324,7 +337,7 @@ class PluginEngine(
                 fetch(batch, plugin.hosts, deadline).forEach { answers.put(it) }
             }
             val delivery = JSONObject().put("call", key).put("answers", answers)
-            context.evaluate("__openfy.deliver(${quote(delivery.toString())})")
+            context.evaluate("__openfy.deliver(${quote(delivery.toString())})", left(deadline))
         }
     }
 

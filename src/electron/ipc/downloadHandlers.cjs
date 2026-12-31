@@ -1,13 +1,13 @@
 const { ipcMain, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { execFile } = require('child_process');
+const crypto = require('crypto');
 
 const plugins = require('../plugins/index.cjs');
 const { downloadAudio } = require('../plugins/download.cjs');
+const { scrub } = require('../plugins/network.cjs');
 const {
-  getFfmpegExecutable,
-  runFfmpeg,
+  writeWithFfmpeg,
   downloadImage,
   sanitizeFilename,
   parseVideoTitleAndArtist,
@@ -30,24 +30,29 @@ function coded(error) {
   const code = error.code === 'ENOSPC' ? 'NO_SPACE'
     : error instanceof TypeError ? 'INVALID_INPUT'
       : /^[A-Z_]+$/.test(error.code) && !/^E[A-Z]+$/.test(error.code) ? error.code : 'UNKNOWN';
-  return new Error(`[${code}] ${error.message}`);
+  return new Error(`[${code}] ${scrub(error.message)}`);
 }
 
 /** The song's audio as an m4a file in the temporary folder. */
 async function downloadTempAudio({ videoId, title, artist, album, duration }) {
   requireVideoId(videoId);
-  const folder = app.getPath('temp');
+  const session = plugins.audioSession();
   const audio = await downloadAudio({
     id: videoId,
-    folder,
-    resolve: () => plugins.resolveAudio({ id: videoId, title, artist, album, duration })
+    folder: app.getPath('temp'),
+    signal: session.signal,
+    resolve: () => session.resolve({ id: videoId, title, artist, album, duration })
   });
   if (audio.format === 'm4a') return audio.path;
-  const target = path.join(folder, `temp_audio_${videoId}.m4a`);
+  const target = audio.path.replace(/\.[a-z0-9]+$/, '.m4a');
   try {
-    await runFfmpeg(['-y', '-i', audio.path, '-c:a', 'aac', '-b:a', '192k', '-vn', target]);
+    await writeWithFfmpeg(['-y', '-i', audio.path, '-c:a', 'aac', '-b:a', '192k', '-vn'], target);
   } finally {
     await fs.promises.rm(audio.path, { force: true });
+  }
+  if (session.signal.aborted) {
+    await fs.promises.rm(target, { force: true });
+    throw session.signal.reason;
   }
   return target;
 }
@@ -56,12 +61,12 @@ async function downloadTempAudio({ videoId, title, artist, album, duration }) {
 async function downloadTempCover(videoId, coverUrl) {
   requireVideoId(videoId);
   if (!coverUrl) return '';
-  const tempCoverPath = path.join(app.getPath('temp'), `cover_${videoId}.jpg`);
+  const tempCoverPath = path.join(app.getPath('temp'), `cover_${videoId}_${crypto.randomUUID()}.jpg`);
   try {
     await downloadImage(coverUrl, tempCoverPath);
     return tempCoverPath;
   } catch (err) {
-    console.warn('Failed to download cover art:', err.message);
+    console.warn('Failed to download cover art:', scrub(err.message));
     return '';
   }
 }
@@ -98,12 +103,12 @@ async function packageAudio({ tempAudioPath, tempCoverPath, title, artist, album
 
   let ffmpegArgs;
   if (tempCoverPath && fs.existsSync(tempCoverPath)) {
-    ffmpegArgs = ['-y', '-i', tempAudioPath, '-i', tempCoverPath, '-map', '0:a', '-map', '1:v', '-c:a', 'copy', '-c:v', 'mjpeg', '-disposition:v', 'attached_pic', ...metadataArgs, finalFilePath];
+    ffmpegArgs = ['-y', '-i', tempAudioPath, '-i', tempCoverPath, '-map', '0:a', '-map', '1:v', '-c:a', 'copy', '-c:v', 'mjpeg', '-disposition:v', 'attached_pic', ...metadataArgs];
   } else {
-    ffmpegArgs = ['-y', '-i', tempAudioPath, '-c:a', 'copy', ...metadataArgs, finalFilePath];
+    ffmpegArgs = ['-y', '-i', tempAudioPath, '-c:a', 'copy', ...metadataArgs];
   }
 
-  await runFfmpeg(ffmpegArgs);
+  await writeWithFfmpeg(ffmpegArgs, finalFilePath);
   return finalFilePath;
 }
 
@@ -129,7 +134,15 @@ async function fetchSaveLyrics({ title, artist, album, duration, finalFilePath, 
   return { lrcContent, hasLrc: !!lrcContent };
 }
 
-async function downloadSong({ id, title, artist, album, coverUrl, duration, downloadDir, genre, year }) {
+const songs = new Map();
+
+function downloadSong(options) {
+  const key = `${options.downloadDir}\n${options.id}`;
+  if (!songs.has(key)) songs.set(key, saveSong(options).finally(() => songs.delete(key)));
+  return songs.get(key);
+}
+
+async function saveSong({ id, title, artist, album, coverUrl, duration, downloadDir, genre, year }) {
   requireVideoId(id);
   downloadDir = assertPathAllowed(downloadDir);
   let tempAudioPath = '';
@@ -155,7 +168,7 @@ function registerDownloadHandlers() {
     try {
       return await run(options);
     } catch (err) {
-      console.error(`[Download] ${channel}:`, err.message);
+      console.error(`[Download] ${channel}:`, scrub(err.message));
       throw coded(err);
     }
   });
@@ -202,21 +215,12 @@ function registerDownloadHandlers() {
         throw new Error('Caminho não é um arquivo');
       }
 
-      const ffmpegBin = getFfmpegExecutable();
       const metadataTitle = String(metadata.title || '');
       const metadataArtist = String(metadata.artist || '');
       const metadataAlbum = String(metadata.album || '');
       const metadataGenre = String(metadata.genre || '');
       const metadataYear = metadata.year ? String(metadata.year) : '';
       const metadataTrack = metadata.trackNumber ? String(metadata.trackNumber) : '';
-
-      const tempOutputPath = `${resolvedPath}.tmp${ext}`;
-      let tempCoverPath = null;
-
-      const baseArgs = [
-        '-y',
-        '-i', resolvedPath
-      ];
 
       const metadataArgs = [
         '-metadata', `title=${metadataTitle}`,
@@ -227,48 +231,28 @@ function registerDownloadHandlers() {
       if (metadataYear) metadataArgs.push('-metadata', `date=${metadataYear}`);
       if (metadataTrack) metadataArgs.push('-metadata', `track=${metadataTrack}`);
 
-      let args = [];
-
-      if (coverArt) {
-        const coverBuffer = Buffer.from(coverArt.split(',')[1] || '', 'base64');
-        tempCoverPath = path.join(app.getPath('temp'), `metadata_cover_${Date.now()}.jpg`);
-        await fs.promises.writeFile(tempCoverPath, coverBuffer);
-        args = [
-          ...baseArgs,
-          '-i', tempCoverPath,
-          '-map', '0:a',
-          '-map', '1:v',
-          '-c:a', 'copy',
-          '-c:v', 'mjpeg',
-          '-disposition:v', 'attached_pic',
-          ...metadataArgs,
-          tempOutputPath
-        ];
-      } else {
-        args = [
-          ...baseArgs,
-          '-c', 'copy',
-          ...metadataArgs,
-          tempOutputPath
-        ];
+      let tempCoverPath = null;
+      try {
+        let args = ['-y', '-i', resolvedPath, '-c', 'copy', ...metadataArgs];
+        if (coverArt) {
+          const coverBuffer = Buffer.from(coverArt.split(',')[1] || '', 'base64');
+          tempCoverPath = path.join(app.getPath('temp'), `metadata_cover_${crypto.randomUUID()}.jpg`);
+          await fs.promises.writeFile(tempCoverPath, coverBuffer);
+          args = [
+            '-y', '-i', resolvedPath,
+            '-i', tempCoverPath,
+            '-map', '0:a',
+            '-map', '1:v',
+            '-c:a', 'copy',
+            '-c:v', 'mjpeg',
+            '-disposition:v', 'attached_pic',
+            ...metadataArgs
+          ];
+        }
+        await writeWithFfmpeg(args, resolvedPath);
+      } finally {
+        if (tempCoverPath) await fs.promises.rm(tempCoverPath, { force: true });
       }
-
-      await new Promise((resolve, reject) => {
-        execFile(ffmpegBin, args, (err, stdout, stderr) => {
-          if (err) {
-            console.error('ffmpeg metadata update error:', stderr);
-            reject(err);
-          } else {
-            resolve(stdout);
-          }
-        });
-      });
-
-      if (tempCoverPath) {
-        await fs.promises.unlink(tempCoverPath).catch(() => {});
-      }
-
-      await fs.promises.rename(tempOutputPath, resolvedPath);
       return { success: true };
     } catch (err) {
       console.error('Failed to update track metadata:', err);

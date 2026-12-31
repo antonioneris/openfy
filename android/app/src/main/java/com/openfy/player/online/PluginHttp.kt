@@ -3,6 +3,8 @@ package com.openfy.player.online
 import java.io.ByteArrayOutputStream
 import java.net.MalformedURLException
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class PluginResponse(val status: Int, val url: String, val headers: Map<String, String>, val body: ByteArray)
 
@@ -19,6 +21,7 @@ object PluginHttp {
     private val REDIRECTS = setOf(301, 302, 303, 307, 308)
     private const val MAX_REDIRECTS = 5
     private const val TOTAL_MS = 30_000L
+    private val watchdog = Executors.newSingleThreadScheduledExecutor { Thread(it).apply { isDaemon = true } }
 
     /** An https address on port 443 of a public server name, or null. */
     fun publicUrl(value: String): URL? {
@@ -66,21 +69,43 @@ object PluginHttp {
         body: ByteArray?,
         abort: Abort,
         maxBytes: Int,
+        totalMs: Long = TOTAL_MS,
         allowed: (URL) -> Boolean
     ): PluginResponse {
-        val deadline = System.nanoTime() + TOTAL_MS * 1_000_000
+        val deadline = System.nanoTime() + totalMs * 1_000_000
+        // Closes the connection a hop is blocked on: the time is for all of them together.
+        val timer = watchdog.schedule(Runnable { abort.cancel()?.invoke() }, totalMs, TimeUnit.MILLISECONDS)
+        try {
+            return follow(http, method, firstUrl, headers, body, abort, maxBytes, deadline, allowed)
+        } finally {
+            timer.cancel(false)
+        }
+    }
+
+    private fun follow(
+        http: AudioHttp,
+        method: String,
+        firstUrl: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+        abort: Abort,
+        maxBytes: Int,
+        deadline: Long,
+        allowed: (URL) -> Boolean
+    ): PluginResponse {
         var url = firstUrl
         var verb = method
         var data = body
         var sent = headers
         repeat(MAX_REDIRECTS + 1) {
-            if (abort.isAborted) interrupted("cancelled")
+            if (abort.isAborted || System.nanoTime() > deadline) interrupted("cancelled or too slow")
             val checked = publicUrl(url)
             if (checked == null || !allowed(checked)) {
                 val host = runCatching { URL(url).host }.getOrDefault("")
                 throw OnlineException(ErrorCode.INVALID_INPUT, ErrorData(detail = "host not allowed: $host"))
             }
             http.send(verb, url, sent, data, abort).use { response ->
+                if (System.nanoTime() > deadline) interrupted("response too slow")
                 if (response.status !in REDIRECTS) {
                     val received = response.all()
                         .filterKeys { name -> name != "set-cookie" && name != "set-cookie2" }

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { fail, follow, hostAllowed } = require('./network.cjs');
+const { fail, follow } = require('./network.cjs');
 
 const MAX_PACKAGE = 1536 * 1024;
 const MAX_VALUE = 500;
@@ -14,7 +14,8 @@ const isNewer = (version, than) => {
   return at >= 0 && a[at] > b[at];
 };
 
-const covered = (host, hosts) => hosts.includes(host) || hostAllowed(host.replace(/^\*\./, ''), hosts);
+// A wildcard covers the names below it, not the name itself.
+const covered = (host, hosts) => hosts.includes(host) || hosts.some(old => old.startsWith('*.') && host.endsWith(old.slice(1)));
 
 function createStore({ directory, engine, fetch: send, onChange = () => {} }) {
   let pending = null;
@@ -110,8 +111,10 @@ function createStore({ directory, engine, fetch: send, onChange = () => {} }) {
     if (!pending || token !== pending.token) throw fail('INVALID_INPUT', 'preview the plugin again');
     const { manifest, code } = pending;
     const old = read(manifest.id);
-    const settings = Object.fromEntries(manifest.settings
-      .filter(field => old?.settings[field.key]).map(field => [field.key, old.settings[field.key]]));
+    // A field that stopped or started being secret loses its value.
+    const kept = field => old?.settings[field.key] &&
+      old.manifest.settings.find(item => item.key === field.key)?.secret === field.secret;
+    const settings = Object.fromEntries(manifest.settings.filter(kept).map(field => [field.key, old.settings[field.key]]));
     writeAtomic(fileOf(manifest.id), JSON.stringify({ manifest, code, settings, sha256: token }));
     if (!old) writeAtomic(enabledFile, manifest.id);
     pending = null;

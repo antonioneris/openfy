@@ -93,4 +93,27 @@ describe('store', () => {
       await expect(store.preview({ url })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     }
   });
+
+  it('drops a value when its field stops or starts being secret', async () => {
+    const store = open();
+    const id = 'com.example.demo';
+    const install = async (change: object) => store.install({ token: (await store.preview({ data: pack(change) })).preview.token });
+    await install({});
+    store.setSettings({ id, values: { user: 'ana', token: 's3cret' } });
+    const after = await install({ version: '2.0.0', settings: [{ key: 'user', label: 'User' }, { key: 'token', label: 'Token' }] });
+    expect(after.plugins[0]).toMatchObject({ filled: ['user'], values: { token: '' } });
+    expect(store.active().settings).toEqual({ user: 'ana' });
+  });
+
+  it.each([
+    [['a.com'], ['*.a.com'], ['*.a.com']],
+    [['*.a.com'], ['a.com'], ['a.com']],
+    [['*.a.com'], ['x.a.com', '*.x.a.com', '*.a.com'], []],
+    [['x.a.com'], ['*.x.a.com', 'y.a.com'], ['*.x.a.com', 'y.a.com']],
+  ])('from %j to %j the new servers are %j', async (before, after, added) => {
+    const store = open();
+    store.install({ token: (await store.preview({ data: pack({ hosts: before }) })).preview.token });
+    const { preview } = await store.preview({ data: pack({ hosts: after, version: '2.0.0' }) });
+    expect(preview.newHosts).toEqual(added);
+  });
 });

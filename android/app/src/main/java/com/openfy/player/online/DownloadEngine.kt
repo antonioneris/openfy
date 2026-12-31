@@ -36,6 +36,9 @@ class DownloadEngine(
     /** Like the queue's, but null when nothing can be downloaded at all. */
     fun readyIn(): Long? = if (source.hasAudio()) queue.readyIn() else null
 
+    /** Tells the listeners if nothing runs: without a plugin there is nothing to wait for. */
+    fun recheck() = worker.execute { notifyIfIdle() }
+
     fun start() {
         paused = false
         if (!fill()) {

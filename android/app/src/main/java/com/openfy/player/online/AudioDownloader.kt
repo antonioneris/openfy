@@ -36,6 +36,8 @@ class AudioDownloader(
     /** Progress of the current call. */
     private class State(val abort: Abort, val onProgress: (Long, Long) -> Unit) {
         var candidate: AudioCandidate? = null
+        /** Whether the activation of the first resolution still lasts. */
+        var owner: (() -> Boolean)? = null
         var part: File? = null
         var offset = 0L
         var total = -1L
@@ -73,6 +75,8 @@ class AudioDownloader(
                 state.attempts++
                 val resolved = resolve()
                 val candidate = resolved.candidate
+                if (state.owner == null) state.owner = candidate.isCurrent
+                checkCancelled(state)
                 val name = store.nameFor(videoId, candidate.container)
                 adopt(state, candidate, store.partFor(name))
                 try {
@@ -120,7 +124,7 @@ class AudioDownloader(
     private fun checkCancelled(state: State) {
         if (state.abort.isAborted) throw OnlineException(ErrorCode.CANCELLED, state.data())
         // A download belongs to the plugin it started with: it starts over with another.
-        if (state.candidate?.isCurrent?.invoke() == false) {
+        if (state.owner?.invoke() == false) {
             throw OnlineException(ErrorCode.NO_PLUGIN, state.data(detail = "plugin changed"))
         }
     }

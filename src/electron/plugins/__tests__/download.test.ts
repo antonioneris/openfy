@@ -32,10 +32,10 @@ describe('downloadAudio', () => {
     const fetch = server();
     const result = await run(fetch);
     expect(fs.readFileSync(result.path)).toEqual(FILE);
-    expect(path.basename(result.path)).toBe('temp_audio_song.m4a');
+    expect(path.basename(result.path)).toMatch(/^temp_audio_song_[0-9a-f-]{36}\.m4a$/);
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(fetch.mock.calls[0][1].headers).toEqual({ 'User-Agent': 'me', 'Accept-Encoding': 'identity', Range: 'bytes=0-3' });
-    expect(fs.readdirSync(folder)).toEqual(['temp_audio_song.m4a']);
+    expect(fs.readdirSync(folder)).toEqual([path.basename(result.path)]);
   });
 
   it('asks for a new address after a 403 and goes on where it stopped', async () => {
@@ -83,5 +83,34 @@ describe('downloadAudio', () => {
     const fetch = server();
     await expect(run(fetch, jest.fn(async () => ({ ...audio, url: 'https://evil.com/a' })))).rejects.toMatchObject({ code: 'EXTRACTOR_OUTDATED' });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('shares one download between calls for the same song', async () => {
+    const fetch = server();
+    const [first, second] = await Promise.all([run(fetch), run(fetch)]);
+    expect(second.path).toBe(first.path);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect((await run(server())).path).not.toBe(first.path);
+  });
+
+  it('stops and deletes the partial file when the plugin changes', async () => {
+    const abort = new AbortController();
+    const files = server();
+    const fetch = jest.fn(async (url: string, init: { headers: Record<string, string> }) => {
+      if (fetch.mock.calls.length === 2) abort.abort(Object.assign(new Error('plugin changed'), { code: 'NO_PLUGIN' }));
+      return files(url, init);
+    });
+    const resolve = jest.fn(async () => audio);
+    await expect(run(fetch, resolve, { signal: abort.signal })).rejects.toMatchObject({ code: 'NO_PLUGIN', message: 'plugin changed' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(fs.readdirSync(folder)).toEqual([]);
+  });
+
+  it('refuses a whole file over 16 MB sent instead of a range', async () => {
+    const big = Buffer.alloc(16 * 1024 * 1024 + 1);
+    const fetch = jest.fn(async () => new Response(big, { headers: { 'content-length': String(big.length) } }));
+    await expect(run(fetch)).rejects.toMatchObject({ code: 'INTERRUPTED' });
+    expect(fs.readdirSync(folder)).toEqual([]);
   });
 });

@@ -33,7 +33,9 @@
   const tidy = value => value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
   const text = (value, max) => (typeof value === 'string' ? tidy(value).slice(0, max) : '');
   const list = value => (Array.isArray(value) ? value : []);
-  const seconds = value => (Number.isFinite(value) && value > 0 && value < 1e6 ? Math.round(value) : null);
+  const whole = value => (Number.isFinite(value) && value > 0 && value < 1e6 ? Math.round(value) : null);
+  /** A day at most, as the queues on the phones expect. */
+  const seconds = value => (whole(value) <= 86400 ? whole(value) : null);
   const isHttps = value => typeof value === 'string' && value.length <= 4096 && HTTPS.test(value);
 
   function fail(message) {
@@ -86,7 +88,7 @@
 
   function images(value) {
     return list(value).filter(item => isObject(item) && isHttps(item.url) && item.url.length <= 2048).slice(0, 10)
-      .map(item => ({ url: item.url, width: seconds(item.width) || 0, height: seconds(item.height) || 0 }))
+      .map(item => ({ url: item.url, width: whole(item.width) || 0, height: whole(item.height) || 0 }))
       .sort((a, b) => a.width * a.height - b.width * b.height);
   }
 
@@ -163,7 +165,7 @@
       return {
         type: value.type === 'album' ? 'ALBUM' : 'PLAYLIST', playlistId: input.id, name, year,
         artist: person(value.artist), thumbnails: images(value.images), tracks: tracks.slice(0, MAX_TRACKS),
-        skipped: (seconds(value.skipped) || 0) + all.length - tracks.length,
+        skipped: (whole(value.skipped) || 0) + all.length - tracks.length,
         truncated: value.truncated === true || tracks.length > MAX_TRACKS,
       };
     },

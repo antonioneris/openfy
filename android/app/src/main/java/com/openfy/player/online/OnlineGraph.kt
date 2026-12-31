@@ -83,7 +83,7 @@ class OnlineGraph private constructor(context: Context) {
             online.forget()
             // The car asks again for its lists.
             library.listeners.forEach { it(false) }
-            if (engine.hasWork()) DownloadService.start(context)
+            if (engine.hasWork()) DownloadService.start(context) else engine.recheck()
         }
     }
 

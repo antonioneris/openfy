@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Plugins need Android 8; the app itself does not, and checks before using them. -->
+    <uses-sdk tools:overrideLibrary="androidx.javascriptengine" />
+</manifest>

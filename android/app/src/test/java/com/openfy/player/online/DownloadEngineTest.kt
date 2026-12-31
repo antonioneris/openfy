@@ -361,4 +361,20 @@ class DownloadEngineTest {
         assertEquals(0, job().attempts)
         assertEquals(1, resolved.size)
     }
+
+    @Test
+    fun losingThePluginDropsTheWaitForARetry() {
+        onResolve = { throw OnlineException(ErrorCode.INTERRUPTED) }
+        queue.enqueue(listOf(request()))
+        engine.start()
+        assertTrue(engine.readyIn()!! > 0)
+        var idle = 0
+        engine.idleListeners.add { idle++ }
+
+        audioPlugin = false
+        engine.recheck()
+
+        assertEquals(1, idle)
+        assertNull(engine.readyIn())
+    }
 }
