@@ -1082,7 +1082,7 @@ export const SearchView: React.FC = () => {
                                     >
                                       <Heart size={14} fill={localMatch.isFavorite ? "currentColor" : "none"} />
                                     </button>
-                                    <span title="Música na Biblioteca (Local)"><Check size={16} color="var(--spotify-green)" /></span>
+                                    <span className={styles.savedCheck} title="Música na Biblioteca (Local)"><Check size={16} color="var(--spotify-green)" /></span>
                                   </div>
                                 ) : failed ? (
                                   <button

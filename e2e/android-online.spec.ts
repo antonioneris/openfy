@@ -318,6 +318,12 @@ test('a song already in the library is not downloaded again', async ({ page }) =
   await page.reload();
   await search(page);
   await expect(row(page, 'Primeira').getByText('Baixada')).toBeVisible();
+  // Nothing in the row goes past its edge.
+  const box = (await row(page, 'Primeira').boundingBox())!;
+  for (const item of await row(page, 'Primeira').locator('button, svg').all()) {
+    const inner = await item.boundingBox();
+    if (inner) expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 1);
+  }
   await expect(row(page, 'Primeira').getByTitle('Baixar música')).toHaveCount(0);
   await row(page, 'Primeira').click();
   await expectPlaying(page, 'video000001');

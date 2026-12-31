@@ -720,6 +720,11 @@
     min-width: 44px;
   }
 
+  /* The row already says "Baixada", and there is only room for one touch target. */
+  .savedCheck {
+    display: none;
+  }
+
   .searchBarContainer {
     padding-block: 2px;
   }
