@@ -49,14 +49,8 @@ android {
         }
     }
     compileOptions {
-        // NewPipeExtractor needs java.nio and other APIs missing below Android 13.
+        // For java.nio and other APIs missing on older Androids.
         coreLibraryDesugaringEnabled true
-    }
-    packaging {
-        resources {
-            // Stray files inside the jsoup jar.
-            excludes += ['META-INF/README.md', 'META-INF/CHANGES', 'META-INF/COPYRIGHT']
-        }
     }
     testOptions {
         unitTests {
@@ -90,8 +84,8 @@ dependencies {
     implementation "androidx.core:core:$androidxCoreVersion"
     implementation project(':capacitor-android')
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
-    // GPL-3.0-or-later: see the notices in README.md.
-    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'
+    // Runs plugins in a separate process of the system's WebView.
+    implementation 'androidx.javascriptengine:javascriptengine:1.0.0'
     implementation 'androidx.media3:media3-exoplayer:1.11.2'
     implementation 'androidx.media3:media3-session:1.11.2'
     testImplementation 'org.robolectric:robolectric:4.16.1'

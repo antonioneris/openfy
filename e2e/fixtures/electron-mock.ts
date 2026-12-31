@@ -1,11 +1,12 @@
 import path from 'path';
+import { PLUGIN_REGISTRY_SCRIPT } from './plugin-mock';
 
 // Get the project root path dynamically
 const PROJECT_ROOT = process.cwd();
 const LIBRARY_PATH = path.join(PROJECT_ROOT, 'e2e', 'fixtures', 'test-library');
 const DOWNLOADS_PATH = path.join(PROJECT_ROOT, 'e2e', 'downloads');
 
-export const MOCK_SPOTIFY_PLAYLIST = {
+export const MOCK_ONLINE_PLAYLIST = {
   id: '4iVma1T5JWR8T8PqVpBlyH',
   name: 'Playlist de Teste E2E',
   artist: 'Artista Teste',
@@ -54,14 +55,56 @@ export const MOCK_TRACKS = [
 ];
 
 export const ELECTRON_API_SCRIPT = `
+  ${PLUGIN_REGISTRY_SCRIPT}
   (function() {
     var MOCK_TRACKS = ${JSON.stringify(MOCK_TRACKS)};
     var LIBRARY_PATH = ${JSON.stringify(LIBRARY_PATH)};
     var DOWNLOADS_PATH = ${JSON.stringify(DOWNLOADS_PATH)};
-    var MOCK_PLAYLIST = ${JSON.stringify(MOCK_SPOTIFY_PLAYLIST)};
+    var MOCK_PLAYLIST = ${JSON.stringify(MOCK_ONLINE_PLAYLIST)};
     var MOCK_PLAYLISTS = [{ id: 'pl-1', name: 'Minha Playlist', cover: '', trackCount: 2 }];
 
+    // What the plugin answers; tests replace these.
+    window.__source = {
+      search: function() {
+        return Promise.resolve({
+          songs: [
+            { type: 'SONG', videoId: 'yt-1', name: 'YT Result 1', artist: { name: 'YT Artist 1' }, album: null, duration: 210, thumbnails: [] },
+            { type: 'SONG', videoId: 'yt-2', name: 'YT Result 2', artist: { name: 'YT Artist 2' }, album: null, duration: 195, thumbnails: [] },
+          ],
+          artists: [], albums: [], playlists: [], failed: []
+        });
+      },
+      suggest: function() { return Promise.resolve({ suggestions: [], artists: [] }); },
+      artist: function(args) { return Promise.resolve({ artistId: args.id, name: 'Artista', thumbnails: [], songs: [], albums: [] }); },
+      collection: function(args) {
+        return Promise.resolve({
+          type: 'PLAYLIST', playlistId: args.id, name: MOCK_PLAYLIST.name, artist: { artistId: null, name: MOCK_PLAYLIST.artist },
+          thumbnails: [{ url: MOCK_PLAYLIST.coverUrl, width: 300, height: 300 }], year: null,
+          tracks: MOCK_PLAYLIST.tracks, skipped: 0, truncated: false
+        });
+      },
+      link: function(args) {
+        var id = /(?:playlist\\/|[?&]list=)([\\w-]+)/.exec(args.url);
+        return Promise.resolve({ link: id ? { kind: 'collection', id: id[1] } : null });
+      }
+    };
+    var pluginListeners = [];
+    var registry = window.__pluginRegistry(function(list) { pluginListeners.forEach(function(l) { l(list); }); });
+    var answer = function(run) {
+      return Promise.resolve().then(run).then(
+        function(value) { return { value: value }; },
+        function(error) { return { error: { code: error.code || 'UNKNOWN', message: error.message, data: error.data } }; });
+    };
+    var plugins = {
+      onChanged: function(callback) { pluginListeners.push(callback); return function() {}; },
+      call: function(kind, args) { return answer(function() { return window.__source[kind](args); }); }
+    };
+    Object.keys(registry).forEach(function(name) {
+      plugins[name] = function(options) { return answer(function() { return registry[name](options); }); };
+    });
+
     window.electronAPI = {
+      plugins: plugins,
       isElectron: true,
       platform: 'darwin',
 
@@ -107,49 +150,10 @@ export const ELECTRON_API_SCRIPT = `
       incrementPlayCount: function() { return Promise.resolve(true); },
       updateLastPlayed: function() { return Promise.resolve(true); },
 
-      // Spotify - resolves the playlist URL
-      resolveSpotifyUrl: function(url) {
-        if (url.indexOf('spotify.com/playlist/') !== -1) {
-          return Promise.resolve(MOCK_PLAYLIST);
-        }
-        return Promise.resolve(null);
-      },
-
-      // Autocomplete - detects Spotify playlist URLs
-      getSearchAutocomplete: function(q) {
-        if (q.indexOf('spotify.com/playlist/') !== -1) {
-          return Promise.resolve({ suggestions: [], playlist: MOCK_PLAYLIST });
-        }
-        return Promise.resolve({ suggestions: [], playlist: null });
-      },
-
-      // YouTube Music search
-      searchYouTubeMusic: function(q) {
-        return Promise.resolve({
-          songs: [
-            { videoId: 'yt-1', name: 'YT Result 1', artist: { name: 'YT Artist 1' }, duration: 210, thumbnails: [] },
-            { videoId: 'yt-2', name: 'YT Result 2', artist: { name: 'YT Artist 2' }, duration: 195, thumbnails: [] },
-          ],
-          artists: [],
-          albums: [],
-          playlists: []
-        });
-      },
-      getPlaylistDetails: function(id) {
-        return Promise.resolve({
-          name: 'YT Playlist',
-          artist: { name: 'YT Artist' },
-          thumbnails: [{ url: 'https://via.placeholder.com/300' }],
-          tracks: []
-        });
-      },
-      getAlbumTracks: function() { return Promise.resolve([]); },
-
       // Downloads - uses the real downloads path
       downloadSong: function(opts) {
         return Promise.resolve({ status: 'success', filepath: DOWNLOADS_PATH + '/' + opts.title + '.m4a', hasLrc: false });
       },
-      ytResolveId: function(opts) { return Promise.resolve({ videoId: 'resolved-' + opts.id }); },
       ytDownloadTempAudio: function() { return Promise.resolve('/tmp/audio.m4a'); },
       ytDownloadTempCover: function() { return Promise.resolve('/tmp/cover.jpg'); },
       ytPackageAudio: function(opts) { return Promise.resolve(DOWNLOADS_PATH + '/' + opts.title + '.m4a'); },

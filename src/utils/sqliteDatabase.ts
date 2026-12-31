@@ -92,7 +92,8 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
         name TEXT,
         trackIds TEXT,
         ytPlaylistId TEXT,
-        coverUrl TEXT
+        coverUrl TEXT,
+        sourceTracks TEXT
       );
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
@@ -111,6 +112,7 @@ export async function getDatabase(binaryData?: Uint8Array): Promise<Database | n
     try { db.run("ALTER TABLE tracks ADD COLUMN albumArtist TEXT;"); } catch { /* column may already exist */ }
     try { db.run("ALTER TABLE playlists ADD COLUMN ytPlaylistId TEXT;"); } catch (_e) { /* column may already exist */ }
     try { db.run("ALTER TABLE playlists ADD COLUMN coverUrl TEXT;"); } catch (_e) { /* column may already exist */ }
+    try { db.run("ALTER TABLE playlists ADD COLUMN sourceTracks TEXT;"); } catch { /* column may already exist */ }
   } catch (err) {
     console.error('Failed to create/migrate SQLite tables:', err);
     sqliteSupported = false;
@@ -371,13 +373,24 @@ export async function savePlaylistsToSQLite(playlists: Playlist[]) {
   try {
     db.run("DELETE FROM playlists;");
 
-    const stmt = db.prepare("INSERT OR REPLACE INTO playlists (id, name, trackIds, ytPlaylistId, coverUrl) VALUES (?, ?, ?, ?, ?);");
+    const stmt = db.prepare("INSERT OR REPLACE INTO playlists (id, name, trackIds, ytPlaylistId, coverUrl, sourceTracks) VALUES (?, ?, ?, ?, ?, ?);");
     playlists.forEach(p => {
-      stmt.run([p.id, p.name, JSON.stringify(p.trackIds), p.ytPlaylistId || null, p.coverUrl || null]);
+      stmt.run([p.id, p.name, JSON.stringify(p.trackIds), p.ytPlaylistId || null, p.coverUrl || null,
+        p.sourceTracks?.length ? JSON.stringify(p.sourceTracks) : null]);
     });
     stmt.free();
   } catch (err) {
     console.error('Failed to save playlists to SQLite database:', err);
+  }
+}
+
+function parseSourceTracks(value: unknown): Playlist['sourceTracks'] {
+  if (typeof value !== 'string' || !value) return undefined;
+  try {
+    const list: unknown = JSON.parse(value);
+    return Array.isArray(list) ? list : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -406,7 +419,8 @@ export async function loadPlaylistsFromSQLite(): Promise<Playlist[]> {
         name: row.name as string,
         trackIds,
         ytPlaylistId: (row.ytPlaylistId as string) || undefined,
-        coverUrl: (row.coverUrl as string) || undefined
+        coverUrl: (row.coverUrl as string) || undefined,
+        sourceTracks: parseSourceTracks(row.sourceTracks)
       });
     }
     stmt.free();

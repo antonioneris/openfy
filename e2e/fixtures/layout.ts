@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { installPlugin, SONGS } from './android-plugin-mock';
-import { ELECTRON_API_SCRIPT, MOCK_LIBRARY_PATH, MOCK_SPOTIFY_PLAYLIST, MOCK_TRACKS } from './electron-mock';
+import { ELECTRON_API_SCRIPT, MOCK_LIBRARY_PATH, MOCK_ONLINE_PLAYLIST, MOCK_TRACKS } from './electron-mock';
 
 export const album = 'Álbum das manhãs de verão';
 export const artist = 'Grupo da Estação Central';
@@ -37,22 +37,28 @@ export async function prepare(page: Page, android: boolean) {
     const extendMock = ({ tracks, songs, spotify }: {
       tracks: { filePath: string; fileName: string; lastModified: number }[];
       songs: typeof SONGS;
-      spotify: typeof MOCK_SPOTIFY_PLAYLIST;
+      spotify: typeof MOCK_ONLINE_PLAYLIST;
     }) => {
       const api = (window as unknown as { electronAPI: object }).electronAPI;
+      const source = (window as unknown as { __source: Record<string, (args: { id: string }) => Promise<unknown>> }).__source;
+      const defaultCollection = source.collection;
+      Object.assign(source, {
+        suggest: async () => ({ suggestions: ['Viagem de verão', 'Viagem de inverno'], artists: [{ name: 'Artista sugerido' }] }),
+        search: async () => ({
+          songs, artists: [{ name: 'Artista online', artistId: 'artist', thumbnails: [] }],
+          albums: [{ name: 'Álbum online', albumId: 'album', playlistId: 'album', artist: { name: 'Artista online' }, thumbnails: [] }],
+          playlists: [{ name: 'Playlist online', playlistId: 'online', artist: spotify.tracks[0].artist, thumbnails: [] }],
+          failed: [],
+        }),
+        collection: async (args: { id: string }) => (args.id === spotify.id ? defaultCollection(args) : {
+          type: 'PLAYLIST', playlistId: args.id, name: 'Playlist online', artist: { artistId: null, name: 'Artista online' },
+          thumbnails: [], year: null, tracks: args.id === 'audit-online' ? [] : songs, skipped: 0, truncated: false,
+        }),
+      });
       Object.assign(api, {
         readDirectory: async () => tracks.map(({ filePath, fileName, lastModified }) => ({ filePath, fileName, lastModified, hasLrc: true })),
-        getSearchAutocomplete: async () => ({ suggestions: ['Viagem de verão', 'Viagem de inverno'], artists: [{ name: 'Artista sugerido' }] }),
-        searchYouTubeMusic: async () => ({
-          songs, artists: [{ name: 'Artista online', artistId: 'artist', thumbnails: [] }],
-          albums: [{ name: 'Álbum online', albumId: 'album', artist: { name: 'Artista online' }, thumbnails: [] }],
-          playlists: [{ name: 'Playlist online', playlistId: 'online', artist: spotify.tracks[0].artist, thumbnails: [] }],
-        }),
-        getAlbumTracks: async () => ({ songs }),
-        getPlaylistDetails: async () => ({ name: 'Playlist online', tracks: songs, thumbnails: [] }),
-        getPlaylistTracks: async (id: string) => id === 'audit-online' ? [] : songs,
         // Keep the desktop queue visible until the page context is closed.
-        ytResolveId: () => new Promise(() => {}),
+        ytDownloadTempAudio: () => new Promise(() => {}),
         castGetDevices: async () => [{ id: 'tv', name: 'TV da sala', host: '192.0.2.1', port: 8009 }],
         exportPlaylist: () => new Promise(resolve => {
           window.addEventListener('audit-export-complete', () => resolve({
@@ -73,7 +79,7 @@ export async function prepare(page: Page, android: boolean) {
         },
       });
     };
-    const data = { tracks, songs: SONGS.map(song => ({ ...song, thumbnails: [] })), spotify: MOCK_SPOTIFY_PLAYLIST };
+    const data = { tracks, songs: SONGS.map(song => ({ ...song, thumbnails: [] })), spotify: MOCK_ONLINE_PLAYLIST };
     await page.addInitScript(ELECTRON_API_SCRIPT + '\n;(' + extendMock.toString() + ')(' + JSON.stringify(data) + ');');
   }
   await page.addInitScript(() => {

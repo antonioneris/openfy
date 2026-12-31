@@ -6,6 +6,7 @@ import {
   downloadLabel,
   errorMessage,
   getOnlineServices,
+  useOnlineServices,
   ONLINE_ERROR_MESSAGES,
   toFailure,
   type DownloadRequest,
@@ -15,6 +16,7 @@ import {
 } from '../../../services/online';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
 import type { Track } from '../../../shared/types';
+import { rememberSource, toSourceTracks } from '../../playlists/sourceTracks';
 import { useAppDownloads } from './useAppDownloads';
 import styles from '../styles/Downloads.module.css';
 
@@ -26,10 +28,10 @@ const lastThumbnail = (item: { thumbnails: { url: string }[] }) => item.thumbnai
 function loadFailure(error: unknown): string {
   const { code } = toFailure(error);
   if (code === 'UNAVAILABLE') {
-    return 'Não foi possível abrir: a playlist pode ser privada ou ter sido removida. No YouTube Music, deixe-a como não listada ou pública.';
+    return 'Não foi possível abrir: a lista pode ser privada ou ter sido removida.';
   }
   if (code === 'INVALID_INPUT') {
-    return 'Esta lista não pode ser baixada: mixes não têm fim e "Músicas curtidas" exigem uma conta.';
+    return 'Esta lista não pode ser baixada: ela pode não ter fim ou exigir uma conta.';
   }
   return ONLINE_ERROR_MESSAGES[code];
 }
@@ -63,7 +65,7 @@ interface RowProps {
 
 // Memoised: a long playlist must not redraw every row on each progress event.
 const SongRow = React.memo(function SongRow({ position, song, isLocal, isCurrent, state, onOpen, onDownload }: RowProps) {
-  const { app } = getOnlineServices();
+  const { app, capabilities } = useOnlineServices();
   const pending = !!state && state.status !== 'failed';
   const failed = !isLocal && state?.status === 'failed';
   return (
@@ -88,7 +90,7 @@ const SongRow = React.memo(function SongRow({ position, song, isLocal, isCurrent
         <span className={styles.action} title="No aparelho" role="img" aria-label="No aparelho">
           <Check size={18} color="var(--spotify-green)" />
         </span>
-      ) : (
+      ) : !capabilities.download.single ? null : (
         <button type="button" className={styles.action} onClick={() => onDownload(song)}
           title={failed ? 'Tentar baixar novamente' : 'Baixar música'}
           aria-label={`${failed ? 'Tentar baixar novamente' : 'Baixar'} ${song.name}`}>
@@ -105,6 +107,7 @@ export const CollectionView: React.FC = () => {
     viewParams, tracks, playlists, currentTrack, playTrack, togglePlay, goBack, showConfirm, showAlert,
   } = useMediaLibrary();
   const { app, states, collections } = useAppDownloads();
+  const { getCollection, capabilities } = useOnlineServices();
   const playlistId = viewParams.id || '';
   const [page, setPage] = useState<NativeCollectionPage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -115,15 +118,16 @@ export const CollectionView: React.FC = () => {
   useEffect(() => {
     // The router remounts this for another list, so there is nothing to reset here.
     let current = true;
-    getOnlineServices().getCollection?.(playlistId).then(
-      result => { if (current) setPage(result); },
+    const read = getOnlineServices().getCollection;
+    (read ? read(playlistId) : Promise.reject({ code: 'NO_PLUGIN' })).then(
+      result => { if (current) { setPage(result); setError(null); } },
       err => {
         console.error('Failed to open collection:', err);
         if (current) setError(loadFailure(err));
       },
     );
     return () => { current = false; };
-  }, [playlistId, attempt]);
+  }, [playlistId, attempt, getCollection]);
 
   const library = useMemo(() => {
     const byVideo = new Map<string, Track>();
@@ -140,7 +144,7 @@ export const CollectionView: React.FC = () => {
 
   const download = React.useCallback(async (song: NativeSong) => {
     const { page } = latest.current;
-    if (page) await app?.download(toRequest(page, song));
+    if (page && getOnlineServices().capabilities.download.single) await app?.download(toRequest(page, song));
   }, [app]);
 
   const open = React.useCallback((song: NativeSong) => {
@@ -202,6 +206,7 @@ export const CollectionView: React.FC = () => {
       `Serão baixadas ${missing.length} músicas. Use o Wi-Fi e confira o espaço livre. Continuar?`,
     )) return;
     setStarting(true);
+    if (!isAlbum) rememberSource(page.playlistId, toSourceTracks(page.tracks, cover));
     try {
       await app.downloadCollection(
         {
@@ -240,15 +245,17 @@ export const CollectionView: React.FC = () => {
         </div>
       </header>
 
-      <button
-        type="button"
-        className={styles.primary}
-        onClick={() => void downloadAll()}
-        disabled={starting || (missing.length === 0 && (followed || (pending === 0 && (isAlbum || present === 0))))}
-      >
-        <Download size={18} />
-        {action}
-      </button>
+      {capabilities.download.collection && (
+        <button
+          type="button"
+          className={styles.primary}
+          onClick={() => void downloadAll()}
+          disabled={starting || (missing.length === 0 && (followed || (pending === 0 && (isAlbum || present === 0))))}
+        >
+          <Download size={18} />
+          {action}
+        </button>
+      )}
 
       {!isAlbum && (
         <p className={styles.empty} role="note">

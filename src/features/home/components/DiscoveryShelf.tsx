@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, Loader2, RotateCw } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { downloadLabel, getOnlineServices, type DownloadState, type NativeSong } from '../../../services/online';
+import { downloadLabel, pluginChanged, useOnlineServices, type DownloadState, type NativeSong } from '../../../services/online';
 import { filterDiscoveryResults } from '../../../utils/recommendations';
 import { getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { discover, type discoverDesktop } from '../discovery';
@@ -18,8 +18,9 @@ export function DiscoveryShelf({ day, recommendations, onRefresh }: {
   recommendations?: Awaited<ReturnType<typeof discoverDesktop>>;
   onRefresh: () => Promise<void>;
 }) {
-  const { tracks, folders, setView, playTrack, checkPermissionsAndReload, showAlert, showConfirm } = useMediaLibrary();
-  const online = getOnlineServices();
+  const { tracks, folders, setView, playTrack, checkPermissionsAndReload, showAlert, showConfirm, addTracksToDownloadQueue } = useMediaLibrary();
+  const online = useOnlineServices();
+  const searchable = !!online.search;
   const states = useSyncExternalStore(online.app?.subscribe ?? noSubscription, online.app?.getStates ?? noStates);
   const desktop = isElectron();
   const [nativeSongs, setNativeSongs] = useState<NativeSong[]>([]);
@@ -50,7 +51,7 @@ export function DiscoveryShelf({ day, recommendations, onRefresh }: {
       if (active) setNativeSongs([]);
     });
     return () => { active = false; };
-  }, [tracks, connected, day, desktop]);
+  }, [tracks, connected, day, desktop, searchable]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -98,14 +99,16 @@ export function DiscoveryShelf({ day, recommendations, onRefresh }: {
         const saved = (await loadCachedLibrary()).find(track => getYouTubeIdFromTrack(track) === videoId);
         if (saved) playTrack(saved, [saved]);
       }
-    } catch {
-      showAlert('Erro no download', 'Não foi possível baixar a música. Verifique sua conexão e tente novamente.');
+    } catch (err) {
+      // The plugin was swapped or updated: the song starts over in the queue.
+      if (pluginChanged(err)) addTracksToDownloadQueue([{ videoId, name, ...request }], { requeue: true });
+      else showAlert('Erro no download', 'Não foi possível baixar a música. Verifique sua conexão e tente novamente.');
     } finally {
       setDownloading(previous => ({ ...previous, [videoId]: false }));
     }
   };
 
-  if (!connected) return null;
+  if (!connected || !searchable) return null;
   const playlists = recommendations?.playlists ?? [];
   const hasSongs = results.length > 0 && online.capabilities.download.single && (online.app || online.downloadToFolder);
   const update = (
@@ -120,12 +123,12 @@ export function DiscoveryShelf({ day, recommendations, onRefresh }: {
         <HomeShelf title="Playlists recomendadas para você"
           reason={recommendations?.genre || 'Hits do momento'} action={!hasSongs && update}>
           {playlists.map(playlist => {
-            const artist = playlist.artist?.name || 'YouTube Music';
+            const artist = playlist.artist?.name || online.pluginName || '';
             const coverUrl = playlist.thumbnails?.at(-1)?.url || '';
             return (
               <button key={playlist.playlistId} className={styles.song}
                 onClick={() => setView('playlist', {
-                  id: playlist.playlistId, name: playlist.name, artist, coverUrl, source: 'youtube',
+                  id: playlist.playlistId, name: playlist.name, artist, coverUrl, source: 'online',
                 })}>
                 <Cover src={coverUrl} kind="playlist" />
                 <strong>{playlist.name}</strong>

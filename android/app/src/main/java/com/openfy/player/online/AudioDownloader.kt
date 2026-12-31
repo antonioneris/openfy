@@ -27,7 +27,6 @@ class AudioDownloader(
     private val http: AudioHttp,
     private val store: AudioStore,
     private val freeSpace: () -> Long,
-    private val userAgent: () -> String,
     private val openSink: (File) -> AudioSink = { FileAudioSink(it) },
     private val chunkSize: Long = 1L shl 20
 ) {
@@ -37,6 +36,8 @@ class AudioDownloader(
     /** Progress of the current call. */
     private class State(val abort: Abort, val onProgress: (Long, Long) -> Unit) {
         var candidate: AudioCandidate? = null
+        /** Whether the activation of the first resolution still lasts. */
+        var owner: (() -> Boolean)? = null
         var part: File? = null
         var offset = 0L
         var total = -1L
@@ -61,7 +62,6 @@ class AudioDownloader(
 
     fun download(
         videoId: String,
-        allowWebm: Boolean,
         resolve: () -> ResolvedAudio,
         abort: Abort = Abort(),
         onProgress: (bytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
@@ -74,7 +74,9 @@ class AudioDownloader(
                 checkCancelled(state)
                 state.attempts++
                 val resolved = resolve()
-                val candidate = StreamSelector.select(resolved.candidates, allowWebm)
+                val candidate = resolved.candidate
+                if (state.owner == null) state.owner = candidate.isCurrent
+                checkCancelled(state)
                 val name = store.nameFor(videoId, candidate.container)
                 adopt(state, candidate, store.partFor(name))
                 try {
@@ -91,6 +93,7 @@ class AudioDownloader(
                     state.restart()
                     continue
                 }
+                checkCancelled(state)
                 val file = publish(state, name)
                 finished = true
                 store.writeMeta(name, candidate.itag, resolved.duration)
@@ -105,11 +108,12 @@ class AudioDownloader(
         }
     }
 
-    /** A resumed file must keep the same itag and total size. */
+    /** A resumed file must keep the same format, version and total size. */
     private fun adopt(state: State, candidate: AudioCandidate, part: File) {
         val previous = state.candidate
         val sizeDiffers = state.total > 0 && candidate.contentLength > 0 && candidate.contentLength != state.total
-        if (previous == null || previous.itag != candidate.itag || sizeDiffers) {
+        if (previous == null || previous.itag != candidate.itag || previous.container != candidate.container ||
+            sizeDiffers) {
             state.restart()
             state.part = part
             state.part?.delete()
@@ -119,6 +123,10 @@ class AudioDownloader(
 
     private fun checkCancelled(state: State) {
         if (state.abort.isAborted) throw OnlineException(ErrorCode.CANCELLED, state.data())
+        // A download belongs to the plugin it started with: it starts over with another.
+        if (state.owner?.invoke() == false) {
+            throw OnlineException(ErrorCode.NO_PLUGIN, state.data(detail = "plugin changed"))
+        }
     }
 
     private fun transfer(state: State, candidate: AudioCandidate) {
@@ -128,7 +136,7 @@ class AudioDownloader(
                 checkCancelled(state)
                 var end = state.offset + chunkSize - 1
                 if (state.total > 0) end = minOf(end, state.total - 1)
-                open(state, candidate.url, "bytes=${state.offset}-$end").use { response ->
+                open(state, candidate, "bytes=${state.offset}-$end").use { response ->
                     val length = lengthOf(state, candidate, response, end)
                     val output = sink ?: writing(state) { openSink(state.part!!) }.also { sink = it }
                     copy(state, response, output, length)
@@ -141,12 +149,15 @@ class AudioDownloader(
         }
     }
 
-    /** Follows redirects by hand, refusing any hop that is not an https audio host. */
-    private fun open(state: State, firstUrl: String, range: String): AudioResponse {
-        val headers = mapOf("User-Agent" to userAgent(), "Range" to range, "Accept-Encoding" to "identity")
-        var url = firstUrl
+    /** Follows redirects by hand, refusing any hop outside the plugin's servers. */
+    private fun open(state: State, candidate: AudioCandidate, range: String): AudioResponse {
+        val headers = candidate.headers.filterKeys {
+            !it.equals("Range", ignoreCase = true) && !it.equals("Accept-Encoding", ignoreCase = true)
+        } + mapOf("Range" to range, "Accept-Encoding" to "identity")
+        var url = candidate.url
         repeat(MAX_REDIRECTS + 1) {
-            if (!Validation.isAudioUrl(url)) {
+            val checked = PluginHttp.publicUrl(url)
+            if (checked == null || !PluginHttp.allowed(checked, candidate.hosts)) {
                 throw OnlineException(ErrorCode.EXTRACTOR_OUTDATED, state.data(detail = "audio host not allowed"))
             }
             val response = http.get(url, headers, state.abort)

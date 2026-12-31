@@ -1,6 +1,7 @@
-import { electronServices } from '../electron';
 import { getOnlineServices } from '../index';
-import { errorDetails, errorMessage, toFailure } from '../errors';
+import { errorDetails, errorMessage, pluginChanged, toFailure } from '../errors';
+import { applyPlugins, resetPluginStore } from '../../../plugins/store';
+import type { PluginCapability, PluginInfo } from '../../../plugins/types';
 import { loadCover, saveDownloads, type LibraryAccess } from '../saveDownload';
 import { mergeImportedTracks } from '../../../utils/looseImport';
 import type { Playlist, Track } from '../../../shared/types';
@@ -10,33 +11,78 @@ const setElectron = (api: unknown) =>
 
 afterEach(() => setElectron(undefined));
 
-describe('Electron services', () => {
-  it('passes arguments through to whatever window.electronAPI is at call time', async () => {
-    const first = jest.fn();
-    const second = jest.fn().mockResolvedValue({ status: 'success' });
-    setElectron({ isElectron: true, downloadSong: first });
-    const download = electronServices.downloadToFolder!;
-    setElectron({ isElectron: true, downloadSong: second });
-    const options = { id: 'x', title: 't', artist: 'a', album: 'b', coverUrl: '', duration: 1, downloadDir: '/d' };
+const manifest = (capabilities: PluginCapability[]): PluginInfo => ({
+  id: 'fonte', name: 'Fonte de teste', version: '1.0.0', apiVersion: 1, author: 'a', description: '', homepage: '',
+  updateUrl: '', capabilities, hosts: ['example.com'], settings: [], enabled: true, values: {}, filled: [],
+});
 
-    await expect(download(options)).resolves.toEqual({ status: 'success' });
-    expect(second).toHaveBeenCalledWith(options);
-    expect(first).not.toHaveBeenCalled();
-  });
+/** The desktop bridge with one plugin on. */
+const idle = { listPlugins: () => new Promise(() => undefined), onChanged: () => undefined };
+const desktop = (capabilities: PluginCapability[], extra: Record<string, unknown> = {}) => {
+  const call = jest.fn(async (kind: string) => ({
+    value: kind === 'artist' ? { artistId: 'x', name: 'Grupo', thumbnails: [], songs: [], albums: [] }
+      : kind === 'link' ? { link: { kind: 'collection', id: 'PL1' } } : {},
+  }));
+  setElectron({ isElectron: true, plugins: { ...idle, call }, ...extra });
+  applyPlugins({ plugins: [manifest(capabilities)] });
+  return call;
+};
 
-  it('offers no method the preload does not have', () => {
+describe('online services follow the plugin that is on', () => {
+  afterEach(() => resetPluginStore());
+
+  it('offers nothing without a plugin', () => {
     setElectron({ isElectron: true });
-    expect(getOnlineServices()).toBe(electronServices);
-    expect(electronServices.search).toBeUndefined();
-    expect(electronServices.resolveSpotifyUrl).toBeUndefined();
+    const { capabilities, search, getCollection, downloadToFolder } = getOnlineServices();
+    expect(capabilities.search.songs).toBe(false);
+    expect(capabilities.download).toMatchObject({ single: false, collection: false, target: 'library-folder' });
+    expect(capabilities.cast).toBe(true);
+    expect(search ?? getCollection ?? downloadToFolder).toBeUndefined();
   });
 
-  it('has no online feature without the bridge or the plugin, whatever the user agent', () => {
+  it('asks the plugin with the arguments of the contract', async () => {
+    const call = desktop(['search', 'suggest', 'artist', 'collection', 'link', 'audio']);
+    const services = getOnlineServices();
+    await services.search!('q');
+    await services.autocomplete!('q');
+    await services.getCollection!('PL1');
+    await expect(services.getArtist!('x')).resolves.toMatchObject({ artist: { artistId: 'x', name: 'Grupo' } });
+    await expect(services.resolveLink!('https://example.com')).resolves.toEqual({ kind: 'collection', id: 'PL1' });
+    expect(call.mock.calls).toEqual([
+      ['search', { query: 'q' }], ['suggest', { query: 'q' }], ['collection', { id: 'PL1' }],
+      ['artist', { id: 'x' }], ['link', { url: 'https://example.com' }],
+    ]);
+  });
+
+  it('has only what the manifest declares, and downloads lists only with audio', () => {
+    desktop(['search', 'collection'], { downloadSong: jest.fn() });
+    const { capabilities, autocomplete, resolveLink, downloadToFolder } = getOnlineServices();
+    expect(capabilities.search).toMatchObject({ songs: true, autocomplete: false });
+    expect(capabilities.download).toMatchObject({ single: false, collection: false });
+    expect(autocomplete ?? resolveLink ?? downloadToFolder).toBeUndefined();
+  });
+
+  it('keeps the same object until the plugin changes', () => {
+    desktop(['audio', 'collection'], { downloadSong: jest.fn() });
+    const services = getOnlineServices();
+    expect(getOnlineServices()).toBe(services);
+    expect(services.capabilities.download).toMatchObject({ single: true, collection: true });
+    applyPlugins({ plugins: [] });
+    expect(getOnlineServices()).not.toBe(services);
+  });
+
+  it('turns a desktop error into a thrown one', async () => {
+    setElectron({ isElectron: true, plugins: { ...idle, call: async () => ({ error: { code: 'OFFLINE', message: 'x' } }) } });
+    applyPlugins({ plugins: [manifest(['search'])] });
+    await expect(getOnlineServices().search!('q')).rejects.toMatchObject({ code: 'OFFLINE' });
+  });
+
+  it('has no online feature without the bridge or the native plugin, whatever the user agent', () => {
     jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Android');
     const { capabilities, app } = getOnlineServices();
     expect(capabilities.search.songs).toBe(false);
     expect(capabilities.download).toMatchObject({ single: false, collection: false });
-    expect(capabilities.spotify || capabilities.cast).toBe(false);
+    expect(capabilities.cast).toBe(false);
     expect(app).toBeUndefined();
   });
 });
@@ -44,8 +90,20 @@ describe('Electron services', () => {
 describe('errors', () => {
   it('has a Portuguese message and the facts of a failure', () => {
     const failure = toFailure({ code: 'EXTRACTOR_OUTDATED', data: { httpStatus: 403, bytes: 0, totalBytes: 10, itag: 140, attempts: 2 } });
-    expect(errorMessage(failure)).toMatch(/desatualizado/);
+    expect(errorMessage(failure)).toMatch(/versão nova do plugin/);
     expect(errorDetails(failure)).toEqual(['código: EXTRACTOR_OUTDATED', 'HTTP: 403', 'bytes: 0', 'total: 10', 'itag: 140', 'tentativas: 2']);
+  });
+
+  it('reads the code a desktop download keeps only in its message', () => {
+    expect(toFailure(new Error("Error invoking remote method 'x': Error: [NO_PLUGIN] sem plugin")).code).toBe('NO_PLUGIN');
+    expect(toFailure(new Error('[NADA] x')).code).toBe('UNKNOWN');
+  });
+
+  it('tells a swapped plugin apart from a failure', () => {
+    expect(pluginChanged(new Error("Error invoking remote method 'download-song': Error: [NO_PLUGIN] plugin changed"))).toBe(true);
+    expect(pluginChanged({ code: 'NO_PLUGIN', data: { detail: 'plugin changed' } })).toBe(true);
+    expect(pluginChanged({ code: 'NO_PLUGIN' })).toBe(false);
+    expect(pluginChanged(new Error('plugin changed'))).toBe(false);
   });
 
   it('treats an unknown code as UNKNOWN', () => {

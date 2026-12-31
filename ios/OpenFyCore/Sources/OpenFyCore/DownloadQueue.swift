@@ -257,6 +257,13 @@ public final class DownloadQueue {
             /// This job and every queued one: trying them would only repeat the failure.
             func everything() -> [Job] { [failed(job)] + state.list.filter { $0.state == .queued }.map(failed) }
             switch error.code {
+            case .noPlugin:
+                // Nothing was tried: it waits until a plugin is on.
+                job.attempts -= 1
+                job.state = .queued
+                job.bytes = 0
+                job.totalBytes = nil
+                store([job])
             case .rateLimited:
                 if state.hold.code == .rateLimited && now < state.hold.until {
                     // Another download hit the same limit: it is counted once.
@@ -419,7 +426,9 @@ public final class DownloadQueue {
 /// Runs the queue, a few songs at a time.
 public final class DownloadEngine {
     public let queue: DownloadQueue
-    private let resolve: (String) async throws -> ResolvedAudio
+    private let resolve: (DownloadRequest) async throws -> ResolvedAudio
+    /// False while there is nothing to ask for audio.
+    private let ready: () -> Bool
     private let store: AudioStore
     private let downloader: AudioDownloader
     private let covers: CoverStore
@@ -431,14 +440,17 @@ public final class DownloadEngine {
     /// Told when work starts and when nothing is running any more.
     public var onActive: (Bool) -> Void = { _ in }
 
-    public convenience init(queue: DownloadQueue, youtube: YouTube, store: AudioStore, covers: URL, http: HTTP) {
-        self.init(queue: queue, resolve: { try await youtube.resolveAudio($0) }, store: store, covers: covers, http: http)
+    public convenience init(queue: DownloadQueue, plugins: Plugins, store: AudioStore, covers: URL, http: HTTP) {
+        self.init(queue: queue, resolve: { try await plugins.resolveAudio($0) }, ready: { plugins.hasAudio },
+                  store: store, covers: covers, http: http)
+        plugins.onAudio = { [weak self] in self?.fill() }
     }
 
-    init(queue: DownloadQueue, resolve: @escaping (String) async throws -> ResolvedAudio,
-         store: AudioStore, covers: URL, http: HTTP) {
+    init(queue: DownloadQueue, resolve: @escaping (DownloadRequest) async throws -> ResolvedAudio,
+         ready: @escaping () -> Bool = { true }, store: AudioStore, covers: URL, http: HTTP) {
         self.queue = queue
         self.resolve = resolve
+        self.ready = ready
         self.store = store
         downloader = AudioDownloader(http: http, store: store)
         self.covers = CoverStore(directory: covers, http: http)
@@ -475,7 +487,7 @@ public final class DownloadEngine {
         for id in try queue.cancel(videoIds) {
             covers.delete(id)
             // A running download removes its own partial file.
-            if !running.contains(id) { Disk.remove(store.part(for: id)) }
+            if !running.contains(id) { ResolvedAudio.formats.forEach { Disk.remove(store.part(for: id, $0)) } }
         }
     }
 
@@ -485,7 +497,7 @@ public final class DownloadEngine {
 
     private func fill() {
         lock.withLock {
-            guard !paused else { return }
+            guard !paused, ready() else { return }
             while let run = queue.next() {
                 onActive(true)
                 run.attach(Task { [self] in
@@ -510,10 +522,10 @@ public final class DownloadEngine {
         var downloaded: String?
         do {
             let audio: DownloadedAudio
-            if let file = try? store.get(AudioStore.name(for: id)) {
-                audio = DownloadedAudio(file: file, itag: 140, duration: request.duration)
+            if let file = ResolvedAudio.formats.lazy.compactMap({ try? self.store.get(AudioStore.name(for: id, $0)) }).first {
+                audio = DownloadedAudio(file: file, itag: 0, duration: request.duration)
             } else {
-                audio = try await downloader.download(id, resolve: { try await self.resolve(id) },
+                audio = try await downloader.download(id, resolve: { try await self.resolve(request) },
                                                       progress: { self.queue.progress(run, $0, $1) })
                 downloaded = audio.file.audioFile
             }

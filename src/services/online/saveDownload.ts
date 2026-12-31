@@ -1,6 +1,7 @@
 /** Turns a finished app download into a library track. */
 import type { Playlist, Track } from '../../shared/types';
 import { getYouTubeIdFromTrack } from '../../utils/libraryEngine';
+import { rememberedSource } from '../../features/playlists/sourceTracks';
 import type { NativeCollection } from './nativePlugin';
 import { Capacitor } from '@capacitor/core';
 import type { FinishedJob } from './appDownloads';
@@ -147,12 +148,16 @@ function syncPlaylists(
         trackIds: wanted,
         ytPlaylistId: collection.collectionId,
         coverUrl: covers.get(collection.collectionId),
+        sourceTracks: rememberedSource(collection.collectionId),
       }];
       continue;
     }
+    const sourceTracks = existing.sourceTracks ?? rememberedSource(collection.collectionId);
     const included = new Set(wanted);
     const trackIds = [...wanted, ...existing.trackIds.filter(id => !included.has(id))];
-    if (!sameIds(trackIds, existing.trackIds)) next = next.map(p => (p === existing ? { ...p, trackIds } : p));
+    if (!sameIds(trackIds, existing.trackIds) || sourceTracks !== existing.sourceTracks) {
+      next = next.map(p => (p === existing ? { ...p, trackIds, ...(sourceTracks && { sourceTracks }) } : p));
+    }
   }
   return next;
 }

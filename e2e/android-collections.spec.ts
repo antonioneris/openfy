@@ -26,8 +26,8 @@ const calls = async (page: Page, method: string) =>
 
 async function paste(page: Page, text: string) {
   await nav(page, 'Buscar');
-  const input = page.getByPlaceholder('Pesquisar ou colar link de playlist');
-  if (!await input.isVisible()) await page.getByRole('button', { name: 'Buscar na internet' }).click();
+  const input = page.getByPlaceholder('Pesquisar ou colar um endereço');
+  if (!await input.isVisible()) await page.getByRole('button', { name: 'Fonte de teste', exact: true }).click();
   await input.fill(text);
   await input.press('Enter');
 }
@@ -41,7 +41,8 @@ async function playlistSongs(page: Page, name: string) {
   await page.getByText(name, { exact: true }).locator('visible=true').first().click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   await expect(page.locator('tbody tr').first()).toBeVisible();
-  return page.locator('tbody tr td:nth-child(2)').allInnerTexts()
+  // Songs not yet in the library have their own rows.
+  return page.locator('tbody tr:not([data-missing]) td:nth-child(2)').allInnerTexts()
     .then(rows => rows.map(text => text.split('\n')[0].trim()));
 }
 const expectPlaylist = (page: Page, songs: string[], name = PLAYLIST.name) =>
@@ -138,16 +139,14 @@ test('albums of the same name from two bands stay apart in the library', async (
   }
 });
 
-test('private lists, mixes, song links and Spotify are explained', async ({ page }) => {
+test('a private list, an endless one and an unknown address are explained', async ({ page }) => {
   await paste(page, 'https://music.youtube.com/playlist?list=PLprivada0000001');
-  await expect(page.getByRole('alert')).toContainText('deixe-a como não listada ou pública');
+  await expect(page.getByRole('alert')).toContainText('pode ser privada ou ter sido removida');
   await shot(page, '6-privada');
   await page.getByRole('button', { name: 'Voltar' }).click();
   for (const [link, message] of [
     ['https://music.youtube.com/playlist?list=LM', 'exigem uma conta'],
-    ['https://music.youtube.com/watch?v=a&list=RDAMVMabcdefghijk', 'não podem ser baixados'],
-    ['https://youtu.be/dQw4w9WgXcQ', 'link de uma música só'],
-    ['https://open.spotify.com/playlist/abc', 'só no computador'],
+    ['https://example.com/outra-pagina', 'não é reconhecido pelo plugin'],
   ]) {
     await paste(page, link);
     await expect(page.getByRole('alert')).toContainText(message);
@@ -156,7 +155,7 @@ test('private lists, mixes, song links and Spotify are explained', async ({ page
   expect(new Set((await calls(page, 'getCollection')).map(c => c.playlistId))).toEqual(new Set(['PLprivada0000001']));
   await native(page, { collectionFail: { code: 'INVALID_INPUT' } });
   await paste(page, LINK);
-  await expect(page.getByRole('alert')).toContainText('mixes não têm fim');
+  await expect(page.getByRole('alert')).toContainText('pode não ter fim');
 });
 
 test('a failed song does not stop the rest, and can be retried or dismissed', async ({ page }) => {
@@ -171,6 +170,9 @@ test('a failed song does not stop the rest, and can be retried or dismissed', as
   await shot(page, '7-falha-parcial');
   expect((await nativeState(page)).forgottenCollections).toEqual([]);
   await expectPlaylist(page, [ORDER[0], ORDER[2], ORDER[3]]);
+  // The failed one keeps its place, as still to be downloaded.
+  await expect(page.locator('tbody tr').nth(1)).toContainText(ORDER[1]);
+  await expect(page.locator('tbody tr[data-missing]')).toContainText('Falta baixar');
 
   await page.reload();
   await native(page, { failIds: [] });
@@ -309,4 +311,21 @@ test('a song waiting to be tried again shows the countdown', async ({ page }) =>
   await page.getByRole('button', { name: /1 download/ }).click();
   await expect(page.getByText(/Nova tentativa em \d+ s \(1 já feita\)/)).toBeVisible();
   await shot(page, '9-nova-tentativa');
+});
+
+test('a queue without a plugin says it is waiting, with no progress, and leads to the plugins', async ({ page }) => {
+  await native(page, { hold: true });
+  await paste(page, LINK);
+  await downloadAll(page).click();
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Início' }).click();
+  await page.getByRole('button', { name: /configurações/i }).locator('visible=true').first().click();
+  await page.getByRole('tab', { name: 'Plugins' }).click();
+  await page.getByRole('switch', { name: 'Ligar Fonte de teste' }).click();
+
+  const bar = page.locator('[data-activity-bar]');
+  await expect(bar).toContainText('Esperando um plugin · 4 músicas');
+  await expect(bar).not.toContainText('download');
+  await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Início' }).click();
+  await bar.getByRole('button', { name: /Esperando um plugin/ }).click();
+  await expect(page.getByRole('tab', { name: 'Plugins' })).toHaveAttribute('aria-selected', 'true');
 });

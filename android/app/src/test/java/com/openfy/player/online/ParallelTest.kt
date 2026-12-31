@@ -37,23 +37,16 @@ class ParallelTest {
     private lateinit var engine: DownloadEngine
     private lateinit var audio: File
 
-    private val source = object : OnlineSource {
-        override fun searchSongs(query: String) = emptyList<SongResult>()
-        override fun searchArtists(query: String) = emptyList<ArtistResult>()
-        override fun searchAlbums(query: String) = emptyList<CollectionResult>()
-        override fun searchPlaylists(query: String) = emptyList<CollectionResult>()
-        override fun artistHeader(artistId: String) = ArtistHeader("", emptyList())
-        override fun collection(playlistId: String, limit: Int, isCancelled: () -> Boolean): CollectionPage =
-            throw UnsupportedOperationException()
-        override fun resolveAudio(videoId: String): ResolvedAudio {
+    private val source = object : FakeSource() {
+        override fun resolveAudio(request: DownloadRequest, isCancelled: () -> Boolean): ResolvedAudio {
+            val videoId = request.videoId
             inside.add(videoId)
             most = maxOf(most, inside.size)
             started.add(videoId)
             gate(videoId).await(10, TimeUnit.SECONDS)
             inside.remove(videoId)
-            return ResolvedAudio(125, listOf(candidate()))
+            return ResolvedAudio(125, candidate())
         }
-        override fun streamUserAgent() = "test-agent"
     }
 
     private fun gate(videoId: String) = gates.getOrPut(videoId) { CountDownLatch(1) }
@@ -77,7 +70,7 @@ class ParallelTest {
             queue, source, store,
             AudioDownloader(
                 AudioHttp { url, headers, abort -> synchronized(cdn) { cdn.get(url, headers, abort) } },
-                store, { Long.MAX_VALUE }, { "test" }, chunkSize = 1000
+                store, { Long.MAX_VALUE }, chunkSize = 1000
             ),
             CoverStore(File(folder.root, "covers"), none), LyricsClient(none), workers, closer
         )

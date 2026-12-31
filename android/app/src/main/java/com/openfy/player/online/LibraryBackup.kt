@@ -35,6 +35,25 @@ object LibraryBackup {
         return value
     }
 
+    /** The songs of the online list. They only say what is missing, so a bad one is left out. */
+    private fun sources(rows: JSONArray?): JSONArray {
+        val kept = JSONArray()
+        for (i in 0 until minOf(rows?.length() ?: 0, Validation.MAX_ITEMS)) {
+            try {
+                val row = rows?.optJSONObject(i) ?: continue
+                val cover = row.opt("coverUrl") as? String ?: ""
+                val clean = JSONObject().put("id", Validation.videoId(row.opt("id") as? String))
+                    .put("name", text(row, "name")).put("artist", text(row, "artist"))
+                    .put("duration", if (row.isNull("duration")) JSONObject.NULL else Validation.number(row, "duration", 86_400.0))
+                    .put("coverUrl", if (Validation.isImageUrl(cover)) cover else "")
+                if (row.has("album")) clean.put("album", text(row, "album"))
+                kept.put(clean)
+            } catch (_: OnlineException) {
+            }
+        }
+        return kept
+    }
+
     fun validate(input: JSONObject, fromDisk: Boolean): JSONObject {
         if (input.opt("version") != 1) invalid()
         val tracks = array(input, "tracks", MAX_TRACKS)
@@ -91,6 +110,7 @@ object LibraryBackup {
             if (row.has("ytPlaylistId")) {
                 clean.put("ytPlaylistId", Validation.playlistId(row.opt("ytPlaylistId") as? String))
             }
+            if (row.has("sourceTracks")) clean.put("sourceTracks", sources(row.optJSONArray("sourceTracks")))
             cleanLists.put(clean)
         }
         return JSONObject().put("version", 1).put("tracks", cleanTracks).put("playlists", cleanLists)

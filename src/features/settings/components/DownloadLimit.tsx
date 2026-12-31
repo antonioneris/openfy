@@ -43,7 +43,7 @@ export function DownloadLimit() {
         ))}
       </div>
       <p className={styles.settingsSectionDesc} style={{ marginTop: 12 }}>
-        Com 8, o YouTube pode pedir uma pausa em listas grandes. O OpenFy espera e continua sozinho.
+        Com 8, o serviço pode pedir uma pausa em listas grandes. O OpenFy espera e continua sozinho.
       </p>
       {failed && <p role="alert" className={styles.settingsSectionDesc}>Não foi possível salvar. Tente de novo.</p>}
     </section>

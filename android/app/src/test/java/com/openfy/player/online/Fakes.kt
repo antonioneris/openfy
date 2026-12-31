@@ -2,85 +2,25 @@ package com.openfy.player.online
 
 import java.io.ByteArrayInputStream
 import java.io.InputStream
-import java.util.Collections
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
-import org.json.JSONObject
-import org.schabi.newpipe.extractor.downloader.Downloader
-import org.schabi.newpipe.extractor.downloader.Request
-import org.schabi.newpipe.extractor.downloader.Response
 
 const val VIDEO_ID = "NPdgPZ0u3zQ"
 const val HOST_URL = "https://rr1---sn-fixture.googlevideo.com/videoplayback"
 
-fun fixture(name: String): String =
-    object {}.javaClass.classLoader!!.getResourceAsStream("fixtures/$name")!!.use { String(it.readBytes(), Charsets.UTF_8) }
-
-/** Answers the extractor from recorded and hand written responses; anything else fails the test. */
-class FakeDownloader(
-    private val player: String = fixture("player_visionos.json"),
-    /** The answer that describes a playlist. */
-    private val playlist: String = fixture("album_meta.json"),
-    /** Its pages by continuation token; "" answers the first one. */
-    private val pages: Map<String, String> = mapOf("" to fixture("album_page.json"))
-) : Downloader() {
-    val unexpected: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    val searched: MutableList<String> = Collections.synchronizedList(mutableListOf())
-    var failing = emptySet<String>()
-
-    override fun execute(request: Request): Response {
-        val url = request.url()
-        val padding = "x".repeat(600)
-        val body = when {
-            url.startsWith("https://music.youtube.com/youtubei/v1/music/get_search_suggestions") ->
-                """{"padding":"$padding"}"""
-            url.startsWith("https://music.youtube.com/youtubei/v1/search") -> searchResponse(request)
-            url.startsWith("https://www.youtube.com/youtubei/v1/browse") -> browseResponse(request)
-            url.startsWith("https://youtubei.googleapis.com/youtubei/v1/player") -> player
-            url.startsWith("https://www.youtube.com/youtubei/v1/visitor_id") ->
-                """{"responseContext":{"visitorData":"fixture-visitor-data-for-tests"}}"""
-            url.startsWith("https://www.youtube.com/sw.js_data") ->
-                ")]}'[[null,null,[[[" + "null,".repeat(16) + "\"2.20260101.00.00\"]]]]]"
-            url.startsWith("https://www.youtube.com/youtubei/v1/next") ->
-                """{"contents":{},"responseContext":{},"padding":"$padding"}"""
-            // Extra web metadata: the extractor carries on without it.
-            url.startsWith("https://www.youtube.com/youtubei/v1/player") -> return response(url, 404, "")
-            else -> {
-                unexpected.add(url)
-                throw AssertionError("request without a recorded response: $url")
-            }
-        }
-        return response(url, 200, body)
-    }
-
-    /** A channel, a playlist's description or one page of its videos. */
-    private fun browseResponse(request: Request): String {
-        val body = JSONObject(String(request.dataToSend()!!, Charsets.UTF_8))
-        return when {
-            body.has("continuation") -> pages[body.getString("continuation")] ?: pages.getValue("")
-            body.optString("browseId").startsWith("VL") -> playlist
-            else -> fixture("channel_artist.json")
-        }
-    }
-
-    /** One recorded page per YouTube Music filter, told apart by the request's params. */
-    private fun searchResponse(request: Request): String {
-        val body = String(request.dataToSend()!!, Charsets.UTF_8)
-        val section = FILTERS.entries.first { body.contains(it.key) }.value
-        searched.add(section)
-        if (section in failing) return "not json " + "x".repeat(60)
-        return fixture("search_$section.json")
-    }
-
-    private fun response(url: String, status: Int, body: String) = Response(status, "", emptyMap(), body, url)
+/** A source that finds nothing and has audio; each test overrides what it needs. */
+open class FakeSource : OnlineSource {
+    override fun search(query: String) = SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+    override fun suggest(query: String) = Suggestions(emptyList(), emptyList())
+    override fun artist(artistId: String) = ArtistPage(artistId, "", emptyList(), emptyList(), emptyList())
+    override fun collection(playlistId: String, isCancelled: () -> Boolean): CollectionPage =
+        throw UnsupportedOperationException()
+    override fun link(url: String): JSONObject = JSONObject().put("link", JSONObject.NULL)
+    override fun resolveAudio(request: DownloadRequest, isCancelled: () -> Boolean): ResolvedAudio =
+        ResolvedAudio(125, candidate())
+    override fun hasAudio() = true
 }
-
-private val FILTERS = mapOf(
-    "Eg-KAQwIARAAGAAgACgAMABqChAEEAUQAxAKEAk%3D" to "songs",
-    "Eg-KAQwIABAAGAEgACgAMABqChAEEAUQAxAKEAk%3D" to "albums",
-    "Eg-KAQwIABAAGAAgACgBMABqChAEEAUQAxAKEAk%3D" to "playlists",
-    "Eg-KAQwIABAAGAAgASgAMABqChAEEAUQAxAKEAk%3D" to "artists"
-)
 
 fun audioBytes(size: Int) = ByteArray(size) { (it % 251).toByte() }
 
@@ -89,9 +29,10 @@ fun candidate(
     size: Long = 3500,
     container: Container = Container.M4A,
     url: String = "$HOST_URL?itag=$itag",
-    bitrate: Int = 128,
-    original: Boolean = true
-) = AudioCandidate(url, itag, container, bitrate, size, original)
+    headers: Map<String, String> = mapOf("User-Agent" to "test-agent"),
+    hosts: List<String> = listOf("*.googlevideo.com"),
+    isCurrent: () -> Boolean = { true }
+) = AudioCandidate(url, itag, container, size, headers, hosts, isCurrent)
 
 /** A CDN that honours Range, with a per request override to inject failures. */
 class FakeCdn(val data: ByteArray = audioBytes(3500)) : AudioHttp {

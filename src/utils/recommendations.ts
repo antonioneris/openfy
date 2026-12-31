@@ -22,7 +22,7 @@ const DAY = 86_400_000;
 const SECTION_SIZE = 12;
 const MIN_TRACKS = 3;
 
-function normalize(value?: string): string {
+export function normalize(value?: string): string {
   return (value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }

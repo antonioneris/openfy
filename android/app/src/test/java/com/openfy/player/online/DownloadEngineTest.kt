@@ -34,20 +34,15 @@ class DownloadEngineTest {
     /** Cover and lyrics answers; by default both are missing. */
     private var extras: (String) -> AudioResponse = { status(404) }
 
-    private val source = object : OnlineSource {
-        override fun searchSongs(query: String) = emptyList<SongResult>()
-        override fun searchArtists(query: String) = emptyList<ArtistResult>()
-        override fun searchAlbums(query: String) = emptyList<CollectionResult>()
-        override fun searchPlaylists(query: String) = emptyList<CollectionResult>()
-        override fun artistHeader(artistId: String) = ArtistHeader("", emptyList())
-        override fun collection(playlistId: String, limit: Int, isCancelled: () -> Boolean): CollectionPage =
-            throw UnsupportedOperationException()
-        override fun resolveAudio(videoId: String): ResolvedAudio {
-            resolved.add(videoId)
-            onResolve(videoId)
-            return ResolvedAudio(125, listOf(candidate()))
+    private var audioPlugin = true
+
+    private val source = object : FakeSource() {
+        override fun hasAudio() = audioPlugin
+        override fun resolveAudio(request: DownloadRequest, isCancelled: () -> Boolean): ResolvedAudio {
+            resolved.add(request.videoId)
+            onResolve(request.videoId)
+            return ResolvedAudio(125, candidate())
         }
-        override fun streamUserAgent() = "test-agent"
     }
 
     @Before
@@ -66,7 +61,7 @@ class DownloadEngineTest {
         queue = DownloadQueue(queueFile, { now }, { 0.0 }, parallel = 2) { changes.add(it) }
         engine = DownloadEngine(
             queue, source, store,
-            AudioDownloader(cdn, store, { Long.MAX_VALUE }, { "test" }, chunkSize = 1000),
+            AudioDownloader(cdn, store, { Long.MAX_VALUE }, chunkSize = 1000),
             CoverStore(covers, http), LyricsClient(http), direct, direct
         )
     }
@@ -330,5 +325,56 @@ class DownloadEngineTest {
         assertEquals("file:///audio/$VIDEO_ID.m4a", result.getString("uri"))
         assertTrue(result.isNull("coverUri"))
         assertTrue(result.isNull("lyrics"))
+    }
+
+    @Test
+    fun songsWaitInLineWithoutAPluginThatDownloads() {
+        audioPlugin = false
+        var idle = 0
+        engine.idleListeners.add { idle++ }
+        queue.enqueue(listOf(request()))
+        engine.start()
+
+        assertEquals(JobState.QUEUED, job().state)
+        assertTrue(resolved.isEmpty())
+        assertEquals(1, idle)
+        assertFalse(engine.hasWork())
+        // Nothing to wake up for: the service stops.
+        assertNull(engine.readyIn())
+
+        audioPlugin = true
+        assertTrue(engine.hasWork())
+        engine.start()
+        assertEquals(JobState.DONE, job().state)
+    }
+
+    @Test
+    fun aPluginTurnedOffMidwayLeavesTheSongInLine() {
+        onResolve = {
+            audioPlugin = false
+            throw OnlineException(ErrorCode.NO_PLUGIN)
+        }
+        queue.enqueue(listOf(request()))
+        engine.start()
+
+        assertEquals(JobState.QUEUED, job().state)
+        assertEquals(0, job().attempts)
+        assertEquals(1, resolved.size)
+    }
+
+    @Test
+    fun losingThePluginDropsTheWaitForARetry() {
+        onResolve = { throw OnlineException(ErrorCode.INTERRUPTED) }
+        queue.enqueue(listOf(request()))
+        engine.start()
+        assertTrue(engine.readyIn()!! > 0)
+        var idle = 0
+        engine.idleListeners.add { idle++ }
+
+        audioPlugin = false
+        engine.recheck()
+
+        assertEquals(1, idle)
+        assertNull(engine.readyIn())
     }
 }

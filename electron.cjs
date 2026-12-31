@@ -3,13 +3,14 @@ const path = require('path');
 const fs = require('fs');
 
 const state = require('./src/electron/utils/state.cjs');
-const ytdlpService = require('./src/electron/services/ytdlpService.cjs');
+const mediaTools = require('./src/electron/services/mediaTools.cjs');
+const plugins = require('./src/electron/plugins/index.cjs');
 const { initializePathRegistry } = require('./src/electron/utils/ipcSecurity.cjs');
 const castServer = require('./src/electron/services/castServer.cjs');
 
 const registerFileHandlers = require('./src/electron/ipc/fileHandlers.cjs');
 const registerDatabaseHandlers = require('./src/electron/ipc/databaseHandlers.cjs');
-const registerYoutubeHandlers = require('./src/electron/ipc/youtubeHandlers.cjs');
+const registerDownloadHandlers = require('./src/electron/ipc/downloadHandlers.cjs');
 const registerCastHandlers = require('./src/electron/ipc/castHandlers.cjs');
 const registerWindowHandlers = require('./src/electron/ipc/windowHandlers.cjs');
 
@@ -44,6 +45,11 @@ function createWindow() {
   });
 
   state.mainWindow = win;
+  // A plugin's hidden window must not keep the app open.
+  win.on('closed', () => {
+    state.mainWindow = null;
+    plugins.dispose();
+  });
 
   const loadApplication = () => {
     const devServerUrl = process.env.OPENFY_DEV_SERVER_URL;
@@ -67,7 +73,7 @@ function createWindow() {
   win.setMenuBarVisibility(false);
 
   // Prevent first-start player actions from racing the binary downloads.
-  ytdlpService.checkAndPromptDependencies(win)
+  mediaTools.checkAndPromptDependencies(win)
     .catch(err => console.error('Deps check failed:', err))
     .finally(loadApplication);
 }
@@ -78,9 +84,8 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const windows = BrowserWindow.getAllWindows();
-    if (windows.length > 0) {
-      const myWindow = windows[0];
+    const myWindow = state.mainWindow;
+    if (myWindow) {
       if (myWindow.isMinimized()) myWindow.restore();
       myWindow.focus();
     }
@@ -88,13 +93,14 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     // Initialize local binary paths
-    ytdlpService.initPaths(app.getPath('userData'));
+    mediaTools.initPaths(app.getPath('userData'));
     initializePathRegistry(app.getPath('userData'), app.getPath('temp'));
 
     // Register IPC handlers
     registerFileHandlers();
     registerDatabaseHandlers();
-    registerYoutubeHandlers();
+    plugins.register();
+    registerDownloadHandlers();
     registerCastHandlers();
     registerWindowHandlers();
 
@@ -117,7 +123,7 @@ if (!gotTheLock) {
     createWindow();
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!state.mainWindow) {
         createWindow();
       }
     });

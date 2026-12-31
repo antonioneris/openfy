@@ -86,7 +86,7 @@ class Thumbnails(private val directory: File, private val http: AudioHttp) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 1000
     }
 
-    /** The key for an address, or null when it is not on a known image host. */
+    /** The key for an address, or null when it is not on a public https server. */
     fun offer(url: String): String? {
         if (!Validation.isImageUrl(url)) return null
         val key = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }

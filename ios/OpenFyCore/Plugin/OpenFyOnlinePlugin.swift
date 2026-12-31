@@ -7,7 +7,7 @@ import WidgetKit
 private final class Online {
     static let shared = Online()
 
-    let youtube: YouTube
+    let plugins: Plugins
     let store: AudioStore
     let folder: MusicFolder
     let copies: AudioCopies
@@ -29,13 +29,14 @@ private final class Online {
         try? root.setResourceValues(values)
 
         let http = SystemHTTP()
-        youtube = YouTube(http: http)
+        plugins = Plugins(root.appendingPathComponent("plugins"),
+                          runtime: Bundle.main.bundleURL.appendingPathComponent("public/plugin-runtime.js"), http: http)
         folder = MusicFolder(index: root.appendingPathComponent("folder.json"), cache: cache.appendingPathComponent("import"))
         store = AudioStore(root.appendingPathComponent("audio"), folder: folder)
         copies = AudioCopies(store)
         let saved = UserDefaults.standard.integer(forKey: "downloads")
         let queue = DownloadQueue(root.appendingPathComponent("downloads.jsonl"), parallel: saved > 0 ? saved : DownloadQueue.defaultParallel)
-        engine = DownloadEngine(queue: queue, youtube: youtube, store: store, covers: root.appendingPathComponent("covers"), http: http)
+        engine = DownloadEngine(queue: queue, plugins: plugins, store: store, covers: root.appendingPathComponent("covers"), http: http)
         library = LibraryCopy(root.appendingPathComponent("library")) { queue.snapshot.jobs }
         listening = ListeningLog(root.appendingPathComponent("listening.json"))
         player = NativePlayer(store: store, library: library, listening: listening, directory: root.appendingPathComponent("player"))
@@ -92,7 +93,8 @@ public final class OpenFyOnlinePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPi
         "getMusicFolder", "moveDownloads", "readBackup", "writeBackup", "setQueue", "setUpNext", "playerCommand",
         "setPlayerOptions", "getPlayerState", "setTrackCover", "stopPlayback", "listListening", "acknowledgeListening",
         "saveCarLibrary", "saveCarCover", "saveCarLyrics", "listLibraryChanges", "acknowledgeLibraryChanges", "beginAudioCopy",
-        "appendAudioCopy", "finishAudioCopy", "minimizeApp", "readPickedFile", "releaseFolder",
+        "appendAudioCopy", "finishAudioCopy", "minimizeApp", "readPickedFile", "releaseFolder", "listPlugins", "previewPlugin",
+        "installPlugin", "setPluginEnabled", "setPluginSettings", "removePlugin", "resolveLink", "suggest",
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     private var online: Online { .shared }
@@ -102,6 +104,7 @@ public final class OpenFyOnlinePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPi
     override public func load() {
         let online = online
         online.engine.queue.onChange = { [weak self] job in self?.notifyListeners("downloadChanged", data: Self.json(job)) }
+        online.plugins.onChange = { [weak self] in self?.notifyListeners("pluginsChanged", data: online.plugins.list()) }
         online.player.onEvent = { [weak self] event, data in self?.notifyListeners(event, data: data) }
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         resume()
@@ -160,9 +163,22 @@ public final class OpenFyOnlinePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPi
 
     // MARK: Search and downloads
 
-    @objc func search(_ call: CAPPluginCall) { fetch(call) { try await $0.youtube.search($1["query"]) } }
-    @objc func getArtist(_ call: CAPPluginCall) { fetch(call) { try await $0.youtube.artist($1["artistId"]) } }
-    @objc func getCollection(_ call: CAPPluginCall) { fetch(call) { try await $0.youtube.collection($1["playlistId"]) } }
+    @objc func search(_ call: CAPPluginCall) { fetch(call) { try await $0.plugins.search($1["query"]) } }
+    @objc func getArtist(_ call: CAPPluginCall) { fetch(call) { try await $0.plugins.artist($1["artistId"]) } }
+    @objc func getCollection(_ call: CAPPluginCall) { fetch(call) { try await $0.plugins.collection($1["playlistId"]) } }
+    @objc func suggest(_ call: CAPPluginCall) { fetch(call) { try await $0.plugins.suggest($1["query"]) } }
+    @objc func resolveLink(_ call: CAPPluginCall) { fetch(call) { try await $0.plugins.link($1["url"]) } }
+
+    // MARK: Plugins
+
+    @objc func listPlugins(_ call: CAPPluginCall) { answer(call) { online, _ in online.plugins.list() } }
+    @objc func previewPlugin(_ call: CAPPluginCall) { fetch(call) { try await $0.plugins.preview($1) } }
+    @objc func installPlugin(_ call: CAPPluginCall) { answer(call) { try $0.plugins.install($1["token"]) } }
+    @objc func setPluginEnabled(_ call: CAPPluginCall) {
+        answer(call) { try $0.plugins.setEnabled($1["id"], try Validation.flag($1, "enabled")) }
+    }
+    @objc func setPluginSettings(_ call: CAPPluginCall) { answer(call) { try $0.plugins.setSettings($1["id"], $1["values"]) } }
+    @objc func removePlugin(_ call: CAPPluginCall) { answer(call) { try $0.plugins.remove($1["id"]) } }
 
     @objc func enqueueDownloads(_ call: CAPPluginCall) {
         answer(call) { online, data in

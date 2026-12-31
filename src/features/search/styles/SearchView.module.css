@@ -720,6 +720,11 @@
     min-width: 44px;
   }
 
+  /* The row already says "Baixada", and there is only room for one touch target. */
+  .savedCheck {
+    display: none;
+  }
+
   .searchBarContainer {
     padding-block: 2px;
   }
@@ -727,4 +732,34 @@
   .filterPill {
     white-space: normal;
   }
+}
+
+.pluginsHint {
+  display: block;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-subdued);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pluginsHint:hover {
+  color: var(--text-base);
+}
+
+.artistCardMain {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.card:focus-visible,
+.artistCardMain:focus-visible {
+  outline: 2px solid var(--spotify-green);
+  outline-offset: 2px;
 }

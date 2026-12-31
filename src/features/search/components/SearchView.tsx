@@ -5,11 +5,11 @@ import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import { Search, Clock, Download, Loader2, Check, AlertCircle, Play, Heart, X } from 'lucide-react';
 import type { Track } from '../../../shared/types';
-import { getAppSetting, getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
+import { getYouTubeIdFromTrack, loadCachedLibrary } from '../../../utils/libraryEngine';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
-import { getOnlineServices, downloadLabel, errorDetails, errorMessage, ONLINE_ERROR_MESSAGES } from '../../../services/online';
+import { getOnlineServices, useOnlineServices, downloadLabel, errorDetails, errorMessage, pluginChanged, ONLINE_ERROR_MESSAGES } from '../../../services/online';
 import type { DownloadState } from '../../../services/online';
-import { parseSharedLink } from '../../../utils/youtubeLink';
+import { findLink } from '../../../utils/youtubeLink';
 import styles from '../styles/SearchView.module.css';
 
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -36,30 +36,6 @@ const NO_DOWNLOAD_STATES: Readonly<Record<string, DownloadState>> = {};
 const noDownloadStates = () => NO_DOWNLOAD_STATES;
 const subscribeToNothing = () => () => {};
 
-const getPlaylistIdFromUrl = (url: string): string | null => {
-  try {
-    const trimmed = url.trim();
-    if (!trimmed) return null;
-    if (trimmed.includes('list=')) {
-      const match = trimmed.match(/[?&]list=([^&]+)/);
-      if (match && match[1]) {
-        return match[1];
-      }
-    }
-  } catch (e) {
-    // Ignore
-  }
-  return null;
-};
-
-async function getSpotifyCredentials() {
-  const [clientId, clientSecret] = await Promise.all([
-    getAppSetting('spotify.clientId', ''),
-    getAppSetting('spotify.clientSecret', ''),
-  ]);
-  return { clientId, clientSecret };
-}
-
 function toAutocompleteLabel(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const label = value.replace(/\s+/g, ' ').trim();
@@ -84,6 +60,19 @@ export function normalizeAutocompleteData(data: unknown): { suggestions: string[
   return { suggestions, artists };
 }
 
+const UNKNOWN_ADDRESS = 'Este endereço não é reconhecido pelo plugin.';
+
+/** Makes a clickable card reachable with Tab; Enter or space clicks it. */
+const PRESSABLE = {
+  role: 'button',
+  tabIndex: 0,
+  onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    event.currentTarget.click();
+  },
+};
+
 export const SearchView: React.FC = () => {
   const { 
     tracks, 
@@ -101,24 +90,29 @@ export const SearchView: React.FC = () => {
 
     ytSearchQuery: query,
     setYtSearchQuery: setQuery,
-    ytSearchMode: searchMode,
+    ytSearchMode: chosenMode,
     setYtSearchMode: setSearchMode,
-    ytSearchResults: ytResults,
+    ytSearchResults: storedResults,
     setYtSearchResults: setYtResults,
     ytSearchCategory: selectedCategory,
-    setYtSearchCategory: setSelectedCategory
+    setYtSearchCategory: setSelectedCategory,
+    addTracksToDownloadQueue,
   } = useMediaLibrary();
 
 
-  // YouTube Music specific states
+  // Online search states
   const [isSearchingYt, setIsSearchingYt] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [lastSearchQuery, setLastSearchQuery] = useState('');
   const searchRequestIdRef = useRef(0);
   const [downloadStatuses, setDownloadStatuses] = useState<{ [key: string]: 'idle' | 'downloading' | 'completed' | 'error' }>({});
 
-  const online = getOnlineServices();
-  const { capabilities } = online;
+  const online = useOnlineServices();
+  const { capabilities, pluginName } = online;
+  // Without a plugin that searches there is only the library.
+  const searchMode = capabilities.search.songs ? chosenMode : 'local';
+  // What another plugin found is not shown.
+  const ytResults = storedResults && storedResults.plugin === pluginName ? storedResults : null;
   const inAppDownloads = capabilities.download.target === 'app-storage';
   const appStates = useSyncExternalStore(
     online.app?.subscribe ?? subscribeToNothing,
@@ -131,6 +125,8 @@ export const SearchView: React.FC = () => {
     playlist?: { id: string; name: string; artist: string; coverUrl: string } | null;
   } | null>(null);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
+  // Suggestions are for text being typed: after a search or a choice they wait for the next keystroke.
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(true);
   const autocompleteRequestIdRef = useRef(0);
 
   // Debounced autocomplete search suggestion fetching
@@ -138,93 +134,45 @@ export const SearchView: React.FC = () => {
     const requestId = ++autocompleteRequestIdRef.current;
     const searchTerm = query.trim();
 
-    if (searchMode !== 'youtube' || searchTerm.length < 2 || !capabilities.search.autocomplete) {
+    const link = findLink(searchTerm);
+    const { autocomplete, resolveLink, getCollection } = getOnlineServices();
+    if (suggestionsDismissed || searchMode !== 'online' || searchTerm.length < 2 || !(link ? resolveLink && getCollection : autocomplete)) {
       setAutocompleteData(null);
       return;
     }
 
-    const playlistId = getPlaylistIdFromUrl(searchTerm);
-    if (playlistId) {
-      const delayDebounceFn = setTimeout(async () => {
-        const { getPlaylistDetails } = getOnlineServices();
-        if (getPlaylistDetails) {
-          try {
-            const details = await getPlaylistDetails(playlistId);
-            if (details && requestId === autocompleteRequestIdRef.current) {
-              setAutocompleteData({
-                suggestions: [],
-                artists: [],
-                playlist: {
-                  id: playlistId,
-                  name: details.name || 'YouTube Music Playlist',
-                  artist: details.artist?.name || 'YouTube Music',
-                  coverUrl: details.thumbnails && details.thumbnails.length > 0 
-                    ? details.thumbnails[details.thumbnails.length - 1].url 
-                    : ''
-                }
-              });
-            }
-          } catch (err) {
-            console.error('Error fetching playlist details for autocomplete:', err);
-            if (requestId === autocompleteRequestIdRef.current) {
-              setAutocompleteData({ suggestions: [], artists: [], playlist: null });
-            }
-          }
-        }
-      }, 300);
-      return () => clearTimeout(delayDebounceFn);
-    }
-
-    // Spotify playlist URL check
-    if (searchTerm.includes('spotify.com/playlist/')) {
-      const delayDebounceFn = setTimeout(async () => {
-        const { resolveSpotifyUrl } = getOnlineServices();
-        if (resolveSpotifyUrl) {
-          try {
-            const credentials = await getSpotifyCredentials();
-            const spotifyData = await resolveSpotifyUrl(searchTerm, credentials);
-            if (spotifyData && requestId === autocompleteRequestIdRef.current) {
-              setAutocompleteData({
-                suggestions: [],
-                artists: [],
-                playlist: {
-                  id: spotifyData.id,
-                  name: spotifyData.name || 'Spotify Playlist',
-                  artist: spotifyData.artist || 'Spotify',
-                  coverUrl: spotifyData.coverUrl || '',
-                  source: 'spotify',
-                  tracks: spotifyData.tracks
-                } as any
-              });
-            }
-          } catch (err) {
-            console.error('Error resolving Spotify playlist for autocomplete:', err);
-            if (requestId === autocompleteRequestIdRef.current) {
-              setAutocompleteData({ suggestions: [], artists: [], playlist: null });
-            }
-          }
-        }
-      }, 300);
-      return () => clearTimeout(delayDebounceFn);
-    }
-
     const delayDebounceFn = setTimeout(async () => {
-      const { autocomplete } = getOnlineServices();
-      if (autocomplete) {
-        try {
-          const data = await autocomplete(searchTerm);
+      try {
+        if (link) {
+          const found = await resolveLink!(link);
+          if (found?.kind !== 'collection') return;
+          const page = await getCollection!(found.id);
+          if (requestId === autocompleteRequestIdRef.current) {
+            setAutocompleteData({
+              suggestions: [],
+              artists: [],
+              playlist: {
+                id: found.id,
+                name: page.name,
+                artist: page.artist.name,
+                coverUrl: page.thumbnails.at(-1)?.url ?? '',
+              },
+            });
+          }
+        } else {
+          const data = await autocomplete!(searchTerm);
           if (requestId === autocompleteRequestIdRef.current) {
             setAutocompleteData(normalizeAutocompleteData(data));
           }
-        } catch (err) {
-          console.error('Error fetching autocomplete:', err);
-          if (requestId === autocompleteRequestIdRef.current) setAutocompleteData(null);
         }
+      } catch (err) {
+        console.error('Error fetching autocomplete:', err);
+        if (requestId === autocompleteRequestIdRef.current) setAutocompleteData(null);
       }
-    }, 400);
+    }, link ? 300 : 400);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [query, searchMode, capabilities.search.autocomplete]);
+  }, [query, searchMode, online, suggestionsDismissed]);
 
   const [recent, updateRecent] = useAppSetting<string[]>('search.recent', []);
   const normalizedQuery = query.trim();
@@ -267,79 +215,13 @@ export const SearchView: React.FC = () => {
   };
 
   const handleYtSearchDirect = async (searchQuery: string) => {
+    setSuggestionsDismissed(true);
     if (!capabilities.search.songs) return;
     searchQuery = searchQuery.trim();
     if (!searchQuery) return;
     remember(searchQuery);
 
-    // The phone app opens album and playlist links, pasted with any text around them.
-    const link = inAppDownloads ? parseSharedLink(searchQuery) : null;
-    if (link) {
-      setLastSearchQuery(searchQuery);
-      if (link.kind === 'collection') {
-        setSearchError(null);
-        setView('playlist', { id: link.playlistId, source: 'youtube' });
-      } else {
-        setSearchError(link.message);
-      }
-      return;
-    }
-
-    // Check if it's a Spotify URL
-    if (searchQuery.includes('spotify.com/')) {
-      const { resolveSpotifyUrl } = online;
-      if (!resolveSpotifyUrl) return;
-      
-      setIsSearchingYt(true);
-      try {
-        const credentials = await getSpotifyCredentials();
-        const spotifyData = await resolveSpotifyUrl(searchQuery, credentials);
-        if (spotifyData) {
-          // Send it directly to the playlist view since it has the tracks
-          // For single tracks, we could send it to a different view, but playlist view handles 'SONG' arrays fine
-          // We will mock it as a playlist regardless for simplicity
-          window.dispatchEvent(new CustomEvent('spotify-resolved', { detail: spotifyData }));
-          
-          setView('playlist', {
-            id: spotifyData.id,
-            name: spotifyData.name,
-            artist: spotifyData.artist,
-            coverUrl: spotifyData.coverUrl,
-            source: 'spotify',
-            tracks: spotifyData.tracks // We pass the tracks directly so PlaylistView doesn't need to fetch them
-          });
-
-          if (spotifyData.limitExceeded) {
-            const credentials = await getSpotifyCredentials();
-            const hasCredentials = !!(credentials.clientId && credentials.clientSecret);
-            if (hasCredentials) {
-              showAlert(
-                'Importação Parcial (Restrição Spotify API)',
-                'Esta playlist possui mais de 100 músicas. Apenas as primeiras 100 foram importadas via scraping porque a API oficial do Spotify retornou erro (403 Forbidden).\n\nIsso acontece devido a novas restrições do Spotify que bloqueiam o acesso a playlists de terceiros para aplicativos em modo de desenvolvimento.\n\nDica: Se a playlist não for sua, você pode duplicá-la para a sua própria biblioteca do Spotify (tornando-se o dono dela). Com suas credenciais oficiais configuradas no app, a API conseguirá importar todas as músicas perfeitamente!\n\nAlternativamente, você pode usar o link correspondente no YouTube Music ou dividir a playlist em partes de até 100 músicas.'
-              );
-            } else {
-              const goToSettings = await showConfirm(
-                'Importação Parcial',
-                'Esta playlist possui mais de 100 músicas. Apenas as primeiras 100 músicas foram importadas via scraping.\n\nPara importar a playlist inteira, é necessário configurar suas credenciais de desenvolvedor do Spotify. Deseja ir para as Configurações agora?'
-              );
-              if (goToSettings) {
-                setView('settings');
-              }
-            }
-          }
-        } else {
-          showAlert('Erro', 'Não foi possível ler este link do Spotify. Verifique se ele é público.');
-        }
-      } catch (err) {
-        console.error('Failed to resolve Spotify URL:', err);
-        showAlert('Erro', 'Falha ao resolver o link do Spotify.');
-      } finally {
-        setIsSearchingYt(false);
-      }
-      return;
-    }
-
-    const { search, getPlaylistDetails } = online;
+    const { search, resolveLink } = online;
     if (!search) return;
 
     if (navigator.onLine === false) {
@@ -349,30 +231,36 @@ export const SearchView: React.FC = () => {
       return;
     }
 
-    const playlistId = getPlaylistIdFromUrl(searchQuery);
-    if (playlistId && getPlaylistDetails) {
+    // A pasted address, with any text around it, opens what it points at.
+    const address = findLink(searchQuery);
+    if (address && !resolveLink) {
+      searchRequestIdRef.current++;
+      setLastSearchQuery(searchQuery);
+      setYtResults(null);
+      setIsSearchingYt(false);
+      setSearchError(UNKNOWN_ADDRESS);
+      return;
+    }
+    if (address && resolveLink) {
+      const requestId = ++searchRequestIdRef.current;
+      setLastSearchQuery(searchQuery);
+      setSearchError(null);
+      setYtResults(null);
       setIsSearchingYt(true);
       try {
-        const details = await getPlaylistDetails(playlistId);
-        if (details) {
-          setView('playlist', {
-            id: playlistId,
-            name: details.name || 'YouTube Music Playlist',
-            artist: details.artist?.name || 'YouTube Music',
-            coverUrl: details.thumbnails && details.thumbnails.length > 0 
-              ? details.thumbnails[details.thumbnails.length - 1].url 
-              : '',
-            source: 'youtube'
-          });
-          return;
-        }
+        const link = await resolveLink(address);
+        if (requestId !== searchRequestIdRef.current) return;
+        if (link?.kind === 'collection') setView('playlist', { id: link.id, source: 'online' });
+        else if (link?.kind === 'artist') void handleYtSelectArtist(link.id, '');
+        else setSearchError(link?.kind === 'unsupported' ? link.message : UNKNOWN_ADDRESS);
       } catch (err) {
-        console.error('Failed to load playlist by URL:', err);
-        showAlert('Erro de Playlist', 'Não foi possível carregar os detalhes da playlist através do link fornecido. Verifique se a playlist é pública.');
-        return;
+        if (requestId !== searchRequestIdRef.current) return;
+        console.error('Failed to open the address:', err);
+        setSearchError(errorMessage(err));
       } finally {
-        setIsSearchingYt(false);
+        if (requestId === searchRequestIdRef.current) setIsSearchingYt(false);
       }
+      return;
     }
 
     if (isSearchingYt && lastSearchQuery === searchQuery) return;
@@ -386,55 +274,76 @@ export const SearchView: React.FC = () => {
       if (requestId !== searchRequestIdRef.current) return;
       // Ensure we get structured object { songs, artists, albums, playlists }
       if (results && (results.songs || results.artists || results.albums || results.playlists)) {
-        setYtResults(results);
+        setYtResults({ ...results, plugin: pluginName });
       } else if (Array.isArray(results)) {
         setYtResults({
+          plugin: pluginName,
           songs: results,
           artists: [],
           albums: [],
           playlists: []
         });
       } else {
-        setYtResults({ songs: [], artists: [], albums: [], playlists: [] });
+        setYtResults({ plugin: pluginName, songs: [], artists: [], albums: [], playlists: [] });
       }
     } catch (err) {
       if (requestId !== searchRequestIdRef.current) return;
-      console.error('Erro ao buscar no YouTube Music:', err);
+      console.error('Erro na busca do plugin:', err);
       setSearchError(err instanceof Error && err.message === 'SEARCH_TIMEOUT'
         ? 'A busca demorou mais que o esperado.'
-        : inAppDownloads
-          ? errorMessage(err)
-          : 'Não foi possível buscar no YouTube Music. Verifique sua conexão.');
+        : errorMessage(err));
     } finally {
       if (requestId === searchRequestIdRef.current) setIsSearchingYt(false);
     }
   };
 
   const handleYtSelectArtist = async (artistId: string, artistName: string) => {
+    setSuggestionsDismissed(true);
     const { getArtist } = online;
-    if (!getArtist) return;
+    if (!getArtist) {
+      // No artist pages in this plugin: its songs are looked for by name.
+      if (artistName) {
+        setQuery(artistName);
+        void handleYtSearchDirect(artistName);
+      } else setSearchError(UNKNOWN_ADDRESS);
+      return;
+    }
     setIsSearchingYt(true);
-    setQuery(artistName);
+    if (artistName) setQuery(artistName);
     setYtResults(null);
     setSelectedCategory('all');
     try {
       const results = await getArtist(artistId);
       if (results && results.artist) {
         setYtResults({
+          plugin: pluginName,
           songs: results.songs || [],
           artists: [results.artist],
           albums: results.albums || [],
           playlists: []
         });
-      } else {
+      } else if (artistName) {
         handleYtSearchDirect(artistName);
       }
     } catch (err) {
       console.error('Erro ao buscar detalhes do artista:', err);
-      handleYtSearchDirect(artistName);
+      if (artistName) handleYtSearchDirect(artistName);
+      else setSearchError(errorMessage(err));
     } finally {
       setIsSearchingYt(false);
     }
+  };
+
+  const openArtist = (artist: { artistId?: string | null; name: string }) => {
+    if (artist.artistId) void handleYtSelectArtist(artist.artistId, artist.name);
+    else {
+      setQuery(artist.name);
+      void handleYtSearchDirect(artist.name);
+    }
+  };
+
+  const openList = (view: 'album' | 'playlist', id: string, item: { name: string; thumbnails?: { url: string }[] }, artist: string) => {
+    setView(view, { id, name: item.name, artist, coverUrl: item.thumbnails?.at(-1)?.url ?? '', source: 'online' });
   };
 
   const handleDownload = async (item: any, autoPlay: boolean = false) => {
@@ -443,6 +352,11 @@ export const SearchView: React.FC = () => {
     if (localMatch) {
       showAlert('Música Já Baixada', `A música "${item.name}" já está na sua biblioteca.`);
       setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'completed' }));
+      return;
+    }
+
+    if (!capabilities.download.single) {
+      showAlert('Indisponível', ONLINE_ERROR_MESSAGES.NO_PLUGIN);
       return;
     }
 
@@ -504,6 +418,19 @@ export const SearchView: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Download error:', err);
+      // The plugin was swapped or updated: the song starts over in the queue.
+      if (pluginChanged(err)) {
+        setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'idle' }));
+        addTracksToDownloadQueue([{
+          videoId: item.videoId,
+          name: item.name,
+          artist: item.artist?.name || 'Artista Desconhecido',
+          album: item.album?.name || 'Singles',
+          coverUrl: item.thumbnails?.at(-1)?.url || '',
+          duration: item.duration || null,
+        }], { requeue: true });
+        return;
+      }
       setDownloadStatuses(prev => ({ ...prev, [item.videoId]: 'error' }));
       showAlert(
         'Erro no Download',
@@ -594,36 +521,34 @@ export const SearchView: React.FC = () => {
     <div>
       <h1 className="section-title">Buscar</h1>
 
-      {!capabilities.search.songs && (
-        <p role="note" style={{ color: 'var(--text-subdued)', fontSize: '13px', marginBottom: '16px' }}>
-          A busca na internet e os downloads estão disponíveis apenas na versão desktop. Aqui você pode buscar na sua biblioteca.
-        </p>
-      )}
-
       {/* Tabs */}
       {capabilities.search.songs && (
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
-          <button 
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            aria-pressed={searchMode === 'local'}
             onClick={() => {
               setSearchMode('local');
               clearSearch();
             }}
             className={`${styles.filterPill} ${searchMode === 'local' ? styles.active : ''}`}
           >
-            Biblioteca Local
+            Biblioteca
           </button>
-          <button 
+          <button
+            type="button"
+            aria-pressed={searchMode === 'online'}
             onClick={() => {
-              setSearchMode('youtube');
+              setSearchMode('online');
               clearSearch();
             }}
-            className={`${styles.filterPill} ${searchMode === 'youtube' ? styles.active : ''}`}
+            className={`${styles.filterPill} ${searchMode === 'online' ? styles.active : ''}`}
           >
-            Buscar na internet
+            {pluginName}
           </button>
         </div>
       )}
-      
+
       {/* Search Input */}
       {searchMode === 'local' ? (
         <div className={styles.searchBarContainer}>
@@ -644,9 +569,9 @@ export const SearchView: React.FC = () => {
             <Search size={18} color="var(--text-subdued)" />
             <input 
               type="text" 
-              placeholder={inAppDownloads ? 'Pesquisar ou colar link de playlist' : 'Pesquisar músicas e baixar da internet...'} 
+              placeholder={online.resolveLink ? 'Pesquisar ou colar um endereço' : 'Pesquisar músicas'}
               value={query}
-              onChange={event => { if (!event.target.value) clearSearch(); else setQuery(event.target.value); }}
+              onChange={event => { setSuggestionsDismissed(false); if (!event.target.value) clearSearch(); else setQuery(event.target.value); }}
               onFocus={() => setShowAutocomplete(true)}
               onBlur={() => setTimeout(() => setShowAutocomplete(false), 250)}
               className={styles.searchInput}
@@ -658,7 +583,7 @@ export const SearchView: React.FC = () => {
           {isSearchingYt && (
             <div className={styles.searchStatus} role="status" aria-live="polite">
               <div className={styles.spinner} />
-              <span>Buscando “{lastSearchQuery}” no YouTube Music…</span>
+              <span>Buscando “{lastSearchQuery}” em {pluginName}…</span>
             </div>
           )}
           {searchError && (
@@ -685,14 +610,14 @@ export const SearchView: React.FC = () => {
                   <div 
                     onMouseDown={(e) => {
                       e.preventDefault();
+                      setSuggestionsDismissed(true);
                       if (autocompleteData.playlist) {
                         setView('playlist', {
                           id: autocompleteData.playlist.id,
                           name: autocompleteData.playlist.name,
                           artist: autocompleteData.playlist.artist,
                           coverUrl: autocompleteData.playlist.coverUrl,
-                          source: (autocompleteData.playlist as any).source || 'youtube',
-                          tracks: (autocompleteData.playlist as any).tracks || undefined
+                          source: 'online'
                         });
                         setShowAutocomplete(false);
                       }
@@ -811,6 +736,12 @@ export const SearchView: React.FC = () => {
 
       {!normalizedQuery && (
         <section className={styles.explore}>
+          {!capabilities.search.songs && (
+            <div role="note">
+              <p>Para buscar e baixar da internet, instale um plugin.</p>
+              <button type="button" className={styles.pluginsHint} onClick={() => setView('settings', { id: 'plugins' })}>Abrir Plugins</button>
+            </div>
+          )}
           {recent.length > 0 && (
             <>
               <div className={styles.recentHeader}>
@@ -821,7 +752,7 @@ export const SearchView: React.FC = () => {
                 <div key={term} className={styles.recentRow}>
                   <button onClick={() => {
                     setQuery(term);
-                    if (searchMode === 'youtube') void handleYtSearchDirect(term);
+                    if (searchMode === 'online') void handleYtSearchDirect(term);
                     else remember(term);
                   }}><Search size={16} /><span>{term}</span></button>
                   <button aria-label={`Apagar busca ${term}`}
@@ -854,6 +785,11 @@ export const SearchView: React.FC = () => {
         !normalizedQuery ? null : filteredTracks.length === 0 ? (
           <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px', overflowWrap: 'anywhere' }}>
             Nenhum resultado encontrado para “{normalizedQuery}”.
+            {!capabilities.search.songs && (
+              <button type="button" className={styles.pluginsHint} onClick={() => setView('settings', { id: 'plugins' })}>
+                Plugins podem buscar em outras fontes
+              </button>
+            )}
           </div>
         ) : (
           <table className={`track-list ${styles.tracksTable}`}>
@@ -921,9 +857,9 @@ export const SearchView: React.FC = () => {
           </table>
         )
       ) : (
-        // YouTube Music View
+        // Plugin results
         <div>
-          {/* YouTube Category pills */}
+          {/* Result categories */}
           {ytResults && (
             <div className={styles.ytPillsContainer} style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
               {categories.map(cat => {
@@ -953,11 +889,11 @@ export const SearchView: React.FC = () => {
             </div>
           ) : !ytResults && !normalizedQuery ? null : !ytResults ? (
             <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
-              Digite algo acima e pressione Enter para buscar músicas no YouTube Music.
+              Digite algo acima e pressione Enter para buscar músicas.
             </div>
           ) : (ytResults.songs || []).length === 0 && (ytResults.artists || []).length === 0 && (ytResults.albums || []).length === 0 && (ytResults.playlists || []).length === 0 ? (
             <div style={{ color: 'var(--text-subdued)', padding: '20px 0', fontSize: '14px' }}>
-              Nenhum resultado encontrado no YouTube Music.
+              Nenhum resultado encontrado em {pluginName}.
             </div>
           ) : (
             <div>
@@ -966,10 +902,12 @@ export const SearchView: React.FC = () => {
                 <div className={styles.topResultContainer}>
                   <div className={styles.topResultLeft}>
                     <h3>Resultado principal</h3>
-                    <div className={styles.artistCardLarge} onClick={() => { if (topArtist.artistId) { handleYtSelectArtist(topArtist.artistId, topArtist.name); } else { setQuery(topArtist.name); handleYtSearchDirect(topArtist.name); } }} style={{ cursor: 'pointer' }}>
-                      <Cover src={topArtist.thumbnails?.at(-1)?.url} kind="artist" className={styles.artistArtLarge} />
-                      <h2>{topArtist.name}</h2>
-                      <p>Artista</p>
+                    <div className={styles.artistCardLarge} onClick={() => openArtist(topArtist)} style={{ cursor: 'pointer' }}>
+                      <div className={styles.artistCardMain} {...PRESSABLE}>
+                        <Cover src={topArtist.thumbnails?.at(-1)?.url} kind="artist" className={styles.artistArtLarge} />
+                        <h2>{topArtist.name}</h2>
+                        <p>Artista</p>
+                      </div>
                       {!inAppDownloads && <div className={styles.artistCardActions} onClick={(e) => e.stopPropagation()}>
                         <button className={styles.playBtnGreen} onClick={() => {
                           if (topTracks.length > 0) handleYtRowClick(topTracks[0]);
@@ -1026,7 +964,7 @@ export const SearchView: React.FC = () => {
                                   </button>
                                   <Check size={16} color="var(--spotify-green)" />
                                 </div>
-                              ) : (
+                              ) : !capabilities.download.single ? null : (
                                 <button className={styles.addToPlaylistBtn} onClick={() => handleDownload(item)} title="Baixar música">
                                   <Download size={14} />
                                 </button>
@@ -1144,7 +1082,7 @@ export const SearchView: React.FC = () => {
                                     >
                                       <Heart size={14} fill={localMatch.isFavorite ? "currentColor" : "none"} />
                                     </button>
-                                    <span title="Música na Biblioteca (Local)"><Check size={16} color="var(--spotify-green)" /></span>
+                                    <span className={styles.savedCheck} title="Música na Biblioteca (Local)"><Check size={16} color="var(--spotify-green)" /></span>
                                   </div>
                                 ) : failed ? (
                                   <button
@@ -1157,7 +1095,7 @@ export const SearchView: React.FC = () => {
                                   </button>
                                 ) : status === 'error' ? (
                                   <span title="Erro no download"><AlertCircle size={16} color="#e91429" /></span>
-                                ) : (
+                                ) : !capabilities.download.single ? null : (
                                   <button 
                                     className={styles.addToPlaylistBtn}
                                     onClick={() => handleDownload(item)}
@@ -1181,7 +1119,7 @@ export const SearchView: React.FC = () => {
                 <div style={{ marginTop: '20px' }}>
                   <div className={inAppDownloads ? `${styles.gridCards} ${styles.appGrid}` : styles.gridCards}>
                     {artistsToShow.map((artist: any) => (
-                      <div key={artist.artistId} className={styles.card} onClick={() => { if (artist.artistId) { handleYtSelectArtist(artist.artistId, artist.name); } else { setQuery(artist.name); handleYtSearchDirect(artist.name); } }} style={{ cursor: 'pointer' }}>
+                      <div key={artist.artistId} className={styles.card} onClick={() => openArtist(artist)} {...PRESSABLE} style={{ cursor: 'pointer' }}>
                         <div className={styles.cardImgContainer} style={{ borderRadius: '50%' }}>
                           <Cover src={artist.thumbnails?.at(-1)?.url} alt={artist.name} kind="artist" className={styles.cardImg} />
                         </div>
@@ -1202,13 +1140,8 @@ export const SearchView: React.FC = () => {
                       <div 
                         key={album.albumId} 
                         className={styles.card} 
-                        onClick={() => setView('album', { 
-                          id: album.albumId, 
-                          name: album.name, 
-                          artist: album.artist?.name || 'Artista Desconhecido', 
-                          coverUrl: album.thumbnails && album.thumbnails.length > 0 ? album.thumbnails[album.thumbnails.length - 1].url : '',
-                          source: 'youtube'
-                        })} 
+                        onClick={() => openList('album', album.albumId, album, album.artist?.name || 'Artista Desconhecido')}
+                        {...PRESSABLE}
                         style={{ cursor: 'pointer' }}
                       >
                         <div className={styles.cardImgContainer}>
@@ -1231,20 +1164,15 @@ export const SearchView: React.FC = () => {
                       <div 
                         key={playlist.playlistId} 
                         className={styles.card} 
-                        onClick={() => setView('playlist', { 
-                          id: playlist.playlistId, 
-                          name: playlist.name, 
-                          artist: playlist.artist?.name || 'YouTube Music', 
-                          coverUrl: playlist.thumbnails && playlist.thumbnails.length > 0 ? playlist.thumbnails[playlist.thumbnails.length - 1].url : '',
-                          source: 'youtube'
-                        })}
+                        onClick={() => openList('playlist', playlist.playlistId, playlist, playlist.artist?.name || '')}
+                        {...PRESSABLE}
                         style={{ cursor: 'pointer' }}
                       >
                         <div className={styles.cardImgContainer}>
                           <Cover src={playlist.thumbnails?.at(-1)?.url} kind="playlist" className={styles.cardImg} />
                         </div>
                         <div className={styles.cardTitle}>{playlist.name}</div>
-                        <div className={styles.cardDesc}>Playlist • {playlist.artist?.name || 'YouTube Music'}</div>
+                        <div className={styles.cardDesc}>Playlist{playlist.artist?.name && ` • ${playlist.artist.name}`}</div>
                       </div>
                     ))}
                   </div>

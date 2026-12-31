@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, RotateCcw, X } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
-  downloadLabel, downloadPercent, errorDetails, getOnlineServices, ONLINE_ERROR_MESSAGES,
+  downloadLabel, downloadPercent, errorDetails, ONLINE_ERROR_MESSAGES, useOnlineServices,
   type DownloadState, type NativeCollection,
 } from '../../../services/online';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
@@ -35,7 +35,8 @@ const RetryWait: React.FC<{ retryAt: number; attempts: number }> = ({ retryAt, a
 
 // Memoised: a state object only changes when its own song does.
 const Item = React.memo(function Item({ videoId, item }: { videoId: string; item: DownloadState }) {
-  const { app } = getOnlineServices();
+  const { app, capabilities } = useOnlineServices();
+  const waiting = item.status === 'queued' && !capabilities.download.single;
   const percent = downloadPercent(item);
   const failure = item.status === 'failed' ? item.error : null;
   // A file that only failed to be saved is kept, so there is nothing to cancel.
@@ -47,7 +48,8 @@ const Item = React.memo(function Item({ videoId, item }: { videoId: string; item
       <div className={styles.details}>
         <span className={styles.title}>{item.title}</span>
         <span className={styles.sub}>{item.artist}</span>
-        {item.status === 'queued' && item.retryAt
+        {waiting ? <span className={styles.sub} role="status">Esperando um plugin</span>
+          : item.status === 'queued' && item.retryAt
           ? <RetryWait retryAt={item.retryAt} attempts={item.attempts} />
           : <span className={failure ? styles.failed : styles.sub} role="status">{downloadLabel(item)}</span>}
         {item.status === 'downloading' && (
@@ -108,8 +110,9 @@ const Items: React.FC<{ entries: [string, DownloadState][] }> = ({ entries }) =>
 
 /** The download queue of the phone app, by album or playlist. */
 export const DownloadsView: React.FC = () => {
-  const { goBack, tracks, showConfirm } = useMediaLibrary();
+  const { goBack, tracks, showConfirm, setView } = useMediaLibrary();
   const { app, states, collections } = useAppDownloads();
+  const canDownload = useOnlineServices().capabilities.download.single;
   const inLibrary = useMemo(() => new Set(tracks.map(getYouTubeIdFromTrack)), [tracks]);
 
   const grouped = new Set(collections.flatMap(c => c.videoIds));
@@ -128,6 +131,15 @@ export const DownloadsView: React.FC = () => {
         Voltar
       </button>
       <h1 className="section-title">Downloads</h1>
+
+      {!canDownload && Object.values(states).some(state => state.status === 'queued') && (
+        <div className={styles.group}>
+          <p className={styles.sub} role="note">Os downloads continuam quando um plugin for ligado.</p>
+          <button type="button" className={styles.secondary} onClick={() => setView('settings', { id: 'plugins' })}>
+            Abrir Plugins
+          </button>
+        </div>
+      )}
 
       {collections.length === 0 && loose.length === 0 && (
         <p className={styles.empty}>Nenhum download em andamento. As músicas prontas estão na sua biblioteca.</p>

@@ -98,7 +98,7 @@ class CarLibraryTest {
             library(track("1", "Um"), track("1", "De novo")),
             library(track("1", "Um").put("audioFile", "../../segredo.m4a")),
             library(track("1", "Um").put("coverKey", "../x")),
-            library(track("1", "Um").put("videoId", "curto")),
+            library(track("1", "Um").put("videoId", "../x")),
             library(track("1", "Um").put("favorite", "sim")),
             library(playlists = JSONArray().put(JSONObject().put("id", "p").put("name", "P").put("trackIds", JSONArray().put(1))))
         )

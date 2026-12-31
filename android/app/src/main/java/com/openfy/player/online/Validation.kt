@@ -1,15 +1,14 @@
 package com.openfy.player.online
 
-import java.net.MalformedURLException
-import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Everything that arrives from JavaScript, and every audio host, is checked here. */
+/** Everything that arrives from JavaScript is checked here. */
 object Validation {
-    private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
-    private val AUDIO_FILE = Regex("[A-Za-z0-9_-]{11}\\.(m4a|webm)")
-    private val ARTIST_ID = Regex("UC[A-Za-z0-9_-]{22}")
+    private val VIDEO_ID = Regex("[A-Za-z0-9_-]{1,48}")
+    private val AUDIO_FILE = Regex("[A-Za-z0-9_-]{1,48}\\.(m4a|mp3|webm)")
+    private val PAGE_ID = Regex("[A-Za-z0-9_-]{1,80}")
+    private val PLUGIN_ID = Regex("[a-z0-9]+([.-][a-z0-9]+)*")
     private val FILE_ID = Regex("[0-9a-f]{8}-[0-9]{1,6}")
     private const val MAX_QUERY_LENGTH = 200
     private const val MAX_TEXT_LENGTH = 1000
@@ -17,12 +16,8 @@ object Validation {
     private const val MAX_URL_LENGTH = 2048
     /** One whole collection, the most getCollection returns. */
     const val MAX_ITEMS = 5000
-    /** Public and unlisted lists only: mixes (RD) never end and LM, WL and LL need an account. */
-    private val PLAYLIST_ID = Regex("(PL|OLAK5uy_)[A-Za-z0-9_-]{10,62}|(UU|FL)[A-Za-z0-9_-]{22}")
     private const val MAX_DURATION = 86_400.0
     const val MAX_PITCH = 12
-    private val AUDIO_HOSTS = listOf(".googlevideo.com")
-    private val IMAGE_HOSTS = listOf(".googleusercontent.com", ".ytimg.com", ".ggpht.com")
 
     internal fun invalid(detail: String): Nothing =
         throw OnlineException(ErrorCode.INVALID_INPUT, ErrorData(detail = detail))
@@ -197,7 +192,7 @@ object Validation {
     }
 
     fun artistId(value: String?): String {
-        if (value == null || !ARTIST_ID.matches(value)) invalid("artistId")
+        if (value == null || !PAGE_ID.matches(value)) invalid("artistId")
         return value
     }
 
@@ -206,7 +201,7 @@ object Validation {
         return value
     }
 
-    fun isPlaylistId(value: String): Boolean = PLAYLIST_ID.matches(value)
+    fun isPlaylistId(value: String): Boolean = PAGE_ID.matches(value)
 
     fun playlistId(value: String?): String {
         if (value == null || !isPlaylistId(value)) invalid("playlistId")
@@ -238,25 +233,22 @@ object Validation {
         )
     }
 
-    fun isAudioUrl(value: String): Boolean = isHttpsOn(value, AUDIO_HOSTS)
+    /** A cover may come from any public https server. */
+    fun isImageUrl(value: String): Boolean = value.length <= MAX_URL_LENGTH && PluginHttp.publicUrl(value) != null
 
-    fun isImageUrl(value: String): Boolean = value.length <= MAX_URL_LENGTH && isHttpsOn(value, IMAGE_HOSTS)
+    fun isLyricsUrl(value: String): Boolean = PluginHttp.publicUrl(value)?.host?.lowercase() == "lrclib.net"
 
-    fun isLyricsUrl(value: String): Boolean = isHttpsOn(value, listOf("//lrclib.net"))
+    /** An address the user pasted; only the plugin reads it. */
+    fun link(value: String?): String {
+        val url = value?.trim()
+        if (url == null || url.length > MAX_URL_LENGTH || !url.startsWith("https://") ||
+            url.any { it.isWhitespace() || it.isISOControl() }) invalid("url")
+        return url
+    }
 
-    /** A suffix starting with "//" means that exact host; with ".", any host under it. */
-    private fun isHttpsOn(value: String, hosts: List<String>): Boolean {
-        val url = try {
-            URL(value)
-        } catch (error: MalformedURLException) {
-            return false
-        }
-        val host = url.host.lowercase()
-        return url.protocol == "https" &&
-            url.userInfo == null &&
-            (url.port == -1 || url.port == 443) &&
-            host.all { it.isLetterOrDigit() || it == '.' || it == '-' } &&
-            hosts.any { if (it.startsWith("//")) host == it.drop(2) else host.endsWith(it) }
+    fun pluginId(value: String?): String {
+        if (value == null || value.length > 64 || !PLUGIN_ID.matches(value)) invalid("id")
+        return value
     }
 
     fun videoIds(values: JSONArray?): List<String> {

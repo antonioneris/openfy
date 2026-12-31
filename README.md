@@ -10,9 +10,9 @@
 [![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-available-22c55e?style=flat-square)](#instalação)
 [![License](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)](LICENSE)
 
-**Um player desktop para ouvir sua biblioteca local, descobrir músicas, baixar faixas e transmitir para a TV — sem depender de uma assinatura.**
+**Um player para ouvir a sua biblioteca no computador, no Android e no iPhone, com plugins para acrescentar fontes de música.**
 
-[Instalação](#instalação) · [Recursos](#recursos) · [Primeiros passos](#primeiros-passos) · [Desenvolvimento](#desenvolvimento) · [Contribuir](#contribuindo)
+[Instalação](#instalação) · [Recursos](#recursos) · [Primeiros passos](#primeiros-passos) · [Plugins](#plugins) · [Desenvolvimento](#desenvolvimento) · [Contribuir](#contribuindo)
 
 </div>
 
@@ -20,7 +20,7 @@
 
 ## Por que o OpenFy?
 
-Sua biblioteca musical deve abrir instantaneamente e continuar sendo sua. O OpenFy indexa os arquivos em um banco SQLite local, reutiliza esse cache nas próximas execuções e só reprocessa o que realmente mudou. Busca, downloads, playlists, letras e transmissão ficam reunidos em uma interface desktop feita para bibliotecas grandes.
+Sua biblioteca musical deve abrir instantaneamente e continuar sendo sua. O OpenFy indexa os arquivos em um banco SQLite local, reutiliza esse cache nas próximas execuções e só reprocessa o que realmente mudou. Playlists, letras e transmissão ficam reunidas em uma interface feita para bibliotecas grandes.
 
 <table>
   <tr>
@@ -29,8 +29,8 @@ Sua biblioteca musical deve abrir instantaneamente e continuar sendo sua. O Open
     <td width="33%"><strong>📺 Chromecast integrado</strong><br>Descobre dispositivos na rede e transmite áudio, capa, estado do player e letras sincronizadas.</td>
   </tr>
   <tr>
-    <td><strong>⬇️ Downloads completos</strong><br>Busca no YouTube Music, importa links do Spotify e organiza áudio, capa, metadados e letras.</td>
-    <td><strong>🧰 Zero instalação manual</strong><br>FFmpeg, FFprobe e yt-dlp são baixados para a pasta privada do app conforme sistema e arquitetura.</td>
+    <td><strong>🧩 Plugins</strong><br>Busca e download na internet vêm de plugins que você escolhe e instala. O mesmo arquivo serve para todas as plataformas.</td>
+    <td><strong>🧰 Zero instalação manual</strong><br>FFmpeg e FFprobe são baixados para a pasta privada do app conforme sistema e arquitetura.</td>
     <td><strong>🎛️ Player de verdade</strong><br>Fila, aleatório, repetição, favoritos, histórico, mini player, tela cheia e mixtapes locais.</td>
   </tr>
 </table>
@@ -45,7 +45,7 @@ flowchart LR
     C -->|Sim| E["Atualizar somente as mudanças"]
     D --> F["Biblioteca OpenFy"]
     E --> F
-    G["YouTube Music / Spotify"] --> H["yt-dlp + FFmpeg privados"]
+    G["Plugin instalado por você"] --> H["Download com capa e letra"]
     H --> F
     F --> I["Player local"]
     F --> J["Chromecast / Smart TV"]
@@ -55,16 +55,15 @@ flowchart LR
 - Organiza músicas por artista, álbum, gênero, pasta, favoritos e histórico.
 - Mantém playlists e estatísticas em SQLite local.
 - Lê letras LRC e letras embutidas, com acompanhamento sincronizado.
-- Pesquisa músicas, álbuns e playlists no YouTube Music.
-- Resolve links de faixas, álbuns e playlists do Spotify.
-- Baixa áudio com capa, tags e letra sem exigir FFmpeg ou yt-dlp global.
+- Aceita [plugins](#plugins) que buscam e baixam músicas, álbuns e playlists.
+- Mostra quais músicas de uma playlist sincronizada ainda faltam no aparelho.
 - Cria Supermix, Descobertas e mixes por gênero e década.
 - Oferece mini player, fila, modo tela cheia e controles multimídia.
 - Descobre Chromecasts por mDNS e oferece uma página para AirPlay/Smart TV.
 
 ## Instalação
 
-Não é necessário instalar Node.js, FFmpeg ou yt-dlp para usar o aplicativo. Baixe o pacote do seu sistema em [Releases](https://github.com/antonioneris/openfy/releases/latest).
+Não é necessário instalar Node.js ou FFmpeg para usar o aplicativo. Baixe o pacote do seu sistema em [Releases](https://github.com/antonioneris/openfy/releases/latest).
 
 | Sistema | Pacote | Arquitetura |
 |---|---|---|
@@ -76,12 +75,23 @@ Cada release publica `SHA256SUMS.txt` para conferência dos arquivos. Os builds 
 
 ### Ferramentas privadas do player
 
-Na primeira abertura, o OpenFy detecta sistema e arquitetura e baixa os binários oficiais compatíveis:
-
-- `yt-dlp`, a partir dos releases oficiais do projeto;
-- `ffmpeg` e `ffprobe`, a partir dos binários estáticos publicados no GitHub.
+Na primeira abertura, o OpenFy detecta sistema e arquitetura e baixa o `ffmpeg` e o `ffprobe` compatíveis, a partir dos binários estáticos publicados no GitHub.
 
 Eles ficam em `userData/bin`, a pasta privada da aplicação. O OpenFy não instala pacotes globalmente, não altera o `PATH` e sempre executa os binários desse diretório conhecido.
+
+## Plugins
+
+O OpenFy é um player: toca e organiza as músicas que você já tem. Sem plugin, ele não busca nem baixa nada da internet, a não ser as letras. Um plugin acrescenta uma fonte de música, com busca, álbuns, playlists e download.
+
+O OpenFy não traz, não indica e não verifica plugins. Instale só o que vier de alguém em quem você confia, e use só para conteúdo que você tem direito de acessar.
+
+**Instalar:** abra **Configurações → Plugins** e escolha o arquivo `.openfy-plugin` ou cole o endereço dele. Antes de instalar, o app mostra o autor e os sites que o plugin pode acessar. Só um plugin fica ligado por vez.
+
+**O que um plugin pode fazer:** ele roda isolado, sem acesso aos seus arquivos nem à sua biblioteca. Todo pedido à internet passa pelo OpenFy e só vai para os sites declarados. Um plugin recebe o que você busca e os dados da música que vai baixar.
+
+**No Android,** os plugins precisam do Android 8 ou mais novo, com o Android System WebView atualizado.
+
+**Criar um plugin:** o guia está em [docs/plugins](docs/plugins/README.md), com um modelo pronto que busca álbuns livres no Internet Archive.
 
 ## Modo guitarrista (Android e iPhone)
 
@@ -109,13 +119,13 @@ O botão de letra, no player do carro, mostra o verso que está sendo cantado no
 Limites:
 
 - Só Android Auto. No iPhone, não há um app do OpenFy no CarPlay: veja [iPhone](#iphone-experimental).
-- Buscar na internet e baixar usam a internet do telefone e têm os mesmos limites descritos abaixo.
+- Buscar na internet e baixar dependem de um [plugin](#plugins) ligado no telefone e usam a internet dele.
 - O carro mostra a biblioteca como estava na última vez que o app foi aberto, mais o que foi baixado no próprio carro. Abra o app depois de importar músicas.
 - A aparência das telas do carro é definida pelo Android Auto.
 
 ## iPhone (experimental)
 
-O app do iPhone tem as mesmas telas do Android: busca e download do YouTube Music, álbuns e playlists, biblioteca, pasta de músicas, cópia de segurança, equalizador, timer e letras. Ele não está na App Store nem nas Releases: você o instala com o seu Mac e a sua conta da Apple, que pode ser a gratuita.
+O app do iPhone tem as mesmas telas do Android: biblioteca, plugins, playlists, pasta de músicas, cópia de segurança, equalizador, timer e letras. Ele não está na App Store nem nas Releases: você o instala com o seu Mac e a sua conta da Apple, que pode ser a gratuita.
 
 Você precisa de um Mac com Xcode 26 ou mais novo, Node.js 22, CocoaPods e um iPhone com iOS 15 ou mais novo.
 
@@ -136,24 +146,20 @@ Limites:
 - **Downloads em segundo plano:** o iOS suspende o app pouco depois de você sair dele, a não ser que uma música esteja tocando. A fila continua quando você voltar ao app.
 - **Widgets:** há três, para iOS 17 ou mais novo: player, modo guitarrista e atalhos. No CarPlay (iOS 26 ou mais novo), escolha-os em **Ajustes → Geral → CarPlay → seu carro → Widgets**; os botões dependem de uma tela sensível ao toque.
 - **Carro:** não há um app do OpenFy no CarPlay, que exige uma autorização da Apple. A música aparece na tela **Reproduzindo**, com os controles. Em **Configurações → Reprodução**, dá para mostrar ali o verso que está sendo cantado.
-- A busca e o download têm os mesmos limites do Android, descritos abaixo.
+- Os downloads feitos por plugins têm os mesmos limites do Android, descritos abaixo.
 
-O app do iPhone não usa o NewPipeExtractor: a busca e o download são código próprio, em Swift, sob a licença MIT.
+## Android: downloads e arquivos
 
-## Android: downloads do YouTube Music (experimental)
+Os downloads dependem de um [plugin](#plugins). O que ele encontra e o que falha depende dele e do site que ele acessa.
 
-No APK Android, a busca e o download do YouTube Music estão **em fase experimental**. O YouTube muda com frequência: a busca ou o download podem parar de funcionar até o app ser atualizado, e algumas músicas falham (indisponíveis, pagas, restritas por idade ou região). O app não faz login, não usa contas nem cookies do navegador e não tenta contornar verificações anti-robô, DRM ou conteúdo pago. Nas buscas e nos downloads, o extrator envia apenas um cookie anônimo de consentimento e um identificador de visitante gerado pelo próprio YouTube.
-
-- **Busca:** mostra músicas, artistas, álbuns e playlists (a primeira página de cada). Na página de um artista, as músicas e os álbuns vêm de uma busca pelo nome dele, então não são a discografia completa.
-- **Álbuns e playlists:** dá para abrir e baixar inteiros, com todas as páginas, na ordem original. Só funcionam os **públicos ou não listados**: os privados, "Curtidas", "Assistir mais tarde" e os mixes gerados pelo YouTube (ids que começam com `RD`) não abrem. Vídeos removidos, privados, pagos, só para membros, ao vivo ou repetidos ficam de fora e são contados na tela. O limite é de 5.000 faixas por lista e 10.000 downloads na fila.
-- **Download:** até duas músicas ao mesmo tempo, na ordem da fila. Se a conexão cair, o app tenta de novo sozinho (até 4 tentativas, com esperas cada vez maiores). Se o YouTube limitar os pedidos, a fila inteira pausa (1, 5 e depois 15 minutos) e, se o limite continuar, os downloads falham. Se faltar espaço, a fila para. Uma música indisponível não interrompe as outras.
-- **Segundo plano:** os downloads continuam com o app fechado ou a tela apagada, com uma notificação de progresso (por álbum ou playlist, "12 de 40") e o botão de cancelar. Se o sistema encerrar o app, a fila continua quando você o abrir de novo. Em esperas longas com a tela apagada, a nova tentativa pode atrasar até o aparelho acordar ou o app ser aberto. No Android 15 ou mais novo, o sistema limita esse trabalho a 6 horas por dia; abrir o app reinicia a contagem.
-- **Para descobrir:** o Início sugere músicas novas com até três buscas por dia. Só o nome de artistas da sua biblioteca é enviado ao YouTube; o histórico e as indicações ficam no aparelho.
+- **Download:** duas músicas ao mesmo tempo, ou quantas você escolher em **Configurações → Biblioteca**. Se a conexão cair, o app tenta de novo sozinho (até 4 tentativas, com esperas cada vez maiores). Se o site limitar os pedidos, a fila inteira pausa (1, 5 e depois 15 minutos) e, se o limite continuar, os downloads falham. Se faltar espaço, a fila para. Uma música indisponível não interrompe as outras. O limite é de 5.000 faixas por lista e 10.000 downloads na fila.
+- **Trocar de plugin:** o download em andamento recomeça do zero com o plugin novo. Sem plugin, a fila espera.
+- **Segundo plano:** os downloads continuam com o app fechado ou a tela apagada, com uma notificação de progresso e o botão de cancelar. Se o sistema encerrar o app, a fila continua quando você o abrir de novo. Em esperas longas com a tela apagada, a nova tentativa pode atrasar até o aparelho acordar ou o app ser aberto. No Android 15 ou mais novo, o sistema limita esse trabalho a 6 horas por dia; abrir o app reinicia a contagem.
 - **Notificações:** no Android 13 ou mais novo, o app pede a permissão no primeiro download. Se você negar, o download funciona do mesmo jeito, só sem o aviso na barra.
-- **Capa e letra:** a capa vem dos servidores de imagem do Google. A letra é procurada no [lrclib.net](https://lrclib.net), que recebe o título, o artista, o álbum e a duração da música. Se não houver capa ou letra, o download termina assim mesmo.
+- **Capa e letra:** a capa vem do endereço que o plugin informa. A letra é procurada no [lrclib.net](https://lrclib.net), que recebe o título, o artista, o álbum e a duração da música. Se não houver capa ou letra, o download termina assim mesmo.
 - **Importar pasta:** o seletor do sistema dá acesso à pasta e às subpastas. O app importa os arquivos de áudio e `.lrc` e lê a cópia de segurança, se houver.
 - **Pasta de músicas** — Ao importar uma pasta, o OpenFy guarda a permissão para ler e gravar nela. Se ainda não houver uma pasta escolhida, o app pergunta uma vez antes do primeiro download. Em **Configurações → Biblioteca**, você pode escolher outra pasta ou recuperar o acesso.
-- **Arquivos** — O app organiza os downloads em `Artista/Álbum/Título.m4a` e mantém a extensão `.webm` quando o áudio usa esse formato. Nomes repetidos recebem um número. Ao abrir o app ou escolher a pasta, os downloads antigos da área privada são copiados em segundo plano. A cópia privada só é removida depois da verificação. Se a pasta estiver indisponível ou a cópia falhar, o áudio continua no app. A desinstalação apaga os arquivos privados.
+- **Arquivos** — O app organiza os downloads em `Artista/Álbum/Título`, em `.m4a` ou `.mp3`. Arquivos `.webm` de versões antigas continuam tocando. Nomes repetidos recebem um número. Ao abrir o app ou escolher a pasta, os downloads antigos da área privada são copiados em segundo plano. A cópia privada só é removida depois da verificação. Se a pasta estiver indisponível ou a cópia falhar, o áudio continua no app. A desinstalação apaga os arquivos privados.
 - **Cópia de segurança** — O arquivo `openfy-backup.json` guarda as playlists, favoritas, contagens e os dados das músicas, sem capas em base64. A gravação ocorre cerca de dez segundos após alterações ou ao enviar o app para segundo plano. Depois de reinstalar, escolha a mesma pasta. O OpenFy identifica os downloads pelos arquivos da pasta e importa novamente as músicas locais disponíveis. Mantenha os áudios junto do arquivo JSON. As músicas escolhidas individualmente fora da pasta precisam ser importadas de novo.
 - **Reprodução** — Com a tela apagada, a notificação de mídia permite pausar, retomar, trocar de faixa e avançar na música. Desconectar o fone pausa a reprodução. O botão Voltar fecha menus e diálogos, depois retorna à tela anterior. No Início, ele minimiza o app e a música continua.
 
@@ -161,22 +167,14 @@ Os APKs gerados por pull requests instalam como um app separado, **OpenFy Teste*
 
 ### Licença do APK e avisos de terceiros
 
-O APK inclui o [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), distribuído sob a **GPL-3.0-or-later**. Por isso, **o APK distribuído segue a [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)**. O código próprio do OpenFy continua sob a licença [MIT](LICENSE), e os pacotes de desktop não incluem o extrator.
-
-O código-fonte correspondente a um APK é este repositório no commit ou na tag que o gerou (inclusive os scripts de build em `android/` e `.github/workflows/`), mais o código dos componentes abaixo, nas versões indicadas.
+O código do OpenFy segue a licença [MIT](LICENSE). O APK inclui os componentes abaixo, cada um com a sua licença. A partir da versão 2.0, ele não inclui mais o NewPipeExtractor; os APKs de versões anteriores continuam sob a GPL-3.0.
 
 | Componente | Versão | Licença | Código-fonte |
 |---|---|---|---|
-| NewPipeExtractor | v0.27.2 | GPL-3.0-or-later | [tag v0.27.2](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2) |
-| nanojson (fork do TeamNewPipe) | e9d656d | Apache-2.0 | [commit e9d656d](https://github.com/TeamNewPipe/nanojson/tree/e9d656ddb49a412a5a0a5d5ef20ca7ef09549996) |
-| jsoup | 1.24.1 | MIT | [jhy/jsoup](https://github.com/jhy/jsoup) |
-| Rhino e Rhino Engine | 1.8.1 | MPL-2.0 | [mozilla/rhino](https://github.com/mozilla/rhino) |
-| Protocol Buffers (javalite) | 4.37.0 | BSD-3-Clause | [protocolbuffers/protobuf](https://github.com/protocolbuffers/protobuf) |
-| JSR-305 (FindBugs) | 3.0.2 | Apache-2.0 | [findbugsproject/findbugs](https://github.com/findbugsproject/findbugs) |
 | Kotlin Standard Library | 2.5.0 | Apache-2.0 | [JetBrains/kotlin](https://github.com/JetBrains/kotlin) |
 | desugar_jdk_libs_nio | 2.1.5 | GPL-2.0 com Classpath Exception | [google/desugar_jdk_libs](https://github.com/google/desugar_jdk_libs) |
 | Capacitor | 8 (ver `package-lock.json`) | MIT | [ionic-team/capacitor](https://github.com/ionic-team/capacitor) |
-| AndroidX | ver `android/variables.gradle` | Apache-2.0 | [androidx/androidx](https://github.com/androidx/androidx) |
+| AndroidX (inclui Media3 e JavaScriptEngine) | ver `android/variables.gradle` e `android/app/build.gradle` | Apache-2.0 | [androidx/androidx](https://github.com/androidx/androidx) |
 
 ## Primeiros passos
 
@@ -186,9 +184,9 @@ O código-fonte correspondente a um APK é este repositório no commit ou na tag
 4. Escolha uma faixa para iniciar a reprodução.
 5. Para transmitir, clique no ícone Cast e selecione um dispositivo da mesma rede Wi-Fi.
 
-### Importar ou baixar músicas
+### Baixar músicas
 
-Abra **Buscar**, escolha a pesquisa do YouTube Music e procure pelo nome da música. Links do Spotify também podem ser colados diretamente. Antes do download, escolha a pasta de destino; o app cuidará do áudio, capa, metadados e letra disponível.
+Instale um [plugin](#plugins). Depois, abra **Buscar** e procure pelo nome da música ou cole um link que o plugin entenda. O app cuida do áudio, da capa, dos dados e da letra disponível.
 
 ## Privacidade e segurança
 
@@ -196,10 +194,10 @@ Abra **Buscar**, escolha a pesquisa do YouTube Music e procure pelo nome da mús
 - Caminhos autorizados são validados no processo principal antes de qualquer leitura.
 - O renderer não recebe acesso direto e irrestrito ao Node.js.
 - Downloads externos usam HTTPS e binários guardados na pasta privada da aplicação.
-- Credenciais opcionais do Spotify ficam no armazenamento local do aplicativo.
+- Plugins rodam isolados e só acessam os sites que declararam. As chaves que você preencher para um plugin ficam no aparelho.
 
 > [!IMPORTANT]
-> Pesquisas e downloads enviam os termos necessários ao YouTube Music, Spotify e serviços associados. Consulte as políticas desses serviços e respeite direitos autorais e regras locais.
+> O que você busca e baixa por um plugin é enviado aos sites que ele declara. Consulte as políticas desses sites e respeite direitos autorais e regras locais.
 
 ## Solução de problemas
 
@@ -218,7 +216,7 @@ O computador e o dispositivo precisam estar na mesma rede, com descoberta mDNS p
 </details>
 
 <details>
-<summary><strong>FFmpeg ou yt-dlp não foi preparado</strong></summary>
+<summary><strong>FFmpeg não foi preparado</strong></summary>
 
 Verifique a conexão e reinicie o aplicativo. O OpenFy tentará baixar novamente apenas os binários ausentes para a pasta privada do player.
 
@@ -285,7 +283,8 @@ Renderer (React + TypeScript)
           │
 Main Process (Electron)
   ├─ IPC seguro para arquivos, banco, janelas e downloads
-  ├─ Gerenciador privado de yt-dlp / FFmpeg / FFprobe
+  ├─ Plugins em uma janela isolada, sem rede própria
+  ├─ Gerenciador privado de FFmpeg / FFprobe
   ├─ Scanner assíncrono e cancelável de diretórios
   └─ Servidor local e descoberta Chromecast por mDNS
 ```
@@ -297,7 +296,7 @@ O código é organizado por domínio em `src/features`, enquanto integrações n
 - [ ] Assinatura e notarização dos aplicativos publicados.
 - [ ] Pacotes universais adicionais para Linux e Windows ARM64.
 - [ ] Atualização automática opcional pelo próprio aplicativo.
-- [ ] Mais provedores de metadados e letras.
+- [ ] Mais provedores de letras.
 - [ ] Sincronização opcional de playlists entre dispositivos.
 
 Tem uma ideia? [Abra uma issue](https://github.com/antonioneris/openfy/issues/new) e descreva seu caso de uso.
@@ -316,7 +315,7 @@ Não inclua credenciais, caminhos pessoais, bancos de biblioteca, músicas ou ar
 
 ## Licença
 
-O código do OpenFy é distribuído sob a licença [MIT](LICENSE). O APK Android inclui o NewPipeExtractor e, por isso, é distribuído sob a GPL-3.0: veja [Licença do APK e avisos de terceiros](#licença-do-apk-e-avisos-de-terceiros).
+O código do OpenFy é distribuído sob a licença [MIT](LICENSE). Para os componentes do APK Android, veja [Licença do APK e avisos de terceiros](#licença-do-apk-e-avisos-de-terceiros).
 
 ---
 

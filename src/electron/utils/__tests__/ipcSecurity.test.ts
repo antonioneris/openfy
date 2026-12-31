@@ -44,7 +44,7 @@ describe('ipcSecurity', () => {
   });
 
   it('blocks non-HTTP external URLs', () => {
-    expect(requireHttpUrl('https://open.spotify.com/track/123')).toBe('https://open.spotify.com/track/123');
+    expect(requireHttpUrl('https://example.com/track/123')).toBe('https://example.com/track/123');
     expect(() => requireHttpUrl('file:///etc/passwd')).toThrow('HTTP ou HTTPS');
     expect(() => requireHttpUrl('javascript:alert(1)')).toThrow('HTTP ou HTTPS');
   });

@@ -132,13 +132,14 @@ test('fonts are bundled: nothing is requested from external font hosts', async (
 test.describe('online features without the desktop bridge', () => {
   test.use({ userAgent: IPAD_UA, hasTouch: true, viewport: { width: 820, height: 1180 } });
 
-  test('iPad keeps local search and says online search is desktop only', async ({ page }) => {
+  test('iPad keeps local search and points to plugins', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /buscar/i }).locator('visible=true').first().click();
 
     await expect(page.getByPlaceholder('O que você quer ouvir na sua biblioteca?')).toBeVisible();
-    await expect(page.getByText(/disponíveis apenas na versão desktop/)).toBeVisible();
-    await expect(page.getByRole('button', { name: /buscar na internet/i })).toHaveCount(0);
+    await page.getByPlaceholder('O que você quer ouvir na sua biblioteca?').fill('nada disso');
+    await expect(page.getByRole('button', { name: 'Plugins podem buscar em outras fontes' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'Biblioteca', exact: true })).toHaveCount(0);
   });
 
   test('integrations tab explains itself instead of being empty', async ({ page }) => {
@@ -148,6 +149,6 @@ test.describe('online features without the desktop bridge', () => {
     await page.getByRole('tab', { name: /integrações/i }).or(page.getByRole('button', { name: /integrações/i }))
       .first().click();
 
-    await expect(page.getByText(/disponíveis apenas na versão desktop/)).toBeVisible();
+    await expect(page.getByText(/transmissão para TV está disponível apenas na versão desktop/)).toBeVisible();
   });
 });

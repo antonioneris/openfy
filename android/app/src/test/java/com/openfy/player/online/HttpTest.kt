@@ -8,19 +8,23 @@ import java.net.CookieHandler
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Test
-import org.schabi.newpipe.extractor.downloader.Request
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 
 private class FakeConnection(url: URL, private val status: Int) : HttpURLConnection(url) {
     val sent = ByteArrayOutputStream()
+    var cookies = -1
     override fun connect() = Unit
     override fun disconnect() = Unit
     override fun usingProxy() = false
-    override fun getResponseCode() = status
-    override fun getResponseMessage() = "message"
+
+    /** As the real connection, it asks the default jar while the request is made. */
+    override fun getResponseCode(): Int {
+        cookies = CookieHandler.getDefault()!!.get(url.toURI(), emptyMap()).size
+        return status
+    }
+
     override fun getInputStream(): InputStream = ByteArrayInputStream("ok".toByteArray())
     override fun getErrorStream(): InputStream = ByteArrayInputStream("error".toByteArray())
     override fun getOutputStream(): OutputStream = sent
@@ -28,45 +32,41 @@ private class FakeConnection(url: URL, private val status: Int) : HttpURLConnect
 }
 
 class HttpTest {
-    private fun execute(status: Int): Pair<String, String> {
-        var connection: FakeConnection? = null
-        val downloader = OpenFyDownloader { url -> FakeConnection(url, status).also { connection = it } }
-        val request = Request.newBuilder().post("https://www.youtube.com/x", "body".toByteArray()).build()
-        val response = downloader.execute(request)
-        return response.responseBody() to connection!!.sent.toString()
+    private val before = CookieHandler.getDefault()
+    private var connection: FakeConnection? = null
+
+    @After
+    fun restore() = CookieHandler.setDefault(before)
+
+    private fun http(status: Int) = UrlConnectionAudioHttp { url -> FakeConnection(url, status).also { connection = it } }
+
+    private fun text(response: AudioResponse) = response.use { String(it.body.readBytes()) }
+
+    @Test
+    fun postsTheBodyAndKeepsTheOneOfAnErrorOnlyForPlugins() {
+        CookieHandler.setDefault(jar())
+        val answer = http(404).send("POST", "https://example.com/x", emptyMap(), "body".toByteArray(), Abort())
+
+        assertEquals("POST", connection!!.requestMethod)
+        assertEquals("body", connection!!.sent.toString())
+        assertEquals(mapOf("content-type" to "application/json"), answer.all())
+        assertEquals("error", text(answer))
+        assertEquals("", text(http(404).get("https://example.com/x", emptyMap(), Abort())))
     }
 
     @Test
-    fun sendsTheBodyAndReadsSuccessAndErrorResponses() {
-        assertEquals("ok" to "body", execute(200))
-        assertEquals("error" to "body", execute(404))
+    fun noRequestSharesTheWebViewCookieJar() {
+        CookieHandler.setDefault(jar())
+
+        http(200).get("https://example.com/", emptyMap(), Abort()).close()
+
+        assertEquals(0, connection!!.cookies)
+        // Everyone else still has it.
+        assertEquals(1, CookieHandler.getDefault()!!.get(URI("https://example.com/"), emptyMap()).size)
     }
 
-    @Test
-    fun aTooManyRequestsAnswerIsABotCheck() {
-        assertThrows(ReCaptchaException::class.java) { execute(429) }
-    }
-
-    @Test
-    fun youTubeNeverSharesTheWebViewCookieJar() {
-        val stored = mutableListOf<String>()
-        val jar = object : CookieHandler() {
-            override fun get(uri: URI, requestHeaders: Map<String, List<String>>) = mapOf("Cookie" to listOf("a=b"))
-            override fun put(uri: URI, responseHeaders: Map<String, List<String>>) {
-                stored.add(uri.host)
-            }
-        }
-        val handler = NoYouTubeCookies(jar)
-        for (host in listOf(
-            "www.youtube.com", "music.youtube.com", "youtubei.googleapis.com", "rr1.googlevideo.com",
-            "lh3.googleusercontent.com", "i.ytimg.com", "yt3.ggpht.com"
-        )) {
-            val uri = URI("https://$host/")
-            assertEquals(host, 0, handler.get(uri, emptyMap()).size)
-            handler.put(uri, emptyMap())
-        }
-        handler.put(URI("https://example.com/"), emptyMap())
-        assertEquals(listOf("example.com"), stored)
-        assertEquals(1, handler.get(URI("https://example.com/"), emptyMap()).size)
+    private fun jar() = object : CookieHandler() {
+        override fun get(uri: URI, requestHeaders: Map<String, List<String>>) = mapOf("Cookie" to listOf("a=b"))
+        override fun put(uri: URI, responseHeaders: Map<String, List<String>>) = Unit
     }
 }

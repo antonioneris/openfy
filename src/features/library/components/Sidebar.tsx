@@ -1,10 +1,10 @@
+import { useOnlineServices } from '../../../services/online';
 import React, { useRef, useState, useEffect } from 'react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
 import {
   Home, Search, Library, Plus,
   Music, X, Loader2, Check, Settings
 } from 'lucide-react';
-import { isOnlineCapable } from '../../../services/platformService';
 import { canImportFolder } from '../../../utils/folderImport';
 import styles from '../styles/Sidebar.module.css';
 
@@ -25,6 +25,7 @@ export const Sidebar: React.FC = () => {
     cancelLibraryScan
   } = useMediaLibrary();
 
+  const canDownload = useOnlineServices().capabilities.download.single;
   const activeDownloadsCount = downloadQueue.filter(item => 
     item.status === 'downloading' || item.status === 'resolving' || item.status === 'packaging'
   ).length;
@@ -35,6 +36,8 @@ export const Sidebar: React.FC = () => {
   const completedCount = downloadQueue.filter(item => item.status === 'completed').length;
   const errorCount = downloadQueue.filter(item => item.status === 'error').length;
   const totalCount = downloadQueue.length;
+  // Without a plugin nothing moves, whatever each song was doing.
+  const waitingCount = canDownload ? 0 : totalCount - completedCount - errorCount;
   const percent = totalCount > 0 ? Math.round(((completedCount + errorCount) / totalCount) * 100) : 0;
   const activeScanStatus = libraryStatus.phase === 'refreshing' || libraryStatus.phase === 'scanning'
     ? libraryStatus
@@ -185,7 +188,16 @@ export const Sidebar: React.FC = () => {
         </div>
 
         {/* Download Queue Panel */}
-        {isOnlineCapable() && downloadQueue && downloadQueue.length > 0 && (
+        {waitingCount > 0 && (
+          <button type="button" className="download-queue-panel" onClick={() => setView('settings', { id: 'plugins' })}
+            style={{ margin: '12px 8px 4px 8px', padding: '10px 12px', backgroundColor: '#181818', borderRadius: '8px', border: '1px solid #282828', flexShrink: 0, textAlign: 'left', cursor: 'pointer', color: 'var(--text-base)', fontSize: '12px', fontWeight: 600 }}>
+            Esperando um plugin
+            <span style={{ display: 'block', marginTop: '2px', fontSize: '11px', fontWeight: 'normal', color: 'var(--text-subdued)' }}>
+              {waitingCount} {waitingCount === 1 ? 'música' : 'músicas'} · Abrir Plugins
+            </span>
+          </button>
+        )}
+        {waitingCount === 0 && downloadQueue && downloadQueue.length > 0 && (
           <div className="download-queue-panel" style={{
             margin: '12px 8px 4px 8px',
             padding: '10px 12px',

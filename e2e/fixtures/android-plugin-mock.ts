@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { Page } from '@playwright/test';
+import { PLUGIN_REGISTRY_SCRIPT } from './plugin-mock';
 import type { CarLibrary, LibraryBackup, MusicFolder, NativeDownloadRequest, NativeLibraryChange, MoveItem, NativeListening, NativePlayerOptions, NativePlayerState, NativeQueueItem, OpenFyOnlinePlugin } from '../../src/services/online/nativePlugin';
 
 /**
@@ -183,6 +184,7 @@ export async function installPlugin(page: Page, {
     fileId: String(index), name: file.name, folder: file.folder ?? '', sizeBytes: file.body.length, lastModified: 1_700_000_000_000 + index,
   }));
 
+  await page.addInitScript(PLUGIN_REGISTRY_SCRIPT);
   await page.addInitScript(({ songs, artists, album, playlist, pages, size, picked, askForFolder, keepPlaying, ios }) => {
     if (!askForFolder) localStorage.setItem('openfy.musicFolder.asked', '1');
     type Job = {
@@ -263,6 +265,8 @@ export async function installPlugin(page: Page, {
       working = true;
       for (;;) {
         await new Promise(resolve => setTimeout(resolve, 20));
+        // Without a plugin that downloads, the songs stay queued.
+        if (!registry.listPlugins().plugins.some(p => p.enabled && p.capabilities.includes('audio'))) break;
         const pending = load().jobs.filter(j => j.state === 'queued' || j.state === 'running');
         const next = controls.reverse ? pending[pending.length - 1] : pending[0];
         if (!next) break;
@@ -610,7 +614,20 @@ export async function installPlugin(page: Page, {
       },
     };
 
+    type Registry = Record<string, (options?: unknown) => { plugins: { enabled: boolean; capabilities: string[] }[] }>;
+    const registry = (window as unknown as { __pluginRegistry: (emit: (list: unknown) => void) => Registry })
+      .__pluginRegistry(list => { dispatch('pluginsChanged', list); void work(); });
+    const pluginMethods = Object.fromEntries(Object.keys(registry)
+      .map(name => [name, async (options: Options) => registry[name](options)]));
+
     const methods: Record<string, (options: Options) => Promise<unknown>> = {
+      ...pluginMethods,
+      async suggest() { return { suggestions: [], artists: [] }; },
+      async resolveLink({ url }) {
+        const list = /[?&]list=([\w-]+)/.exec(url as string)?.[1];
+        if (list === 'LM') return { link: { kind: 'unsupported', message: 'Listas privadas exigem uma conta.' } };
+        return { link: list ? { kind: 'collection', id: list } : null };
+      },
       async search() {
         if (controls.searchFail) throw Object.assign(new Error('search failed'), controls.searchFail);
         const failed = controls.searchFailed;

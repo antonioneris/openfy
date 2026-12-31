@@ -7,6 +7,7 @@ import type { Track } from '../../../shared/types';
 import { findAlbum } from '../../../utils/albums';
 import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
+import { errorMessage, useOnlineServices } from '../../../services/online';
 import styles from '../styles/AlbumView.module.css';
 
 export const AlbumView: React.FC = () => {
@@ -23,41 +24,50 @@ export const AlbumView: React.FC = () => {
     showAlert,
     deleteAlbum
   } = useMediaLibrary();
+  const { getCollection, capabilities } = useOnlineServices();
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [onlineYear, setOnlineYear] = useState<number | null>(null);
 
   const [onlineTracks, setOnlineTracks] = useState<any[]>([]);
   const [loadingOnline, setLoadingOnline] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<{ current: number; total: number; title: string } | null>(null);
 
-  const isYoutube = viewParams.source === 'youtube';
+  const isOnline = viewParams.source === 'online';
   const albumName = viewParams.name || '';
   const albumArtist = viewParams.artist || '';
   const albumCover = viewParams.coverUrl || '';
 
   // Local tracks
-  const album = isYoutube ? undefined : findAlbum(tracks, albumName, viewParams.id);
+  const album = isOnline ? undefined : findAlbum(tracks, albumName, viewParams.id);
   const albumTracks = [...album?.tracks ?? []]
     .sort((a, b) => (a.trackNumber || 0) - (b.trackNumber || 0));
 
   const firstTrack = albumTracks[0];
 
   useEffect(() => {
-    if (isYoutube && viewParams.id) {
-      setLoadingOnline(true);
-      window.electronAPI?.getAlbumTracks(viewParams.id)
-        .then((data: any) => {
-          if (data) {
-            setOnlineTracks(data.songs || data.tracks || []);
-          }
-        })
-        .catch(console.error)
-        .finally(() => setLoadingOnline(false));
-    }
-  }, [viewParams.id, isYoutube]);
+    if (!isOnline || !viewParams.id) return;
+    let current = true;
+    setLoadingOnline(true);
+    setOnlineError(null);
+    (getCollection ? getCollection(viewParams.id) : Promise.reject({ code: 'NO_PLUGIN' }))
+      .then(page => {
+        if (!current) return;
+        setOnlineTracks(page.tracks);
+        setOnlineYear(page.year);
+      })
+      .catch(err => {
+        console.error(err);
+        if (current) setOnlineError(errorMessage(err));
+      })
+      .finally(() => { if (current) setLoadingOnline(false); });
+    return () => { current = false; };
+  }, [viewParams.id, isOnline, getCollection, attempt]);
 
   // Extract cover art color to drive background gradient
   useEffect(() => {
-    const artSource = isYoutube ? albumCover : (firstTrack?.coverArt || '');
+    const artSource = isOnline ? albumCover : (firstTrack?.coverArt || '');
     if (artSource) {
       getDominantColor(artSource).then(color => {
         document.documentElement.style.setProperty('--theme-color', color);
@@ -69,7 +79,7 @@ export const AlbumView: React.FC = () => {
     return () => {
       document.documentElement.style.setProperty('--theme-color', 'rgb(83, 83, 83)');
     };
-  }, [albumName, firstTrack, isYoutube, albumCover]);
+  }, [albumName, firstTrack, isOnline, albumCover]);
 
   // Format track duration
   const formatDuration = (secs: number) => {
@@ -81,7 +91,7 @@ export const AlbumView: React.FC = () => {
 
   // Format total album duration
   const getTotalDuration = () => {
-    const totalSecs = isYoutube 
+    const totalSecs = isOnline 
       ? onlineTracks.reduce((acc, t) => acc + (t.duration || 0), 0)
       : albumTracks.reduce((acc, t) => acc + t.duration, 0);
     const hrs = Math.floor(totalSecs / 3600);
@@ -119,8 +129,7 @@ export const AlbumView: React.FC = () => {
   const handleDownloadFullAlbum = () => {
     if (onlineTracks.length === 0) return;
     
-    // Try to get the year from album metadata (AlbumFull object includes year field)
-    const albumYear = viewParams.year || null;
+    const albumYear = viewParams.year || onlineYear;
     
     const tracksToDownload = onlineTracks.map(track => ({
       videoId: track.videoId,
@@ -216,15 +225,15 @@ export const AlbumView: React.FC = () => {
 
       {/* Album Info Header */}
       <div className={styles.albumHeaderContainer}>
-        <Cover kind="album" src={isYoutube ? albumCover : firstTrack?.coverArt} className={styles.albumCoverLg} />
+        <Cover kind="album" src={isOnline ? albumCover : firstTrack?.coverArt} className={styles.albumCoverLg} />
 
         <div className={styles.albumInfoContainer}>
-          <span className={styles.albumTag}>{isYoutube ? 'Álbum Online' : 'Álbum'}</span>
+          <span className={styles.albumTag}>{isOnline ? 'Álbum Online' : 'Álbum'}</span>
           <h1 className={styles.albumTitleLg}>{albumName}</h1>
           <div className={styles.albumMeta}>
-            <span className={styles.albumMetaArtist}>{isYoutube ? albumArtist : (album?.artist || 'Artista Desconhecido')}</span>
+            <span className={styles.albumMetaArtist}>{isOnline ? albumArtist : (album?.artist || 'Artista Desconhecido')}</span>
             <span className={styles.albumMetaBullet}>•</span>
-            {isYoutube ? (
+            {isOnline ? (
               <>
                 <span className={styles.albumMetaSub}>{onlineTracks.length} {onlineTracks.length === 1 ? 'música' : 'músicas'}</span>
                 <span className={styles.albumMetaBullet}>•</span>
@@ -245,7 +254,7 @@ export const AlbumView: React.FC = () => {
 
       {/* Action Controls */}
       <div className={styles.actionControls} style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-        {!isYoutube ? (
+        {!isOnline ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '16px' }}>
             <button 
               className={styles.playCircleLg} 
@@ -276,7 +285,7 @@ export const AlbumView: React.FC = () => {
               </button>
             )}
           </div>
-        ) : (
+        ) : !capabilities.download.collection ? null : (
           <button 
             className={styles.playBtnGreen}
             onClick={handleDownloadFullAlbum}
@@ -299,8 +308,13 @@ export const AlbumView: React.FC = () => {
       </div>
 
       {/* Tracks Table */}
-      {isYoutube ? (
-        loadingOnline ? (
+      {isOnline ? (
+        onlineError ? (
+          <div role="alert" style={{ padding: '24px 0', color: 'var(--text-subdued)' }}>
+            <p>{onlineError}</p>
+            <button type="button" className="system-modal-btn" onClick={() => setAttempt(n => n + 1)}>Tentar novamente</button>
+          </div>
+        ) : loadingOnline ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
             <div className="spinner"></div>
           </div>
@@ -380,7 +394,7 @@ export const AlbumView: React.FC = () => {
                           <Check size={16} color="var(--spotify-green)" />
                         ) : status === 'error' ? (
                           <span title="Erro no download"><AlertCircle size={16} color="#e91429" /></span>
-                        ) : (
+                        ) : !capabilities.download.single ? null : (
                           <button 
                             className="add-to-playlist-btn"
                             onClick={() => addTracksToDownloadQueue([{
@@ -390,7 +404,7 @@ export const AlbumView: React.FC = () => {
                               album: albumName,
                               coverUrl: albumCover || (track.thumbnails && track.thumbnails.length > 0 ? track.thumbnails[track.thumbnails.length - 1].url : ''),
                               duration: track.duration || null,
-                              year: viewParams.year || null
+                              year: viewParams.year || onlineYear
                             }])}
                             title="Baixar música"
                           >

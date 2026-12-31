@@ -2,6 +2,19 @@
 
 Todas as mudanças relevantes do OpenFy serão documentadas neste arquivo.
 
+## [2.0.0] - Em preparação
+
+### Todas as plataformas
+
+- O OpenFy agora é um player com plugins. A busca e o download na internet saíram do app e passam a vir de plugins, instalados em Configurações > Plugins. O mesmo arquivo funciona no computador, no Android e no iPhone.
+- **Ao atualizar:** as músicas, playlists e curtidas continuam como estão. Para voltar a buscar e baixar, instale um plugin.
+- As playlists sincronizadas mostram as músicas que ainda faltam no aparelho.
+- Guia e modelo para criar plugins em `docs/plugins`.
+
+### Android
+
+- O app não inclui mais o NewPipeExtractor.
+
 ## [1.4.3] - 2026-12-31
 
 ### iPhone

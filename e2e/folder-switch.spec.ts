@@ -174,8 +174,8 @@ test('os downloads vão para a pasta nova', async ({ page }) => {
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect.poll(async () => (await saved(page)).folders).toEqual([NEW]);
   await page.getByRole('button', { name: /buscar/i }).first().click();
-  await page.getByRole('button', { name: /buscar na internet/i }).click();
-  await page.getByPlaceholder(/pesquisar músicas/i).fill('teste');
+  await page.getByRole('button', { name: 'Fonte de teste', exact: true }).click();
+  await page.getByPlaceholder(/pesquisar ou colar um endereço/i).fill('teste');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Músicas', exact: true }).click();
   await page.getByTitle(/^Baixar/).first().click();

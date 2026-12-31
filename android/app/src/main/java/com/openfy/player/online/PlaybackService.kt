@@ -63,7 +63,7 @@ class PlaybackService : MediaLibraryService() {
         main.post {
             main.removeCallbacks(retry)
             if (!DownloadService.running && !graph.engine.paused) {
-                graph.engine.queue.readyIn()?.let { main.postDelayed(retry, it) }
+                graph.engine.readyIn()?.let { main.postDelayed(retry, it) }
             }
         }
     }

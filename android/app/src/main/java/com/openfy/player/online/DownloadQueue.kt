@@ -290,6 +290,8 @@ class DownloadQueue(
                 }
             }
             ErrorCode.NO_SPACE -> store(failAll())
+            // The plugin was turned off meanwhile: the song waits for another, at no cost.
+            ErrorCode.NO_PLUGIN -> store(listOf(job.copy(state = JobState.QUEUED, bytes = 0, totalBytes = null)))
             ErrorCode.OFFLINE -> {
                 if (attempts < MAX_ATTEMPTS) {
                     val until = now + jittered(OFFLINE_DELAYS[attempts - 1], 0.5)
@@ -456,13 +458,13 @@ class DownloadQueue(
 
     private fun replay(transaction: JSONObject) {
         transaction.optJSONArray("put")?.let { list ->
-            for (index in 0 until list.length()) restore(list.getJSONObject(index))
+            for (index in 0 until list.length()) readable { restore(list.getJSONObject(index)) }
         }
         transaction.optJSONArray("remove")?.let { list ->
             for (index in 0 until list.length()) jobs.remove(list.getString(index))
         }
         transaction.optJSONArray("collections")?.let { list ->
-            for (index in 0 until list.length()) {
+            for (index in 0 until list.length()) readable {
                 val collection = Validation.collection(list.getJSONObject(index))
                 collections[collection.collectionId] = collection
             }
@@ -477,6 +479,15 @@ class DownloadQueue(
         }
     }
 
+    /** A record that cannot be read is left out, without losing the others. */
+    private fun readable(read: () -> Unit) {
+        try {
+            read()
+        } catch (_: Exception) {
+            // Only this one is lost.
+        }
+    }
+
     private fun restore(value: JSONObject) {
         var job = JobJson.fromStored(value)
         // Whatever was running when the app closed starts again.
@@ -487,7 +498,7 @@ class DownloadQueue(
     private fun load() {
         try {
             val loaded = disk.read()
-            loaded.legacy?.let { for (index in 0 until it.length()) restore(it.getJSONObject(index)) }
+            loaded.legacy?.let { for (index in 0 until it.length()) readable { restore(it.getJSONObject(index)) } }
             loaded.transactions.forEach(::replay)
             // A wait this long can only come from a clock that was changed.
             val latest = clock() + LONGEST_WAIT_MS
@@ -512,7 +523,7 @@ class DownloadQueue(
 
     companion object {
         const val DEFAULT_PARALLEL = 4
-        /** The most the settings offer: more only brings YouTube's limits sooner. */
+        /** The most the settings offer: more only brings the service's limits sooner. */
         const val MAX_PARALLEL = 8
         const val MAX_ATTEMPTS = 4
         const val MAX_JOBS = 10_000

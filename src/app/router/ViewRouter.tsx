@@ -24,9 +24,9 @@ export const MainContent: React.FC = () => {
   }
 
   const renderActiveView = () => {
-    // The phone app opens online albums and playlists from its own plugin.
-    if ((currentView === 'album' || currentView === 'playlist') && viewParams.source === 'youtube'
-      && getOnlineServices().getCollection) {
+    // The phone app has its own screen for online albums and playlists.
+    if ((currentView === 'album' || currentView === 'playlist') && viewParams.source === 'online'
+      && getOnlineServices().app) {
       return <CollectionView key={viewParams.id} />;
     }
     switch (currentView) {

@@ -1,0 +1,12 @@
+{
+  "id": "openfy.modelo-internet-archive",
+  "name": "Internet Archive (modelo)",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "OpenFy",
+  "description": "Álbuns de netlabels do Internet Archive, publicados com licenças livres. Serve de modelo para criar plugins.",
+  "homepage": "https://archive.org/details/netlabels",
+  "capabilities": ["search", "collection", "link", "audio"],
+  "hosts": ["archive.org", "*.archive.org"],
+  "settings": []
+}

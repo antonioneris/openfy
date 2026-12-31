@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, Loader2, AlertCircle } from 'lucide-react';
 import { useMediaLibrary } from '../../../context/MediaLibraryContext';
-import { downloadPercent } from '../../../services/online';
+import { downloadPercent, useOnlineServices } from '../../../services/online';
 import { canImportFolder } from '../../../utils/folderImport';
 import { useAppDownloads } from './useAppDownloads';
 import styles from '../styles/Downloads.module.css';
@@ -13,6 +13,7 @@ import styles from '../styles/Downloads.module.css';
 export const ActivityBar: React.FC = () => {
   const { currentView, setView, libraryStatus, cancelLibraryScan, tracks } = useMediaLibrary();
   const { states } = useAppDownloads();
+  const canDownload = useOnlineServices().capabilities.download.single;
   const items = Object.values(states);
   const failed = items.filter(item => item.status === 'failed').length;
   const active = items.length - failed;
@@ -24,6 +25,7 @@ export const ActivityBar: React.FC = () => {
     : null;
   const showDownloads = items.length > 0 && currentView !== 'downloads';
   if (!scan && !showDownloads) return null;
+  const waiting = canDownload ? 0 : active;
 
   return (
     <div className={styles.bar} data-activity-bar>
@@ -36,7 +38,15 @@ export const ActivityBar: React.FC = () => {
           <button type="button" className={styles.barButton} onClick={cancelLibraryScan}>Cancelar</button>
         </div>
       )}
-      {showDownloads && (
+      {showDownloads && waiting > 0 && (
+        <button type="button" className={`${styles.barRow} ${styles.barLink}`} onClick={() => setView('settings', { id: 'plugins' })}>
+          <AlertCircle size={16} />
+          <span className={styles.barText}>Esperando um plugin · {waiting} {waiting === 1 ? 'música' : 'músicas'}</span>
+          <span className={styles.barOpen}>Abrir Plugins</span>
+          <ChevronRight size={16} />
+        </button>
+      )}
+      {showDownloads && waiting === 0 && (
         <button type="button" className={`${styles.barRow} ${styles.barLink}`} onClick={() => setView('downloads')}>
           {active > 0 ? <Loader2 size={16} className={styles.spin} /> : <AlertCircle size={16} color="#e91429" />}
           <span className={styles.barText}>

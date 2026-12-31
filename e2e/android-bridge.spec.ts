@@ -9,8 +9,8 @@ const calls = async (page: Page, method: string) =>
 async function search(page: Page) {
   await page.evaluate(() => { (window as unknown as NativeWindow).__native.noArtists = true; });
   await page.locator('.mobile-bottom-nav').getByRole('button', { name: 'Buscar' }).click();
-  const input = page.getByPlaceholder(/colar link de playlist/i);
-  if (!await input.isVisible()) await page.getByRole('button', { name: 'Buscar na internet' }).click();
+  const input = page.getByPlaceholder(/colar um endereço/i);
+  if (!await input.isVisible()) await page.getByRole('button', { name: 'Fonte de teste', exact: true }).click();
   await input.fill('canção');
   await input.press('Enter');
 }

@@ -14,8 +14,7 @@ class DownloadEngine(
     /** Needs as many threads as the queue runs jobs at once. */
     private val worker: Executor,
     /** Closes connections away from the caller's thread, which may be the main one. */
-    private val closer: Executor,
-    private val beforeJob: () -> Unit = {}
+    private val closer: Executor
 ) {
     /** True from [pause] until the next [start]. */
     @Volatile
@@ -30,6 +29,15 @@ class DownloadEngine(
     /** Loops taking jobs from the queue. */
     private var slots = 0
     private var cleaned = false
+
+    /** Without a plugin that downloads, the songs only wait in line. */
+    fun hasWork(): Boolean = source.hasAudio() && queue.hasQueued()
+
+    /** Like the queue's, but null when nothing can be downloaded at all. */
+    fun readyIn(): Long? = if (source.hasAudio()) queue.readyIn() else null
+
+    /** Tells the listeners if nothing runs: without a plugin there is nothing to wait for. */
+    fun recheck() = worker.execute { notifyIfIdle() }
 
     fun start() {
         paused = false
@@ -84,7 +92,7 @@ class DownloadEngine(
 
     /** Starts the loops that have a job waiting; false if there is none at all. */
     private fun fill(): Boolean {
-        val wanted = synchronized(lock) { if (paused) 0 else queue.readyCount() }
+        val wanted = synchronized(lock) { if (paused || !source.hasAudio()) 0 else queue.readyCount() }
         repeat(wanted) {
             synchronized(lock) {
                 if (slots >= queue.parallel) return true
@@ -103,7 +111,7 @@ class DownloadEngine(
                     cleaned = true
                     store.removeStaleParts(emptySet())
                 }
-                val next = if (paused) null else queue.next()
+                val next = if (paused || !source.hasAudio()) null else queue.next()
                 if (next == null) slots--
                 next
             } ?: break
@@ -122,11 +130,9 @@ class DownloadEngine(
         val request = run.request
         var downloaded: String? = null
         try {
-            beforeJob()
             val download = store.findDownload(request.videoId, request.allowWebm) ?: downloader.download(
                 request.videoId,
-                request.allowWebm,
-                resolve = { source.resolveAudio(request.videoId) },
+                resolve = { source.resolveAudio(request) { run.abort.isAborted } },
                 abort = run.abort,
                 onProgress = { bytes, total -> queue.progress(run, bytes, total) }
             ).also { downloaded = it.file.audioFile }

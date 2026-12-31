@@ -1,7 +1,7 @@
 const { ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { runFfmpeg } = require('../services/ytdlpService.cjs');
+const { runFfmpeg } = require('../services/mediaTools.cjs');
 const { AUDIO_EXTENSIONS, scanAudioFiles } = require('../services/directoryScanner.cjs');
 const state = require('../utils/state.cjs');
 const {

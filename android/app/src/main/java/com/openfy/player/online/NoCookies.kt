@@ -4,34 +4,37 @@ import java.net.CookieHandler
 import java.net.URI
 
 /**
- * Capacitor installs a process-wide CookieHandler backed by the WebView's cookie
- * jar, which HttpURLConnection would use. This keeps YouTube requests out of it:
- * nothing is stored and nothing is sent back. Other hosts are untouched.
+ * Capacitor makes the WebView's cookie jar the default of the whole process, which
+ * HttpURLConnection would use. Inside [without], nothing is sent from it or stored.
  */
-class NoYouTubeCookies(private val delegate: CookieHandler?) : CookieHandler() {
+class NoCookies(private val delegate: CookieHandler?) : CookieHandler() {
 
     override fun get(uri: URI, requestHeaders: Map<String, List<String>>): Map<String, List<String>> =
-        if (isBlocked(uri)) emptyMap() else delegate?.get(uri, requestHeaders) ?: emptyMap()
+        if (blocked.get() == true) emptyMap() else delegate?.get(uri, requestHeaders) ?: emptyMap()
 
     override fun put(uri: URI, responseHeaders: Map<String, List<String>>) {
-        if (!isBlocked(uri)) delegate?.put(uri, responseHeaders)
-    }
-
-    private fun isBlocked(uri: URI): Boolean {
-        val host = uri.host?.lowercase() ?: return false
-        return DOMAINS.any { host == it || host.endsWith(".$it") }
+        if (blocked.get() != true) delegate?.put(uri, responseHeaders)
     }
 
     companion object {
-        private val DOMAINS = listOf(
-            "youtube.com", "googlevideo.com", "youtubei.googleapis.com", "google.com",
-            "googleusercontent.com", "ytimg.com", "ggpht.com"
-        )
+        private val blocked = ThreadLocal<Boolean>()
 
         @Synchronized
-        fun install() {
+        private fun install() {
             val current = CookieHandler.getDefault()
-            if (current !is NoYouTubeCookies) CookieHandler.setDefault(NoYouTubeCookies(current))
+            if (current !is NoCookies) CookieHandler.setDefault(NoCookies(current))
+        }
+
+        /** The connection asks for cookies on the thread that makes the request. */
+        fun <T> without(block: () -> T): T {
+            install()
+            val before = blocked.get()
+            blocked.set(true)
+            try {
+                return block()
+            } finally {
+                blocked.set(before)
+            }
         }
     }
 }

@@ -40,6 +40,15 @@ enum LibraryBackup {
             guard let value = row[key] as? String, value.utf16.count <= limit, !value.contains("\0") else { throw OnlineError.invalid("backup") }
             return value
         }
+        /// A song of the online list of a playlist.
+        func online(_ song: JSON) throws -> JSON {
+            let cover = song["coverUrl"] as? String ?? ""
+            var clean: JSON = ["id": try Validation.videoId(song["id"]), "name": try text(song, "name"), "artist": try text(song, "artist"),
+                               "duration": Validation.has(song, "duration") ? try Validation.number(song, "duration", max: Validation.maxDuration) : NSNull(),
+                               "coverUrl": Validation.isImageUrl(cover) ? cover : ""]
+            if Validation.has(song, "album") { clean["album"] = try text(song, "album") }
+            return clean
+        }
         guard try Validation.integer(input, "version", max: 1) == 1 else { throw OnlineError.invalid("backup") }
         var ids = Set<String>(), files = Set<String>(), lists = Set<String>()
         let tracks = try Validation.rows(input["tracks"], "tracks", max: maxTracks).map { row -> JSON in
@@ -81,6 +90,13 @@ enum LibraryBackup {
             var clean: JSON = ["id": id, "name": try text(row, "name"),
                                "trackIds": try Validation.strings(row["trackIds"], "trackIds", max: maxTracks).filter(ids.contains)]
             if Validation.has(row, "ytPlaylistId") { clean["ytPlaylistId"] = try Validation.playlistId(row["ytPlaylistId"]) }
+            if let sources = row["sourceTracks"] as? [Any] {
+                // They only say what is missing, so a bad one is left out.
+                clean["sourceTracks"] = sources.prefix(Validation.maxItems).compactMap { source -> JSON? in
+                    guard let song = source as? JSON else { return nil }
+                    return try? online(song)
+                }
+            }
             return clean
         }
         return ["version": 1, "tracks": tracks, "playlists": playlists]

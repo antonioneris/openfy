@@ -37,7 +37,9 @@ import {
   getAppSetting,
   saveAppSetting
 } from '../utils/libraryEngine';
-import { getOnlineServices, toFailure, errorMessage } from '../services/online';
+import { getOnlineServices, useOnlineServices, toFailure, errorMessage, ONLINE_ERROR_MESSAGES } from '../services/online';
+import { adoptSongs, libraryIndex } from '../features/playlists/sourceTracks';
+import type { SourceTrack } from '../shared/types';
 import { useAndroidLibrary } from '../services/online/useAndroidLibrary';
 import { useCarLibrary } from '../services/online/useCarLibrary';
 import { useMediaControls } from '../services/online/useMediaControls';
@@ -48,7 +50,7 @@ import { Capacitor } from '@capacitor/core';
 import { pickAudioFiles } from '../utils/pickAudioFiles';
 import type { LyricLine } from '../utils/lrcParser';
 import * as mm from 'music-metadata-browser';
-import { isIos, isPhone, isOnlineCapable } from '../services/platformService';
+import { isIos, isPhone } from '../services/platformService';
 
 import { useNavigation } from '../features/navigation/context/NavigationContext';
 import { useUI } from '../features/ui/context/UIContext';
@@ -146,7 +148,9 @@ interface MediaLibraryContextType {
   setTracks: React.Dispatch<React.SetStateAction<Track[]>>;
 
   // Playlist Actions
-  createPlaylist: (name: string, trackIds?: string[], ytPlaylistId?: string, coverUrl?: string) => Promise<string>;
+  createPlaylist: (name: string, trackIds?: string[], ytPlaylistId?: string, coverUrl?: string, sourceTracks?: SourceTrack[]) => Promise<string>;
+  /** Saves the songs of the online list a playlist came from. */
+  updatePlaylistSource: (playlistId: string, sourceTracks: SourceTrack[]) => Promise<void>;
   deletePlaylist: (playlistId: string) => Promise<void>;
   notice: ReturnType<typeof useToast>['notice'];
   playlistAdditions: Additions;
@@ -184,14 +188,14 @@ interface MediaLibraryContextType {
     duration: number | null;
     genre?: string;
     year?: number | null;
-  }[]) => void;
+  }[], options?: { requeue?: boolean }) => void;
   clearDownloadQueue: () => void;
 
   // Persistent search states
   ytSearchQuery: string;
   setYtSearchQuery: React.Dispatch<React.SetStateAction<string>>;
-  ytSearchMode: 'local' | 'youtube';
-  setYtSearchMode: React.Dispatch<React.SetStateAction<'local' | 'youtube'>>;
+  ytSearchMode: 'local' | 'online';
+  setYtSearchMode: React.Dispatch<React.SetStateAction<'local' | 'online'>>;
   ytSearchResults: any | null;
   setYtSearchResults: React.Dispatch<React.SetStateAction<any | null>>;
   ytSearchCategory: string;
@@ -1045,7 +1049,11 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const offerDownloadAgain = async (track: Track, request: number) => {
-    const app = getOnlineServices().app;
+    const { app, capabilities } = getOnlineServices();
+    if (app && track.videoId && !capabilities.download.single) {
+      void showAlert('Áudio não encontrado', ONLINE_ERROR_MESSAGES.NO_PLUGIN);
+      return;
+    }
     if (!app || !track.videoId) {
       void showAlert('Áudio não encontrado', `O áudio de "${track.title}" não está salvo neste dispositivo.`);
       return;
@@ -1289,13 +1297,14 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [isCasting]);
 
-  const createPlaylist = async (name: string, trackIds: string[] = [], ytPlaylistId?: string, coverUrl?: string) => {
+  const createPlaylist = async (name: string, trackIds: string[] = [], ytPlaylistId?: string, coverUrl?: string, sourceTracks?: SourceTrack[]) => {
     const newPlaylist: Playlist = {
       id: `playlist_${Date.now()}`,
       name,
       trackIds,
       coverUrl,
-      ytPlaylistId
+      ytPlaylistId,
+      sourceTracks
     };
     const updated = [...playlistsRef.current, newPlaylist];
     setPlaylists(updated);
@@ -1571,12 +1580,29 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     await savePlaylistsToCache(updated);
   };
 
+  const updatePlaylistSource = async (playlistId: string, sourceTracks: SourceTrack[]) => {
+    const updated = playlistsRef.current.map(p => (p.id === playlistId ? { ...p, sourceTracks } : p));
+    setPlaylists(updated);
+    await savePlaylistsToCache(updated);
+  };
+
+  const withoutSource = (sources: SourceTrack[] | undefined, trackId: string) => {
+    if (!sources) return sources;
+    const find = libraryIndex(tracksRef.current);
+    return sources.filter(source => find(source)?.id !== trackId);
+  };
+
   const removeTrackFromPlaylist = async (playlistId: string, trackId: string, index?: number) => {
     const playlist = playlistsRef.current.find(item => item.id === playlistId);
     const position = index ?? playlist?.trackIds.indexOf(trackId);
     if (!playlist || position === undefined || playlist.trackIds[position] !== trackId) return;
     const updated = playlistsRef.current.map(item => item === playlist
-      ? { ...item, trackIds: item.trackIds.filter((_, i) => i !== position) } : item);
+      ? {
+        ...item,
+        trackIds: item.trackIds.filter((_, i) => i !== position),
+        // Otherwise the song would go back to its place by itself.
+        sourceTracks: withoutSource(item.sourceTracks, trackId),
+      } : item);
     setPlaylists(updated);
     updateAdditions(previous => {
       const dates = previous[playlistId] ?? [];
@@ -2319,97 +2345,54 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return;
     }
 
-    // 1. RESOLVE STAGE (Concurrency = 2)
-    const resolvedIdsMap = new Map<string, string>();
-    const resolvedCoversMap = new Map<string, string>();
-    const resolvedAlbumsMap = new Map<string, string>();
-    const resolveTasks = batchItems.map(item => async () => {
-      setDownloadQueue(prev => prev.map(q => q.videoId === item.videoId ? { ...q, status: 'resolving' } : q));
-      
-      // Delay resolve to avoid spamming the search api
-      const delayMs = 500 + Math.random() * 1000;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-      
-      try {
-        const resolveResult = await window.electronAPI!.ytResolveId({
-          id: item.videoId,
-          title: item.name,
-          artist: item.artist
-        });
-
-        let resolvedId: string;
-        let resolvedCoverUrl: string | undefined;
-
-        if (typeof resolveResult === 'string') {
-          resolvedId = resolveResult;
-        } else {
-          resolvedId = resolveResult.videoId;
-          resolvedCoverUrl = resolveResult.coverUrl;
-        }
-
-        resolvedIdsMap.set(item.videoId, resolvedId);
-        if (resolvedCoverUrl) {
-          resolvedCoversMap.set(item.videoId, resolvedCoverUrl);
-        }
-        if (typeof resolveResult !== 'string' && resolveResult.albumName) {
-          resolvedAlbumsMap.set(item.videoId, resolveResult.albumName);
-        }
-      } catch (err) {
-        console.error(`Failed to resolve ID for ${item.name}:`, err);
-        setDownloadQueue(prev => prev.map(q => q.videoId === item.videoId ? { ...q, status: 'error' } : q));
-      }
-    });
-    
-    await runConcurrent(resolveTasks, 4);
-
-    // 2. DOWNLOAD STAGE (Concurrency = 4)
+    // 1. DOWNLOAD STAGE (Concurrency = 4). The plugin finds the audio of each song.
     const tempAudioMap = new Map<string, string>();
     const tempCoverMap = new Map<string, string>();
-    const downloadTasks = batchItems
-      .filter(item => resolvedIdsMap.has(item.videoId))
-      .map(item => async () => {
-        const videoId = resolvedIdsMap.get(item.videoId)!;
-        setDownloadQueue(prev => prev.map(q => q.videoId === item.videoId ? { ...q, status: 'downloading' } : q));
-        
-        // Stagger requests: delay start of task to avoid rate limits
-        const delayMs = 1500 + Math.random() * 2000;
-        await new Promise(resolve => setTimeout(resolve, delayMs));
-        
-        const coverUrlToUse = resolvedCoversMap.get(item.videoId) || item.coverUrl;
+    const downloadTasks = batchItems.map(item => async () => {
+      const { videoId } = item;
+      setDownloadQueue(prev => prev.map(q => q.videoId === videoId ? { ...q, status: 'downloading' } : q));
 
-        try {
-          const [tempAudioPath, tempCoverPath] = await Promise.all([
-            window.electronAPI!.ytDownloadTempAudio({ videoId }),
-            window.electronAPI!.ytDownloadTempCover({ videoId, coverUrl: coverUrlToUse })
-          ]);
-          
-          if (tempAudioPath) {
-            tempAudioMap.set(item.videoId, tempAudioPath);
-          }
-          if (tempCoverPath) {
-            tempCoverMap.set(item.videoId, tempCoverPath);
-          }
-        } catch (err) {
-          console.error(`Failed to download temp files for ${item.name}:`, err);
-          setDownloadQueue(prev => prev.map(q => q.videoId === item.videoId ? { ...q, status: 'error' } : q));
+      // Stagger requests: delay start of task to avoid rate limits
+      const delayMs = 1500 + Math.random() * 2000;
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+
+      try {
+        const [tempAudioPath, tempCoverPath] = await Promise.all([
+          window.electronAPI!.ytDownloadTempAudio({
+            videoId, title: item.name, artist: item.artist, album: item.album, duration: item.duration,
+          }),
+          window.electronAPI!.ytDownloadTempCover({ videoId, coverUrl: item.coverUrl })
+        ]);
+
+        if (tempAudioPath) {
+          tempAudioMap.set(videoId, tempAudioPath);
         }
-      });
-      
+        if (tempCoverPath) {
+          tempCoverMap.set(videoId, tempCoverPath);
+        }
+      } catch (err) {
+        console.error(`Failed to download temp files for ${item.name}:`, err);
+        // Without a plugin the song stays in the queue until one is on.
+        const status = toFailure(err).code === 'NO_PLUGIN' ? 'pending' : 'error';
+        setDownloadQueue(prev => prev.map(q => q.videoId === videoId ? { ...q, status } : q));
+      }
+    });
+
     await runConcurrent(downloadTasks, 4);
 
-    // 3. PACKAGING STAGE (Concurrency = 5)
+    // 2. PACKAGING STAGE (Concurrency = 5)
     const packagedTracks: Track[] = [];
     const packageTasks = batchItems
       .filter(item => tempAudioMap.has(item.videoId))
       .map(item => async () => {
-        const videoId = resolvedIdsMap.get(item.videoId)!;
+        const { videoId } = item;
         const tempAudioPath = tempAudioMap.get(item.videoId)!;
         const tempCoverPath = tempCoverMap.get(item.videoId) || '';
         
         setDownloadQueue(prev => prev.map(q => q.videoId === item.videoId ? { ...q, status: 'packaging' } : q));
         
         try {
-          const resolvedAlbum = resolvedAlbumsMap.get(item.videoId) || item.album;
+          const resolvedAlbum = item.album;
           const finalFilePath = await window.electronAPI!.ytPackageAudio({
             tempAudioPath,
             tempCoverPath,
@@ -2445,7 +2428,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
             artist: item.artist,
             album: resolvedAlbum,
             duration: item.duration || 0,
-            coverArt: resolvedCoversMap.get(item.videoId) || item.coverUrl || undefined,
+            coverArt: item.coverUrl || undefined,
             fileName,
             filePath: normalizedFilePath,
             lastModified: Date.now(),
@@ -2490,7 +2473,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   const processDownloadQueue = async () => {
-    if (isProcessingBatchRef.current) return;
+    if (isProcessingBatchRef.current || !getOnlineServices().capabilities.download.single) return;
 
     const queue = downloadQueueRef.current;
     const pendingItems = queue.filter(item => item.status === 'pending');
@@ -2520,9 +2503,10 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     duration: number | null;
     genre?: string;
     year?: number | null;
-  }[]) => {
-    if (!isOnlineCapable()) {
-      showAlert('Indisponível', 'Downloads estão disponíveis apenas na versão desktop.');
+  }[], options?: { requeue?: boolean }) => {
+    // A download being taken up again waits in the queue even if no plugin is on by now.
+    if (isPhone() || (!options?.requeue && !getOnlineServices().capabilities.download.single)) {
+      showAlert('Indisponível', ONLINE_ERROR_MESSAGES.NO_PLUGIN);
       return;
     }
     const downloadDir = folders[0] || '';
@@ -2571,6 +2555,27 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       processDownloadQueue();
     }, 100);
   };
+
+  // Turning a plugin on takes the queue up again.
+  const canDownload = useOnlineServices().capabilities.download.single;
+  useEffect(() => {
+    if (canDownload) void processDownloadQueue();
+  }, [canDownload]);
+
+  // Songs of an online list that have since been downloaded go into their playlist.
+  useEffect(() => {
+    if (!isLibraryLoaded) return;
+    let changed = false;
+    const next = playlistsRef.current.map(playlist => {
+      const trackIds = adoptSongs(playlist, tracks);
+      if (!trackIds) return playlist;
+      changed = true;
+      return { ...playlist, trackIds };
+    });
+    if (!changed) return;
+    setPlaylists(next);
+    void savePlaylistsToCache(next);
+  }, [tracks, playlists, isLibraryLoaded]);
 
   const clearDownloadQueue = () => {
     // Only keep items that are currently downloading or pending, clear completed/error
@@ -2648,6 +2653,7 @@ export const MediaLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       playlistAdditions,
       addTrackToPlaylist,
       updatePlaylistTrackIds,
+      updatePlaylistSource,
       removeTrackFromPlaylist,
       updateTrackMetadata,
       updatePlaylistMetadata,

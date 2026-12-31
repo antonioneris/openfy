@@ -42,16 +42,18 @@ async function seed(page: Page, android = false, count = 15) {
         return entry ? entry.arrayBuffer() : null;
       };
       window.electronAPI.readDirectory = async () => ${JSON.stringify(tracks)};
-      window.electronAPI.searchYouTubeMusic = async query => {
+      window.__source.search = async ({ query }) => {
         (window.queries ??= []).push(query);
         return {
           songs: [{ videoId: 'abcdefghijk', name: 'Nova música', artist: { name: query }, thumbnails: [] }],
           playlists: [{ playlistId: 'suggested', name: 'Seleção da semana', artist: { name: 'Equipe' } }],
         };
       };
-      window.electronAPI.getPlaylistTracks = async () => [
-        { videoId: 'abcdefghijk', name: 'Nova música', artist: { name: 'Artista 1' }, thumbnails: [] }
-      ];
+      window.__source.collection = async ({ id }) => ({
+        type: 'PLAYLIST', playlistId: id, name: 'Seleção da semana', artist: { artistId: null, name: 'Equipe' },
+        thumbnails: [], year: null, skipped: 0, truncated: false,
+        tracks: [{ videoId: 'abcdefghijk', name: 'Nova música', artist: { name: 'Artista 1' }, thumbnails: [] }],
+      });
       window.electronAPI.downloadSong = async request => {
         window.downloadRequest = request;
         return { status: 'success' };
@@ -99,13 +101,13 @@ test('descoberta no computador usa o download na pasta da biblioteca', async ({ 
   await expect.poll(() => page.evaluate(() => (window as unknown as { downloadRequest: unknown }).downloadRequest))
     .toMatchObject({ id: 'abcdefghijk', title: 'Nova música', downloadDir: MOCK_LIBRARY_PATH });
   expect(await page.evaluate(() => (window as unknown as { queries: string[] }).queries))
-    .toEqual(['Artista 1', 'Spotify Playlist Hits']);
+    .toEqual(['Artista 1', 'Playlist Hits']);
 });
 
 test('uma importação sem histórico pede playlists uma vez, mesmo sem artista conhecido', async ({ page }) => {
   await page.addInitScript(ELECTRON_API_SCRIPT + `
     window.queries = [];
-    window.electronAPI.searchYouTubeMusic = async query => {
+    window.__source.search = async ({ query }) => {
       window.queries.push(query);
       return { playlists: [{ name: 'Hits da semana', playlistId: 'hits' }] };
     };
@@ -114,7 +116,7 @@ test('uma importação sem histórico pede playlists uma vez, mesmo sem artista 
   await page.getByRole('button', { name: 'Adicionar pasta de música' }).click();
   await expect(page.getByRole('region', { name: 'Playlists recomendadas para você' })).toContainText('Hits da semana');
   expect(await page.evaluate(() => (window as unknown as { queries: string[] }).queries))
-    .toEqual(['Spotify Playlist Hits']);
+    .toEqual(['Playlist Hits']);
 });
 
 test('o Início abre a playlist recomendada e pede confirmação antes de baixar', async ({ page }) => {
@@ -126,7 +128,7 @@ test('o Início abre a playlist recomendada e pede confirmação antes de baixar
   await page.locator('main').getByRole('button', { name: 'Tudo', exact: true }).click();
   await expect(shelf).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { queries: string[] }).queries))
-    .toEqual(['Artista 1', 'Spotify Playlist Hits']);
+    .toEqual(['Artista 1', 'Playlist Hits']);
   await discovery(page).getByRole('button', { name: 'Baixar e ouvir Nova música' }).click();
   await page.getByRole('button', { name: 'Cancelar' }).click();
   expect(await page.evaluate(() => 'downloadRequest' in window)).toBe(false);

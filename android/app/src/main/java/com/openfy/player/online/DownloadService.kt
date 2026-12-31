@@ -46,7 +46,7 @@ class DownloadService : Service() {
             if (graph.engine.paused) return@post
             main.removeCallbacks(retry)
             // Something may have been added after the worker looked.
-            val delay = graph.engine.queue.readyIn()
+            val delay = graph.engine.readyIn()
             when {
                 delay == null -> stopSelfResult(latestStartId)
                 delay <= 0 -> graph.engine.start()

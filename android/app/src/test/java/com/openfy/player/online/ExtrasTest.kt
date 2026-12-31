@@ -22,17 +22,17 @@ class ExtrasTest {
     private val image = "https://lh3.googleusercontent.com/a"
 
     @Test
-    fun refusesCoversThatAreNotSmallImagesFromGoogle() {
+    fun refusesCoversThatAreNotSmallImagesFromAPublicServer() {
         fun cover(url: String, answer: AudioResponse) =
             CoverStore(folder.root, http { answer }).fetch(VIDEO_ID, url, Abort())
         val jpeg = mapOf("Content-Type" to "image/jpeg")
 
-        assertNull(cover("https://evil.test/a", status(200, jpeg, ByteArray(1))))
+        assertNull(cover("https://127.0.0.1/a", status(200, jpeg, ByteArray(1))))
         assertNull(cover("http://lh3.googleusercontent.com/a", status(200, jpeg, ByteArray(1))))
         assertEquals(0, urls.size)
         assertNull(cover(image, status(200, mapOf("Content-Type" to "text/html"), ByteArray(1))))
         assertNull(cover(image, status(200, jpeg, ByteArray(5 * 1024 * 1024 + 1))))
-        assertNull(cover(image, status(302, mapOf("Location" to "https://evil.test/a"))))
+        assertNull(cover(image, status(302, mapOf("Location" to "https://router.local/a"))))
         assertEquals("$VIDEO_ID.jpg", cover(image, status(200, jpeg, ByteArray(1)))!!.name)
     }
 

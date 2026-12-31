@@ -9,14 +9,21 @@ import { Play, Pause, Clock, Edit2, Download, Loader2, Check, AlertCircle, Arrow
 import { TrackMenuButton } from '../../../components/ui/TrackMenuDropdown';
 import { getDominantColor } from '../../../utils/colorExtractor';
 import type { Track, Playlist } from '../../../shared/types';
-import { getYouTubeIdFromTrack } from '../../../utils/libraryEngine';
 import { isOnlineCapable } from '../../../services/platformService';
+import {
+  downloadLabel, errorMessage, useOnlineServices, type DownloadRequest, type NativeCollectionPage,
+} from '../../../services/online';
+import { useAppDownloads } from '../../downloads/components/useAppDownloads';
+import { libraryIndex, missingSongs, toSourceTracks } from '../sourceTracks';
+import type { SourceTrack } from '../../../shared/types';
 import styles from '../styles/PlaylistView.module.css';
 
 export const PlaylistView: React.FC = () => {
   const { 
     tracks, 
     folders,
+    showConfirm,
+    updatePlaylistSource,
     playlists,
     playlistAdditions,
     viewParams, 
@@ -36,16 +43,20 @@ export const PlaylistView: React.FC = () => {
     updatePlaylistMetadata
   } = useMediaLibrary();
 
-  const [onlineTracks, setOnlineTracks] = useState<any[]>([]);
-  const [loadingOnline, setLoadingOnline] = useState(false);
+  const { getCollection, capabilities } = useOnlineServices();
+  const { app, states: appStates } = useAppDownloads();
+  const [page, setPage] = useState<NativeCollectionPage | null>(null);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const isYoutube = viewParams.source === 'youtube';
-  const isSpotify = viewParams.source === 'spotify';
-  const isOnline = isYoutube || isSpotify;
+  const isOnline = viewParams.source === 'online';
   const playlistId = viewParams.id || '';
-  const playlistName = viewParams.name || '';
-  const playlistCover = viewParams.coverUrl || '';
-  const playlistArtist = viewParams.artist || (isSpotify ? 'Spotify' : 'YouTube Music');
+  const playlistName = viewParams.name || page?.name || '';
+  const playlistCover = viewParams.coverUrl || page?.thumbnails.at(-1)?.url || '';
+  const playlistArtist = viewParams.artist || page?.artist.name || '';
+  const loadingOnline = isOnline && !page && !onlineError;
+  const onlineTracks = React.useMemo(() => (page ? toSourceTracks(page.tracks, playlistCover) : []), [page, playlistCover]);
+  const find = React.useMemo(() => libraryIndex(tracks), [tracks]);
 
   // Find local playlist if it exists
   const playlist = playlists.find(p => p.id === playlistId);
@@ -100,123 +111,95 @@ export const PlaylistView: React.FC = () => {
 
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const handleSyncPlaylist = async () => {
-    if (!playlist || !playlist.ytPlaylistId || isSyncing) return;
+  const missing = React.useMemo(() => (playlist ? missingSongs(playlist, tracks) : []), [playlist, tracks]);
+  const canDownload = capabilities.download.single;
 
+  /** Reads the online list again. Nothing is downloaded by itself. */
+  const handleSyncPlaylist = async () => {
+    if (!playlist?.ytPlaylistId || !getCollection || isSyncing) return;
     setIsSyncing(true);
     try {
-      // 1. Fetch tracks currently on YouTube for this playlist ID
-      const latestOnlineTracks = await window.electronAPI?.getPlaylistTracks(playlist.ytPlaylistId);
-      if (!latestOnlineTracks || !Array.isArray(latestOnlineTracks)) {
-        throw new Error("Não foi possível obter as faixas da playlist do YouTube.");
-      }
-
-      const downloadDir = folders[0] || '';
-      if (!downloadDir || downloadDir.trim() === '') {
-        showAlert(
-          'Pasta de Biblioteca Necessária', 
-          'Por favor, vá em Configurações e adicione pelo menos uma Pasta da Biblioteca antes de iniciar.'
-        );
-        setIsSyncing(false);
-        return;
-      }
-      
-      const sanitize = (name: string) => name.replace(/[\\/*?:"<>|]/g, "");
-      const base = downloadDir.replace(/\\/g, '/').replace(/\/$/, '');
-
-      // Check which tracks need to be added to the playlist
-      const newTrackIdsToAdd: string[] = [];
-      const newTracksToDownload: any[] = [];
-
-      for (const track of latestOnlineTracks) {
-        // Find if we already have it in tracks library
-        let localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === track.videoId);
-
-        // For Spotify, the downloaded track will have a real YouTube ID instead of the spotify- placeholder.
-        // We must match by title and artist if the videoId match fails.
-        if (!localMatch && isSpotify) {
-          localMatch = tracks.find(t => 
-            t.title.toLowerCase() === track.name.toLowerCase() && 
-            t.artist.toLowerCase() === (track.artist?.name || 'Artista Desconhecido').toLowerCase()
-          );
-        }
-
-        let targetFilePath = '';
-        if (localMatch) {
-          targetFilePath = localMatch.id;
-        } else {
-          // Predict future filePath
-          const cleanArtist = sanitize(track.artist?.name || 'Artista Desconhecido');
-          const cleanAlbum = sanitize(track.album?.name || 'Unknown');
-          const cleanTitle = sanitize(track.name);
-          targetFilePath = `${base}/${cleanArtist}/${cleanAlbum}/${cleanTitle} [${track.videoId}].m4a`;
-
-          // Put it in queue if not already there
-          const inQueue = downloadQueue.some(q => q.videoId === track.videoId);
-          if (!inQueue) {
-            newTracksToDownload.push({
-              videoId: track.videoId,
-              name: track.name,
-              artist: track.artist?.name || 'Artista Desconhecido',
-              album: track.album?.name || '',
-              coverUrl: track.thumbnails && track.thumbnails.length > 0 ? track.thumbnails[track.thumbnails.length - 1].url : (firstTrackWithArt?.coverArt || ''),
-              duration: track.duration || null,
-              year: track.year || null
-            });
-          }
-        }
-
-        // Check if this filePath is already in the playlist's trackIds list
-        if (!playlist.trackIds.includes(targetFilePath)) {
-          newTrackIdsToAdd.push(targetFilePath);
-        }
-      }
-
-      if (newTrackIdsToAdd.length > 0 || newTracksToDownload.length > 0) {
-        // Update playlist in state and cache
-        const updatedTrackIds = [...playlist.trackIds, ...newTrackIdsToAdd];
-        await updatePlaylistTrackIds(playlist.id, updatedTrackIds);
-
-        if (newTracksToDownload.length > 0) {
-          addTracksToDownloadQueue(newTracksToDownload);
-          showAlert(
-            'Sincronização Iniciada',
-            `Foram encontradas ${newTrackIdsToAdd.length} novas músicas na playlist do YouTube. ${newTracksToDownload.length} nova(s) música(s) começaram a ser baixadas.`
-          );
-        } else {
-          showAlert(
-            'Playlist Atualizada',
-            `Sua playlist local foi atualizada. ${newTrackIdsToAdd.length} nova(s) música(s) que já existiam na biblioteca foram associadas a ela.`
-          );
-        }
-      } else {
-        showAlert('Playlist Atualizada', 'Nenhuma música nova encontrada. Sua playlist já está sincronizada!');
-      }
-
-    } catch (err: any) {
+      const latest = await getCollection(playlist.ytPlaylistId);
+      const sources = toSourceTracks(latest.tracks, latest.thumbnails.at(-1)?.url);
+      const known = new Set((playlist.sourceTracks ?? []).map(source => source.id));
+      // An emptied or swapped list is not taken without asking.
+      if (known.size > 0 && !sources.some(source => known.has(source.id)) && !await showConfirm(
+        'Sincronizar',
+        'A lista online mudou por completo. Substituir as músicas que faltam?',
+      )) return;
+      const current = new Set(playlist.trackIds);
+      const added = sources.filter(source => {
+        if (known.has(source.id)) return false;
+        const track = find(source);
+        return !track || !current.has(track.id);
+      }).length;
+      const absent = sources.filter(source => !find(source)).length;
+      await updatePlaylistSource(playlist.id, sources);
+      showAlert('Playlist sincronizada', [
+        added === 0 ? 'Nenhuma música nova.' : added === 1 ? '1 música nova.' : `${added} músicas novas.`,
+        absent > 0 && `${absent} ${absent === 1 ? 'falta' : 'faltam'} baixar.`,
+      ].filter(Boolean).join(' '));
+    } catch (err) {
       console.error('Falha ao sincronizar playlist:', err);
-      showAlert('Erro de Sincronização', `Não foi possível sincronizar com a playlist do YouTube: ${err.message || err}`);
+      showAlert('Erro de Sincronização', errorMessage(err));
     } finally {
       setIsSyncing(false);
     }
   };
 
-  useEffect(() => {
-    if (isYoutube && playlistId) {
-      setLoadingOnline(true);
-      window.electronAPI?.getPlaylistTracks(playlistId)
-        .then((data: any) => {
-          if (Array.isArray(data)) {
-            setOnlineTracks(data);
-          }
-        })
-        .catch(console.error)
-        .finally(() => setLoadingOnline(false));
-    } else if (isSpotify && viewParams.tracks) {
-      // Use the tracks already passed in viewParams for Spotify
-      setOnlineTracks(viewParams.tracks);
+  const toQueueItem = (source: SourceTrack) => ({
+    videoId: source.id,
+    name: source.name,
+    artist: source.artist,
+    album: source.album ?? '',
+    coverUrl: source.coverUrl,
+    duration: source.duration,
+  });
+
+  const toRequest = (source: SourceTrack): DownloadRequest => ({ ...toQueueItem(source), album: source.album || 'Singles' });
+
+  /** To the library folder on the desktop, to the app's storage on the phone. */
+  const download = async (sources: SourceTrack[]) => {
+    if (!app) {
+      addTracksToDownloadQueue(sources.map(toQueueItem));
+      return;
     }
-  }, [playlistId, isYoutube, isSpotify, viewParams.tracks]);
+    if (sources.length > 100 && !await showConfirm(
+      'Baixar as que faltam',
+      `Serão baixadas ${sources.length} músicas. Use o Wi-Fi e confira o espaço livre. Continuar?`,
+    )) return;
+    try {
+      if (sources.length === 1 || !playlist?.ytPlaylistId) {
+        for (const source of sources) void app.download(toRequest(source));
+      } else {
+        await app.downloadCollection({
+          collectionId: playlist.ytPlaylistId,
+          type: 'PLAYLIST',
+          name: playlist.name,
+          artist: '',
+          coverUrl: sources[0].coverUrl,
+          videoIds: (playlist.sourceTracks ?? []).map(source => source.id),
+        }, sources.map(toRequest));
+      }
+    } catch (err) {
+      console.error('Failed to download the missing songs:', err);
+      showAlert('Erro no Download', errorMessage(err));
+    }
+  };
+
+  useEffect(() => {
+    if (!isOnline || !playlistId) return;
+    let current = true;
+    setOnlineError(null);
+    (getCollection ? getCollection(playlistId) : Promise.reject({ code: 'NO_PLUGIN' })).then(
+      result => { if (current) setPage(result); },
+      err => {
+        console.error('Failed to open the online list:', err);
+        if (current) setOnlineError(errorMessage(err));
+      },
+    );
+    return () => { current = false; };
+  }, [playlistId, isOnline, getCollection, attempt]);
 
   // Extract cover art color to drive background gradient
   useEffect(() => {
@@ -284,12 +267,12 @@ export const PlaylistView: React.FC = () => {
   };
 
   const handleRenamePlaylist = async () => {
-    if (isYoutube || !playlist) return;
+    if (!playlist) return;
     setIsEditingMetadata(true);
   };
 
   const handleSavePlaylistMetadata = async (metadata: Partial<Playlist>, coverDataUrl?: string | null) => {
-    if (isYoutube || !playlist) return false;
+    if (!playlist) return false;
     const success = await updatePlaylistMetadata(playlist.id, {
       name: metadata.name,
       coverUrl: coverDataUrl ?? undefined
@@ -368,75 +351,50 @@ export const PlaylistView: React.FC = () => {
       return;
     }
 
-    // 1. Map/Predict track IDs (filePaths) in local database format
-    // If a track already exists, use its actual local track ID (filePath).
-    // Otherwise, predict the future filePath.
-    const sanitize = (name: string) => name.replace(/[\\/*?:"<>|]/g, "");
-    const base = downloadDir.replace(/\\/g, '/').replace(/\/$/, '');
-    
-    const trackIds = onlineTracks.map(track => {
-      let localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === track.videoId);
-      if (!localMatch && isSpotify) {
-        localMatch = tracks.find(t => 
-          t.title.toLowerCase() === track.name.toLowerCase() && 
-          t.artist.toLowerCase() === (track.artist?.name || 'Artista Desconhecido').toLowerCase()
-        );
+    // An album is only downloaded; a playlist also stays in the library, with what is missing.
+    if (page?.type !== 'ALBUM') {
+      const saved = playlists.find(p => p.ytPlaylistId === playlistId);
+      if (saved) await updatePlaylistSource(saved.id, onlineTracks);
+      else {
+        const present = [...new Set(onlineTracks.flatMap(source => find(source)?.id ?? []))];
+        await createPlaylist(playlistName, present, playlistId, playlistCover, onlineTracks);
       }
+    }
 
-      if (localMatch) {
-        return localMatch.id;
-      }
-      const cleanArtist = sanitize(track.artist?.name || 'Artista Desconhecido');
-      const cleanAlbum = sanitize(track.album?.name || 'Unknown');
-      const cleanTitle = sanitize(track.name);
-      return `${base}/${cleanArtist}/${cleanAlbum}/${cleanTitle} [${track.videoId}].m4a`;
-    });
+    const wanted = onlineTracks
+      .filter(source => !find(source) && !downloadQueue.some(q => q.videoId === source.id))
+      .map(source => (page?.type === 'ALBUM' ? { ...source, album: page.name } : source));
 
-    // 2. Create local playlist in SQLite database
-    await createPlaylist(playlistName, trackIds, playlistId, playlistCover);
-
-    // 3. Prepare downloads list for missing tracks
-    const existingLocalVideoIds = new Set(
-      tracks.map(t => getYouTubeIdFromTrack(t)).filter((id): id is string => id !== null)
-    );
-
-    const tracksToDownload = onlineTracks.map(track => ({
-      videoId: track.videoId,
-      name: track.name,
-      artist: track.artist?.name || 'Artista Desconhecido',
-      album: track.album?.name || '',
-      coverUrl: track.thumbnails && track.thumbnails.length > 0 ? track.thumbnails[track.thumbnails.length - 1].url : playlistCover,
-      duration: track.duration || null,
-      year: track.year || null
-    }));
-
-    const missingTracks = tracksToDownload.filter(track => {
-      const inQueue = downloadQueue.some(q => q.videoId === track.videoId);
-      let isDownloaded = existingLocalVideoIds.has(track.videoId);
-      
-      if (!isDownloaded && isSpotify) {
-        isDownloaded = tracks.some(t => 
-          t.title.toLowerCase() === track.name.toLowerCase() && 
-          t.artist.toLowerCase() === track.artist.toLowerCase()
-        );
-      }
-      
-      return !inQueue && !isDownloaded;
-    });
-
-    if (missingTracks.length > 0) {
-      addTracksToDownloadQueue(missingTracks);
+    if (wanted.length > 0) {
+      addTracksToDownloadQueue(wanted.map(source => ({ ...toQueueItem(source), year: page?.year })));
       showAlert(
         'Download Iniciado',
-        `A playlist "${playlistName}" foi criada na sua biblioteca e ${missingTracks.length} nova(s) música(s) começaram a ser baixadas.`
+        `${wanted.length} música(s) de "${playlistName}" começaram a ser baixadas.`
       );
     } else {
       showAlert(
         'Playlist Criada',
-        `A playlist "${playlistName}" foi criada na sua biblioteca utilizando as músicas que já estão disponíveis localmente.`
+        `A playlist "${playlistName}" usa as músicas que já estão na sua biblioteca.`
       );
     }
   };
+
+  const listed = sort === 'own' && !query;
+  const absent = missing.filter(({ source }) => `${source.name} ${source.artist}`.toLowerCase().includes(query.trim().toLowerCase()));
+  // In its own order a missing song keeps its place; sorted or filtered, it comes at the end.
+  const lines: ({ row: typeof visibleRows[number]; missing?: undefined } | { row?: undefined; missing: typeof missing[number] })[] = [];
+  const pendingAfter = listed ? [...absent] : [];
+  const place = (after: string | null) => {
+    for (let i = 0; i < pendingAfter.length; i++) {
+      if (pendingAfter[i].after === after) lines.push({ missing: pendingAfter.splice(i--, 1)[0] });
+    }
+  };
+  place(null);
+  for (const row of visibleRows) {
+    lines.push({ row });
+    place(row.track.id);
+  }
+  for (const item of listed ? pendingAfter : absent) lines.push({ missing: item });
 
   return (
     <div>
@@ -498,6 +456,7 @@ export const PlaylistView: React.FC = () => {
             ) : (
               <>
                 <span className={styles.albumMetaSub}>{playlistTracks.length} {playlistTracks.length === 1 ? 'música' : 'músicas'}</span>
+                {missing.length > 0 && <span className={styles.albumMetaSub}>· {missing.length} faltando</span>}
                 {playlistTracks.length > 0 && (
                   <>
                     <span className={styles.albumMetaBullet}>•</span>
@@ -528,7 +487,7 @@ export const PlaylistView: React.FC = () => {
                 <Plus size={18} /> Adicionar músicas
               </button>
             )}
-            {isOnlineCapable() && playlist?.ytPlaylistId && (
+            {getCollection && playlist?.ytPlaylistId && (
               <button
                 className={styles.syncPlaylistBtn}
                 onClick={handleSyncPlaylist}
@@ -536,6 +495,13 @@ export const PlaylistView: React.FC = () => {
               >
                 <RefreshCw size={14} className={isSyncing ? 'spinning' : ''} style={{ animation: isSyncing ? 'spin 1.5s infinite linear' : 'none' }} />
                 {isSyncing ? 'Sincronizando...' : 'Sincronizar'}
+              </button>
+            )}
+
+            {canDownload && missing.length > 0 && (
+              <button className={styles.syncPlaylistBtn} onClick={() => void download(missing.map(item => item.source))}>
+                <Download size={14} />
+                Baixar as que faltam ({missing.length})
               </button>
             )}
 
@@ -560,15 +526,11 @@ export const PlaylistView: React.FC = () => {
             <Download size={18} />
             Baixar Playlist Completa
           </button>
-        ) : (
-          <p role="note" style={{ color: 'var(--text-subdued)', fontSize: '13px' }}>
-            Downloads estão disponíveis apenas na versão desktop.
-          </p>
-        )}
+        ) : null}
       </div>
 
       {playlist && adding && <AddSongsSheet playlist={playlist} songs={playlistTracks} onClose={() => setAdding(false)} />}
-      {!isOnline && playlistTracks.length > 0 && (
+      {!isOnline && (playlistTracks.length > 0 || missing.length > 0) && (
         <div className={styles.playlistTools}>
           <input className={styles.playlistInput} value={query} placeholder="Buscar na playlist"
             onChange={event => setQuery(event.target.value)} />
@@ -582,9 +544,21 @@ export const PlaylistView: React.FC = () => {
         </div>
       )}
 
+      {!isOnline && !canDownload && missing.length > 0 && (
+        <button type="button" className={styles.syncPlaylistBtn} style={{ marginTop: 16 }}
+          onClick={() => setView('settings', { id: 'plugins' })}>
+          Abrir Plugins
+        </button>
+      )}
+
       {/* Tracks Table */}
       {isOnline ? (
-        loadingOnline ? (
+        onlineError ? (
+          <div role="alert" style={{ color: 'var(--text-subdued)', padding: '40px 0', textAlign: 'center', fontSize: '14px' }}>
+            <p>{onlineError}</p>
+            <button type="button" className="system-modal-btn" onClick={() => setAttempt(n => n + 1)}>Tentar novamente</button>
+          </div>
+        ) : loadingOnline ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
             <div className="spinner"></div>
           </div>
@@ -604,25 +578,16 @@ export const PlaylistView: React.FC = () => {
             </thead>
             <tbody>
               {onlineTracks.map((track, idx) => {
-                let localMatch = tracks.find(t => getYouTubeIdFromTrack(t) === track.videoId);
-                
-                // For Spotify, the downloaded track will have a real YouTube ID instead of the spotify- placeholder.
-                // We must match by title and artist if the videoId match fails.
-                if (!localMatch && isSpotify) {
-                  localMatch = tracks.find(t => 
-                    t.title.toLowerCase() === track.name.toLowerCase() && 
-                    t.artist.toLowerCase() === (track.artist?.name || 'Artista Desconhecido').toLowerCase()
-                  );
-                }
+                const localMatch = find(track);
 
                 const isDownloaded = !!localMatch;
-                const queueItem = downloadQueue.find(q => q.videoId === track.videoId);
+                const queueItem = downloadQueue.find(q => q.videoId === track.id);
                 const status = isDownloaded ? 'completed' : (queueItem ? queueItem.status : 'idle');
                 const isTrackPlaying = localMatch && currentTrack?.id === localMatch.id && isPlaying;
 
                 return (
                   <tr 
-                    key={track.videoId} 
+                    key={track.id} 
                     className={`${styles.trackRow} ${isTrackPlaying ? styles.active : ''}`}
                     onClick={() => {
                       if (isDownloaded && localMatch) {
@@ -661,13 +626,13 @@ export const PlaylistView: React.FC = () => {
                             )}
                           </span>
                           <span className={styles.trackRowArtist}>
-                            {track.artist?.name || 'Artista Desconhecido'}
+                            {track.artist}
                           </span>
                         </div>
                       </div>
                     </td>
                     <td className={`track-duration ${styles.trackRowDuration}`}>
-                      {formatDuration(track.duration)}
+                      {formatDuration(track.duration ?? 0)}
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
@@ -689,19 +654,12 @@ export const PlaylistView: React.FC = () => {
                           </div>
                         ) : status === 'error' ? (
                           <span title="Erro no download"><AlertCircle size={16} color="#e91429" /></span>
-                        ) : isOnlineCapable() ? (
+                        ) : canDownload ? (
                           <button
                             className={styles.addToPlaylistBtn}
-                            onClick={() => addTracksToDownloadQueue([{
-                              videoId: track.videoId,
-                              name: track.name,
-                              artist: track.artist?.name || 'Artista Desconhecido',
-                              album: track.album?.name || '',
-                              coverUrl: track.thumbnails && track.thumbnails.length > 0 ? track.thumbnails[track.thumbnails.length - 1].url : playlistCover,
-                              duration: track.duration || null,
-                              year: track.year || null
-                            }])}
+                            onClick={() => void download([track])}
                             title="Baixar música"
+                            aria-label={`Baixar ${track.name}`}
                           >
                             <Download size={14} />
                           </button>
@@ -714,9 +672,9 @@ export const PlaylistView: React.FC = () => {
             </tbody>
           </table>
         )
-      ) : playlistTracks.length > 0 && !visibleRows.length ? (
+      ) : (playlistTracks.length > 0 || missing.length > 0) && !lines.length ? (
         <p>Nenhuma música encontrada. <button onClick={() => setQuery('')}>Limpar busca</button></p>
-      ) : playlistTracks.length === 0 ? (
+      ) : playlistTracks.length === 0 && missing.length === 0 ? (
         <div style={{ color: 'var(--text-subdued)', padding: '40px 0', textAlign: 'center', fontSize: '14px' }}>
           Esta playlist está vazia. Use “Adicionar músicas” para começar.
         </div>
@@ -732,7 +690,48 @@ export const PlaylistView: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map(({ track, index }, idx) => {
+            {lines.map((line, number) => {
+              if (line.missing) {
+                const { source, position } = line.missing;
+                const appState = appStates[source.id];
+                const queued = downloadQueue.find(q => q.videoId === source.id);
+                const running = appState ? appState.status !== 'failed' : !!queued && queued.status !== 'error';
+                const status = !running ? 'Falta baixar'
+                  : !canDownload ? 'Esperando um plugin'
+                  : appState ? downloadLabel(appState) : queued?.status === 'pending' ? 'Na fila' : 'Baixando';
+                return (
+                  <tr key={`missing-${position}`} className={`${styles.trackRow} ${styles.missingRow}`} data-missing>
+                    <td className={`track-number ${styles.trackRowNum}`}>{number + 1}</td>
+                    <td>
+                      <div className={`track-info ${styles.trackRowTitleCol}`}>
+                        <Cover src={source.coverUrl} kind="track" className={`track-cover ${styles.trackRowArt} ${styles.missingArt}`} />
+                        <div className={`track-details ${styles.trackRowDetails}`}>
+                          <span className={styles.trackRowTitle}>{source.name}</span>
+                          <span className={styles.trackRowArtist}>{source.artist}</span>
+                          <span className={styles.missingLabel} role="status">{status}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={`track-album ${styles.trackColumnAlbum}`}>
+                      <span className={styles.trackRowAlbum}>{source.album}</span>
+                    </td>
+                    <td className={`track-duration ${styles.trackRowDuration}`}>{formatDuration(source.duration ?? 0)}</td>
+                    <td>
+                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        {canDownload && !running && (
+                          <button className={styles.addToPlaylistBtn} onClick={() => void download([source])}
+                            title="Baixar música" aria-label={`Baixar ${source.name}`}>
+                            <Download size={16} />
+                          </button>
+                        )}
+                        {running && canDownload && <Loader2 size={16} style={{ animation: 'spin 1s infinite linear', color: 'var(--spotify-green)' }} />}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              }
+              const { track, index } = line.row;
+              const idx = visibleRows.indexOf(line.row);
               const isActive = currentTrack?.id === track.id;
               return (
                 <tr 
@@ -746,7 +745,7 @@ export const PlaylistView: React.FC = () => {
                         <span className="spinner" style={{ width: '12px', height: '12px', borderWidth: '2px' }}></span>
                       </div>
                     ) : (
-                      idx + 1
+                      number + 1
                     )}
                   </td>
                   <td>

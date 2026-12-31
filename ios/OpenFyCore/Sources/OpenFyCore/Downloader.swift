@@ -1,5 +1,23 @@
 import Foundation
 
+/// Where a plugin says a song is.
+struct ResolvedAudio {
+    /// The iPhone does not play WebM.
+    static let formats = ["m4a", "mp3"]
+    /// Never leaves the native side.
+    var url: String
+    var format: String
+    var headers: [String: String] = [:]
+    var size: Int?
+    /// Says whether a second address leads to the same bytes.
+    var version = 0
+    var duration: Int?
+    /// The only servers the address, and its redirects, may be on.
+    var hosts: [String]
+    /// False once the plugin that gave this is no longer the one that is on.
+    var current: () -> Bool = { true }
+}
+
 struct DownloadedAudio {
     var file: AudioFile
     var itag: Int
@@ -22,29 +40,38 @@ struct AudioDownloader {
     func download(_ videoId: String, resolve: () async throws -> ResolvedAudio,
                   progress: (Int, Int) -> Void) async throws -> DownloadedAudio {
         try Disk.makeFolder(store.directory)
-        let part = store.part(for: videoId)
+        var format = ResolvedAudio.formats[0]
+        var part = store.part(for: videoId, format)
         defer { Disk.remove(part) }
         var facts = ErrorData(attempts: 0)
         var total: Int?
         var offset = 0
         var restarted = false
         var refusedAt: Int?
+        // A download belongs to the plugin that was on when it started.
+        var owner: (() -> Bool)?
         do {
             while true {
                 try Task.checkCancellation()
                 facts.attempts! += 1
-                let resolved = try await resolve()
-                let candidate = try resolved.best()
+                var resolved = try await resolve()
+                let current = owner ?? resolved.current
+                owner = current
+                resolved.current = current
+                guard current() else { throw OnlineError(.noPlugin, detail: "plugin changed") }
                 // Only the same stream of the same size can be continued.
-                if facts.itag != candidate.itag || (total != nil && candidate.contentLength != nil && candidate.contentLength != total) {
+                if format != resolved.format || facts.itag != resolved.version
+                    || (total != nil && resolved.size != nil && resolved.size != total) {
                     Disk.remove(part)
                     total = nil
                     offset = 0
                     refusedAt = nil
                 }
-                facts.itag = candidate.itag
+                format = resolved.format
+                part = store.part(for: videoId, format)
+                facts.itag = resolved.version
                 do {
-                    try await transfer(candidate, to: part, total: &total, offset: &offset, progress: progress)
+                    try await transfer(resolved, to: part, total: &total, offset: &offset, progress: progress)
                 } catch let refused as Refused {
                     facts.httpStatus = refused.status
                     // The address may only have expired, so a new one is tried first.
@@ -68,10 +95,11 @@ struct AudioDownloader {
                     refusedAt = nil
                     continue
                 }
+                guard current() else { throw OnlineError(.noPlugin, detail: "plugin changed") }
                 guard let total, Disk.size(part) == total else { throw OnlineError(.interrupted, detail: "incomplete file") }
-                let name = AudioStore.name(for: videoId)
+                let name = AudioStore.name(for: videoId, format)
                 try Disk.move(part, to: try store.resolve(name))
-                return DownloadedAudio(file: try store.get(name), itag: candidate.itag, duration: resolved.duration)
+                return DownloadedAudio(file: try store.get(name), itag: resolved.version, duration: resolved.duration)
             }
         } catch {
             if Task.isCancelled { throw OnlineError(.cancelled) }
@@ -84,7 +112,7 @@ struct AudioDownloader {
         }
     }
 
-    private func transfer(_ candidate: AudioCandidate, to part: URL, total: inout Int?, offset: inout Int,
+    private func transfer(_ audio: ResolvedAudio, to part: URL, total: inout Int?, offset: inout Int,
                           progress: (Int, Int) -> Void) async throws {
         if offset == 0 { FileManager.default.createFile(atPath: part.path, contents: nil) }
         let handle = try FileHandle(forWritingTo: part)
@@ -92,13 +120,18 @@ struct AudioDownloader {
         try handle.seekToEnd()
         while total == nil || offset < total! {
             try Task.checkCancellation()
+            guard audio.current() else { throw OnlineError(.noPlugin, detail: "plugin changed") }
             let end = min(offset + chunk, total ?? .max) - 1
-            let headers = ["User-Agent": YouTube.userAgent, "Accept-Encoding": "identity", "Range": "bytes=\(offset)-\(end)"]
-            let (response, data) = try await http.get(candidate.url, headers: headers, allowed: Validation.isAudioUrl)
+            var headers = audio.headers.filter { !["range", "accept-encoding"].contains($0.key.lowercased()) }
+            headers["Accept-Encoding"] = "identity"
+            headers["Range"] = "bytes=\(offset)-\(end)"
+            let (response, data) = try await http.get(audio.url, headers: headers, limit: PluginNet.maxResponse) {
+                PluginNet.allowed($0, audio.hosts)
+            }
             let size = try check(response, data, offset: offset, end: end)
             if let total, size != total { throw SizeChanged() }
             if total == nil {
-                if let expected = candidate.contentLength, expected != size {
+                if let expected = audio.size, expected != size {
                     throw OnlineError(.interrupted, detail: "size differs from the page")
                 }
                 guard freeSpace(store.directory) >= size + Self.margin else { throw OnlineError(.noSpace) }
@@ -144,14 +177,9 @@ struct CoverStore {
     let http: HTTP
     private static let types = ["image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"]
 
-    /// Search results carry small covers; the address itself says the size.
-    static func large(_ address: String) -> String {
-        address.replacingOccurrences(of: "=w[0-9]+-h[0-9]+", with: "=w544-h544", options: .regularExpression)
-    }
-
     func fetch(_ videoId: String, _ address: String) async -> String? {
         guard !address.isEmpty,
-              let (type, data) = await http.small(Self.large(address), limit: 5 << 20, allowed: Validation.isImageUrl),
+              let (type, data) = await http.small(address, limit: 5 << 20, allowed: Validation.isImageUrl),
               let ext = Self.types[type] else { return nil }
         delete(videoId)
         let name = "\(videoId).\(ext)"

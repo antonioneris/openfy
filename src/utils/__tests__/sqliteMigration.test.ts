@@ -3,7 +3,7 @@ import path from 'path';
 import { TextDecoder, TextEncoder } from 'util';
 import initSqlJs from 'sql.js';
 import {
-  getDatabase, loadTracksFromSQLite, loadPlaylistsFromSQLite, saveTracksToSQLite,
+  getDatabase, loadTracksFromSQLite, loadPlaylistsFromSQLite, saveTracksToSQLite, savePlaylistsToSQLite,
 } from '../sqliteDatabase';
 
 // jsdom lacks these; sql.js needs them.
@@ -90,7 +90,11 @@ it('adds videoId and audioFile to a v1.2.2 database without losing anything', as
   const after = await loadTracksFromSQLite();
   expect(after.tracks[0]).toMatchObject({ id: 'Importado/song.mp3', playCount: 7, isFavorite: true });
   expect(after.tracks[1]).toMatchObject({ videoId: 'abcdefghijk', audioFile: 'abcdefghijk.m4a' });
-  expect(await loadPlaylistsFromSQLite()).toEqual([
-    expect.objectContaining({ id: 'playlist_1', name: 'Mine', trackIds: ['Importado/song.mp3'] }),
-  ]);
+  const [old] = await loadPlaylistsFromSQLite();
+  expect(old).toMatchObject({ id: 'playlist_1', name: 'Mine', trackIds: ['Importado/song.mp3'] });
+  expect(old.sourceTracks).toBeUndefined();
+
+  const sourceTracks = [{ id: 'abc', name: 'Falta', artist: 'Grupo', duration: 10, coverUrl: '' }];
+  await savePlaylistsToSQLite([{ ...old, ytPlaylistId: 'PL1', sourceTracks }]);
+  expect((await loadPlaylistsFromSQLite())[0]).toMatchObject({ ytPlaylistId: 'PL1', sourceTracks });
 });

@@ -31,13 +31,11 @@ class AudioDownloaderTest {
     }
 
     private fun download(
-        allowWebm: Boolean = false,
         sink: (File) -> AudioSink = { FileAudioSink(it) },
-        candidates: (Int) -> List<AudioCandidate> = { listOf(candidate()) }
-    ): Download = AudioDownloader(cdn, store, { space }, { "test-agent" }, sink, chunkSize = 1000).download(
+        audio: (Int) -> AudioCandidate = { candidate() }
+    ): Download = AudioDownloader(cdn, store, { space }, sink, chunkSize = 1000).download(
         VIDEO_ID,
-        allowWebm,
-        resolve = { ResolvedAudio(125, candidates(++resolutions)) },
+        resolve = { ResolvedAudio(125, audio(++resolutions)) },
         abort = abort
     )
 
@@ -71,7 +69,7 @@ class AudioDownloaderTest {
     fun startsOverWhenTheNewStreamHasAnotherItag() {
         cdn.intercept = { if (it == 2) status(403) else null }
 
-        val download = download { listOf(candidate(itag = if (it == 1) 140 else 139)) }
+        val download = download { candidate(itag = if (it == 1) 140 else 139) }
 
         assertEquals(139, download.itag)
         assertEquals("bytes=0-999", cdn.ranges[2])
@@ -196,7 +194,7 @@ class AudioDownloaderTest {
 
     @Test
     fun refusesASizeDifferentFromTheExtractor() {
-        expectError(ErrorCode.INTERRUPTED) { download { listOf(candidate(size = 9999)) } }
+        expectError(ErrorCode.INTERRUPTED) { download { candidate(size = 9999) } }
         assertNothingLeft()
     }
 
@@ -219,14 +217,109 @@ class AudioDownloaderTest {
 
     @Test
     fun neverRequestsAUrlOutsideTheAudioHosts() {
-        expectError(ErrorCode.EXTRACTOR_OUTDATED) { download { listOf(candidate(url = "http://evil.test/a")) } }
+        expectError(ErrorCode.EXTRACTOR_OUTDATED) { download { candidate(url = "http://evil.test/a") } }
         assertEquals(0, cdn.urls.size)
     }
 
     @Test
-    fun webmNeedsPermission() {
-        val opus = { _: Int -> listOf(candidate(itag = 251, container = Container.WEBM)) }
-        expectError(ErrorCode.UNSUPPORTED_FORMAT) { download(candidates = opus) }
-        assertEquals("$VIDEO_ID.webm", download(allowWebm = true, candidates = opus).file.audioFile)
+    fun savesAnMp3WithItsOwnType() {
+        val download = download { candidate(container = Container.MP3) }
+
+        assertEquals("$VIDEO_ID.mp3", download.file.audioFile)
+        assertEquals("audio/mpeg", download.file.mimeType)
+        assertEquals(download, store.findDownload(VIDEO_ID, false))
+        assertEquals(3500L, store.delete("$VIDEO_ID.mp3"))
+    }
+
+    @Test
+    fun anOldWebmIsReusedOnlyWhereItPlays() {
+        directory.mkdirs()
+        File(directory, "$VIDEO_ID.webm").writeBytes(ByteArray(10))
+
+        assertEquals(null, store.findDownload(VIDEO_ID, false))
+        assertEquals(251, store.findDownload(VIDEO_ID, true)!!.itag)
+    }
+
+    @Test
+    fun sendsTheHeadersOfThePluginWithItsOwnRange() {
+        val sent = mutableListOf<Map<String, String>>()
+        val http = AudioHttp { url, headers, abort ->
+            sent.add(headers)
+            cdn.get(url, headers, abort)
+        }
+        AudioDownloader(http, store, { Long.MAX_VALUE }, chunkSize = 4000).download(
+            VIDEO_ID,
+            resolve = {
+                ResolvedAudio(null, candidate(headers = mapOf("X-Plugin" to "a", "range" to "bytes=5-")))
+            }
+        )
+
+        assertEquals(
+            mapOf("X-Plugin" to "a", "Range" to "bytes=0-3999", "Accept-Encoding" to "identity"),
+            sent.single()
+        )
+    }
+
+    @Test
+    fun startsOverWhenTheNewStreamHasAnotherFormat() {
+        cdn.intercept = { if (it == 2) status(403) else null }
+
+        val download = download { candidate(container = if (it == 1) Container.M4A else Container.MP3) }
+
+        assertEquals("$VIDEO_ID.mp3", download.file.audioFile)
+        assertEquals("bytes=0-999", cdn.ranges[2])
+        assertEquals(listOf("$VIDEO_ID.mp3", "$VIDEO_ID.mp3.meta"), directory.list()!!.sorted())
+    }
+
+    @Test
+    fun anAnswerThatIgnoresTheRangeGoesToTheDiskPieceByPiece() {
+        val size = 20 * 1024 * 1024
+        cdn.intercept = { status(200, mapOf("Content-Length" to "$size"), ByteArray(size)) }
+        var largest = 0
+        val download = download(sink = { file ->
+            val real = FileAudioSink(file)
+            object : AudioSink by real {
+                override fun write(buffer: ByteArray, length: Int) {
+                    largest = maxOf(largest, buffer.size)
+                    real.write(buffer, length)
+                }
+            }
+        }) { candidate(size = size.toLong()) }
+
+        assertEquals(size.toLong(), download.file.sizeBytes)
+        assertEquals(64 * 1024, largest)
+    }
+
+    @Test
+    fun aChangedPluginDropsThePartialFile() {
+        var current = true
+        cdn.intercept = {
+            if (it == 2) current = false
+            null
+        }
+
+        val error = expectError(ErrorCode.NO_PLUGIN) { download { candidate(isCurrent = { current }) } }
+
+        assertEquals("plugin changed", error.data.detail)
+        assertEquals(1, resolutions)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun theDownloadKeepsTheActivationOfItsFirstResolution() {
+        var first = true
+        cdn.intercept = { if (it == 2) status(403) else null }
+
+        // The plugin changes while the second address is asked: the new one does not take over.
+        val error = expectError(ErrorCode.NO_PLUGIN) {
+            download {
+                if (it == 1) candidate(isCurrent = { first }) else candidate().also { first = false }
+            }
+        }
+
+        assertEquals("plugin changed", error.data.detail)
+        assertEquals(2, resolutions)
+        assertEquals(2, cdn.ranges.size)
+        assertNothingLeft()
     }
 }
