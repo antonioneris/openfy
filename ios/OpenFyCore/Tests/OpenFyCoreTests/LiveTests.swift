@@ -45,4 +45,21 @@ final class LiveTests: TemporaryTests {
                                                          album: "", duration: song["duration"] as? Int)
         print("lyrics", words?.synced?.count ?? 0)
     }
+
+    /// The picture of a clip gives way to the square album cover, and another recording keeps its own.
+    func testClipsGetTheAlbumCover() async throws {
+        let http = SystemHTTP()
+        let youtube = YouTube(http: http)
+        for (title, artist) in [("Blinding Lights (Official Video)", "The Weeknd"), ("Linkin Park - Numb (Official Music Video)", "Linkin Park"),
+                                ("Chama os Mulekes (Clipe Oficial)", "ConeCrewDiretoria")] {
+            let found = await youtube.songCover(title: title, artist: artist)
+            let address = try XCTUnwrap(found, title)
+            XCTAssertFalse(SongCover.isVideoImage(address))
+            XCTAssertTrue(address.contains("=w544-h544"), address)
+            let file = await CoverStore(directory: path("covers"), http: http).fetch("4NRXx6U8ABQ", address)
+            XCTAssertNotNil(file, title)
+        }
+        let live = await youtube.songCover(title: "Timeless (Live From Sao Paolo / 2024)", artist: "The Weeknd")
+        XCTAssertNil(live)
+    }
 }

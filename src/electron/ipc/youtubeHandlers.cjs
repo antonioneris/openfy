@@ -165,6 +165,7 @@ const customFetch = (url, options = {}) => {
 const { getData } = spotifyUrlInfo(customFetch);
 
 const state = require('../utils/state.cjs');
+const { resolvePlaylistVideosMetadata } = require('../services/songCover.cjs');
 const {
   getFfmpegExecutable,
   runYtdlp,
@@ -240,65 +241,6 @@ async function getPlaylistTracksWithYtDlp(playlistId) {
   }
 }
 
-// Helper to resolve metadata for playlist videos in batches
-async function resolvePlaylistVideosMetadata(videos) {
-  if (!videos || videos.length === 0) return [];
-
-  const resolved = [];
-  const videosToProcess = videos;
-  const chunkSize = 15;
-  const albumCache = new Map();
-
-  for (let i = 0; i < videosToProcess.length; i += chunkSize) {
-    const chunk = videosToProcess.slice(i, i + chunkSize);
-    const chunkPromises = chunk.map(async (song) => {
-      try {
-        const query = `${song.name} ${song.artist?.name || ''}`.trim();
-        const results = await ytmusic.searchSongs(query);
-        const match = results.find(item => item.videoId === song.videoId) || results[0];
-        if (match) {
-          let albumYear = null;
-          if (match.album && match.album.albumId) {
-            try {
-              if (albumCache.has(match.album.albumId)) {
-                albumYear = albumCache.get(match.album.albumId);
-              } else {
-                const albumData = await ytmusic.getAlbum(match.album.albumId);
-                albumYear = albumData?.year || null;
-                albumCache.set(match.album.albumId, albumYear);
-              }
-            } catch (albumErr) {
-              // Ignore
-            }
-          }
-          const parsed = parseVideoTitleAndArtist(match.name || song.name, match.artist?.name || song.artist?.name);
-          return {
-            ...song,
-            name: parsed.title,
-            artist: {
-              name: parsed.artist,
-              artistId: match.artist?.artistId || song.artist.artistId
-            },
-            album: match.album ? { name: match.album.name, albumId: match.album.albumId } : null,
-            thumbnails: match.thumbnails && match.thumbnails.length > 0 ? match.thumbnails : song.thumbnails,
-            year: albumYear
-          };
-        }
-      } catch (err) {
-        // Ignore resolution error and return original
-      }
-      return {
-        ...song,
-        album: null,
-        year: null
-      };
-    });
-    const chunkResults = await Promise.all(chunkPromises);
-    resolved.push(...chunkResults);
-  }
-
-  return resolved;
-}
 function parseSpotifyUrl(url) {
   let type = null;
   let id = null;
@@ -743,7 +685,11 @@ function registerYoutubeHandlers() {
       if (!videos) return [];
       
       console.log(`[Playlist] Found ${videos.length} videos. Resolving metadata...`);
-      return await resolvePlaylistVideosMetadata(videos);
+      return await resolvePlaylistVideosMetadata(videos, ytmusic, parseVideoTitleAndArtist, async () => {
+        const client = new YTMusic();
+        await client.initialize();
+        return client;
+      });
     } catch (err) {
       console.error('Failed to get remote playlist tracks:', err);
       throw err;
