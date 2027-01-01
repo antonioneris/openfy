@@ -420,6 +420,7 @@ public final class DownloadQueue {
 public final class DownloadEngine {
     public let queue: DownloadQueue
     private let resolve: (String) async throws -> ResolvedAudio
+    private let findCover: (String, String) async -> String?
     private let store: AudioStore
     private let downloader: AudioDownloader
     private let covers: CoverStore
@@ -432,13 +433,16 @@ public final class DownloadEngine {
     public var onActive: (Bool) -> Void = { _ in }
 
     public convenience init(queue: DownloadQueue, youtube: YouTube, store: AudioStore, covers: URL, http: HTTP) {
-        self.init(queue: queue, resolve: { try await youtube.resolveAudio($0) }, store: store, covers: covers, http: http)
+        self.init(queue: queue, resolve: { try await youtube.resolveAudio($0) }, store: store, covers: covers, http: http,
+                  findCover: { await youtube.songCover(title: $0, artist: $1) })
     }
 
     init(queue: DownloadQueue, resolve: @escaping (String) async throws -> ResolvedAudio,
-         store: AudioStore, covers: URL, http: HTTP) {
+         store: AudioStore, covers: URL, http: HTTP,
+         findCover: @escaping (String, String) async -> String? = { _, _ in nil }) {
         self.queue = queue
         self.resolve = resolve
+        self.findCover = findCover
         self.store = store
         downloader = AudioDownloader(http: http, store: store)
         self.covers = CoverStore(directory: covers, http: http)
@@ -517,7 +521,7 @@ public final class DownloadEngine {
                                                       progress: { self.queue.progress(run, $0, $1) })
                 downloaded = audio.file.audioFile
             }
-            async let cover = covers.fetch(id, request.coverUrl)
+            async let cover = cover(of: run)
             async let words = lyrics.fetch(title: request.title, artist: request.artist, album: request.album,
                                            duration: audio.duration ?? request.duration)
             let result = DownloadResult(file: audio.file, itag: audio.itag, duration: audio.duration,
@@ -531,6 +535,15 @@ public final class DownloadEngine {
             queue.fail(run, OnlineError.from(error))
             discard(id, downloaded)
         }
+    }
+
+    /// The album cover in place of a video's picture; the original one if none is found.
+    private func cover(of run: Run) async -> String? {
+        let request = run.request
+        var address = request.coverUrl
+        if SongCover.isVideoImage(address), !run.isAborted,
+           let found = await findCover(request.title, request.artist) { address = found }
+        return await covers.fetch(request.videoId, address)
     }
 
     /// After a cancellation, removes what this run made. A requeued song keeps it.

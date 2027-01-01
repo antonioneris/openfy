@@ -34,8 +34,10 @@ class DownloadEngineTest {
     /** Cover and lyrics answers; by default both are missing. */
     private var extras: (String) -> AudioResponse = { status(404) }
 
+    private var songs: (String) -> List<SongResult> = { emptyList() }
+
     private val source = object : OnlineSource {
-        override fun searchSongs(query: String) = emptyList<SongResult>()
+        override fun searchSongs(query: String) = songs(query)
         override fun searchArtists(query: String) = emptyList<ArtistResult>()
         override fun searchAlbums(query: String) = emptyList<CollectionResult>()
         override fun searchPlaylists(query: String) = emptyList<CollectionResult>()
@@ -119,6 +121,82 @@ class DownloadEngineTest {
         assertEquals(JobState.DONE, job().state)
         assertNull(job().result!!.coverName)
         assertNull(job().result!!.lyrics)
+    }
+
+    /** Downloads one song and returns the pictures that were asked for. */
+    private fun coversAsked(cover: String): List<String> {
+        val asked = mutableListOf<String>()
+        extras = { url ->
+            if (url.startsWith("https://lrclib.net/")) status(404)
+            else {
+                asked.add(url)
+                status(200, mapOf("Content-Type" to "image/jpeg"), ByteArray(10))
+            }
+        }
+        queue.enqueue(listOf(request(cover = cover)))
+        engine.start()
+        assertEquals(JobState.DONE, job().state)
+        return asked
+    }
+
+    private val small = "https://yt3.googleusercontent.com/c=w120-h120-l90-rj"
+    private val large = "https://yt3.googleusercontent.com/c=w544-h544-l90-rj"
+    private val frame = "https://i.ytimg.com/vi/x/hqdefault.jpg"
+
+    private fun albumSong() =
+        SongResult(SECOND, "Title", null, "Artist", null, listOf(Thumbnail(small, 120, 120)))
+
+    @Test
+    fun aVideoPictureGivesWayToTheAlbumCover() {
+        var searches = 0
+        songs = {
+            searches++
+            listOf(albumSong())
+        }
+
+        assertEquals(listOf(large), coversAsked(frame))
+        assertEquals(1, searches)
+    }
+
+    @Test
+    fun theSearchIsRepeatedWhenNothingMatches() {
+        var searches = 0
+        songs = { if (++searches < 2) emptyList() else listOf(albumSong()) }
+
+        assertEquals(listOf(large), coversAsked(frame))
+        assertEquals(2, searches)
+    }
+
+    @Test
+    fun threeSearchesWithoutAMatchKeepThePicture() {
+        var searches = 0
+        songs = {
+            searches++
+            emptyList()
+        }
+
+        assertEquals(listOf(frame), coversAsked(frame))
+        assertEquals(3, searches)
+    }
+
+    @Test
+    fun anAlbumPictureIsNotSearchedFor() {
+        songs = { throw AssertionError("searched") }
+
+        val cover = "https://lh3.googleusercontent.com/a"
+        assertEquals(listOf(cover), coversAsked(cover))
+    }
+
+    @Test
+    fun aFailedCoverSearchKeepsThePicture() {
+        var searches = 0
+        songs = {
+            searches++
+            throw UnknownHostException("music.youtube.com")
+        }
+
+        assertEquals(listOf(frame), coversAsked(frame))
+        assertEquals(1, searches)
     }
 
     @Test

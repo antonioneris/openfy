@@ -272,6 +272,17 @@ public final class YouTube {
         return filter == .playlists ? items : try check(items, from: rows)
     }
 
+    /// The album cover of the song, or nil when no result is surely the same one.
+    func songCover(title: String, artist: String) async -> String? {
+        let query = SongCover.query(title, artist)
+        // The same search does not always bring the song. An error ends it: a limit is not insisted on.
+        for _ in 0..<3 {
+            guard !Task.isCancelled, let found = try? await songs(query) else { return nil }
+            if let cover = SongCover.find(title: title, artist: artist, in: found) { return cover }
+        }
+        return nil
+    }
+
     // MARK: Albums and playlists
 
     public func collection(_ playlistId: Any?, limit: Int = Validation.maxItems) async throws -> JSON {

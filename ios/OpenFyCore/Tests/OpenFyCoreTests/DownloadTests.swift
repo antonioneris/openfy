@@ -268,6 +268,81 @@ final class QueueTests: TemporaryTests {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(row))
     }
 
+    private enum Search { case found, nothing, failure }
+
+    /// Downloads one song as the app does, with the audio already on disk, and returns the searches and pictures asked for.
+    /// `answers` are for the searches in order; the last one repeats.
+    private func coverRequests(_ cover: String, _ answers: [Search] = [.found]) async throws -> (searches: Int, pictures: [String]) {
+        let small = "https://yt3.googleusercontent.com/c=w120-h120-l90-rj"
+        let row: [String: Any] = ["musicResponsiveListItemRenderer": [
+            "playlistItemData": ["videoId": videoId(2)],
+            "flexColumns": ["Song", "Band"].map { ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": $0]]]]] },
+            "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": small, "width": 120, "height": 120]]]]],
+        ] as [String: Any]]
+        var left = answers
+        let http = FakeHTTP { request in
+            switch request.url!.host {
+            case "lrclib.net": return (404, [:], Data())
+            case "music.youtube.com":
+                switch left.count > 1 ? left.removeFirst() : left[0] {
+                case .found: return FakeHTTP.json(["contents": [row]])
+                case .nothing: return FakeHTTP.json(["contents": [Any]()])
+                case .failure: return (500, [:], Data())
+                }
+            default: return (200, ["Content-Type": "image/jpeg"], Data([1]))
+            }
+        }
+        try write("music", "audio/\(AudioStore.name(for: videoId(1)))")
+        let queue = DownloadQueue(path("queue.json"))
+        let engine = DownloadEngine(queue: queue, youtube: YouTube(http: http), store: AudioStore(path("audio")),
+                                    covers: path("covers"), http: http)
+        let done = expectation(description: "done")
+        done.assertForOverFulfill = false
+        engine.onActive = { if !$0 { done.fulfill() } }
+        var wanted = request(videoId(1))
+        wanted.coverUrl = cover
+        try queue.enqueue([wanted])
+        engine.start()
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual(queue.snapshot.jobs.first?.state, .done)
+        XCTAssertEqual(queue.snapshot.jobs.first?.result?.cover, "\(videoId(1)).jpg")
+        return (http.requests.filter { $0.url!.host == "music.youtube.com" }.count,
+                http.requests.filter { !["lrclib.net", "music.youtube.com"].contains($0.url!.host!) }.map { $0.url!.absoluteString })
+    }
+
+    private let frame = "https://i.ytimg.com/vi/x/hqdefault.jpg"
+    private let albumCover = "https://yt3.googleusercontent.com/c=w544-h544-l90-rj"
+
+    func testAVideoPictureGivesWayToTheAlbumCover() async throws {
+        let found = try await coverRequests(frame)
+        XCTAssertEqual(found.searches, 1)
+        XCTAssertEqual(found.pictures, [albumCover])
+    }
+
+    func testTheSearchIsRepeatedWhenNothingMatches() async throws {
+        let found = try await coverRequests(frame, [.nothing, .found])
+        XCTAssertEqual(found.searches, 2)
+        XCTAssertEqual(found.pictures, [albumCover])
+    }
+
+    func testThreeSearchesWithoutAMatchKeepThePicture() async throws {
+        let found = try await coverRequests(frame, [.nothing])
+        XCTAssertEqual(found.searches, 3)
+        XCTAssertEqual(found.pictures, [frame])
+    }
+
+    func testAnAlbumPictureIsNotSearchedFor() async throws {
+        let found = try await coverRequests("https://lh3.googleusercontent.com/a")
+        XCTAssertEqual(found.searches, 0)
+        XCTAssertEqual(found.pictures, ["https://lh3.googleusercontent.com/a"])
+    }
+
+    func testAFailedCoverSearchKeepsThePicture() async throws {
+        let found = try await coverRequests(frame, [.failure])
+        XCTAssertEqual(found.searches, 1)
+        XCTAssertEqual(found.pictures, [frame])
+    }
+
     func testEngineWaitsWhenRefusedAfterTheStart() async throws {
         let music = Data(count: (1 << 20) + 100)
         let http = FakeHTTP { request in

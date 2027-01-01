@@ -131,7 +131,7 @@ class DownloadEngine(
                 onProgress = { bytes, total -> queue.progress(run, bytes, total) }
             ).also { downloaded = it.file.audioFile }
             // Both are extras: they return null instead of failing.
-            val cover = covers.fetch(request.videoId, request.coverUrl, run.abort)
+            val cover = covers.fetch(request.videoId, coverUrl(run), run.abort)
             val words = lyrics.fetch(
                 request.title, request.artist, request.album, download.duration ?: request.duration, run.abort
             )
@@ -146,6 +146,23 @@ class DownloadEngine(
         } finally {
             queue.release(run)
         }
+    }
+
+    /** The album cover in place of a video's picture; the original one if none is found. */
+    private fun coverUrl(run: Run): String {
+        val request = run.request
+        if (!SongCover.isVideoImage(request.coverUrl)) return request.coverUrl
+        try {
+            val query = SongCover.query(request.title, request.artist)
+            // The same search does not always bring the song. An error ends it: a limit is not insisted on.
+            repeat(3) {
+                if (run.abort.isAborted) return request.coverUrl
+                SongCover.find(request.title, request.artist, source.searchSongs(query))?.let { return it }
+            }
+        } catch (error: Exception) {
+            return request.coverUrl
+        }
+        return request.coverUrl
     }
 
     /** After a cancellation, removes what this run created. */
